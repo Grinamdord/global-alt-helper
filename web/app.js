@@ -491,12 +491,14 @@
 			? `<span class="lvl" title="Recommended level">${esc(row.levelMin)}${row.levelMax != null && row.levelMax !== row.levelMin ? '–' + esc(row.levelMax) : ''}</span>`
 			: '';
 		const caret = opts.caret != null ? `<span class="caret">${opts.caret}</span>` : '';
+		// WHAT: "🎯 N" when the zone still has looks to hunt (hunt-view.js); '' otherwise.
+		const hunt = window.AttHuntView ? AttHuntView.markerHtml(row, model) : '';
 		const indent = row.indent ? ' indent' + row.indent : '';
 		const total = row.noTotal ? '<td class="na all-col"></td>' : pctCell(row.total, 'all-col');
 		// WHAT: The all-characters total sits right after the label (before the character columns).
 		// WHY:  User wants it to stay pinned beside the zone names while scrolling sideways through characters.
 		return `<tr class="${opts.cls || ''}" data-sec="${esc(opts.sec || '')}" data-grp="${esc(opts.grp || '')}" ${opts.toggle ? `data-toggle="${esc(opts.toggle)}"` : ''}>` +
-			`<td class="label${indent}" title="${esc(row.label)}">${caret}${esc(row.label)}${tag}${lv}</td>${total}${cells}</tr>`;
+			`<td class="label${indent}" title="${esc(row.label)}">${caret}${esc(row.label)}${hunt}${tag}${lv}</td>${total}${cells}</tr>`;
 	}
 
 	// WHAT: Builds the whole table HTML for a tab's model.
@@ -742,6 +744,8 @@
 		const content = document.getElementById('content');
 		// WHAT: The 3D preview panel belongs to the Sets and Weapons views; close it on any other view or tab without data.
 		if (window.AttViewer && !(model && (view === 'sets' || view === 'weapons'))) AttViewer.close();
+		// WHAT: The hunting panel belongs to the Table view; it follows new data there and closes elsewhere.
+		if (window.AttHuntView) AttHuntView.sync(model, !!(model && model.chars.length && view === 'table'));
 		if (model && view === 'crafting') {
 			// WHAT: Crafting view (crafting-view.js): ticked crafts → mail list. Shown even with no dashboard characters,
 			//       since a crafter or bank alt may be all that's saved.
@@ -809,6 +813,9 @@
 	// WHAT: One delegated click handler for toolbar buttons and collapsible rows.
 	// WHY:  The toolbar and table are re-rendered as HTML strings; delegation avoids re-binding listeners.
 	document.addEventListener('click', async ev => {
+		// WHAT: Hunting marker / panel first. WHY: A marker sits inside a zone label, and clicking a group's label
+		//       folds the group; the marker's click must open the list without folding.
+		if (window.AttHuntView && AttHuntView.handleClick(ev.target, document.getElementById('content').model)) return;
 		const tabBtn = ev.target.closest('[data-tab]');
 		if (tabBtn) {
 			state.active = tabBtn.dataset.tab;

@@ -24,6 +24,8 @@
 	<div class="card" id="card"></div>
 	<!-- WHAT: Sets view's 3D preview panel (viewer3d.js). WHY: Outside #content so page re-renders don't reload the model. -->
 	<aside class="v3" id="viewer3d" hidden></aside>
+	<!-- WHAT: Table view's hunting panel (hunt-view.js). WHY: Outside #content so data polling doesn't reset it. -->
+	<aside class="v3 hunt" id="huntpanel" hidden></aside>
 	<!-- WHAT: Fallback file input for browsers without the File System Access API (e.g. Firefox).
 	     WHY:  Still lets the dashboard work there, though the file must be picked again on each visit. -->
 	<input type="file" id="fallback-input" accept=".lua" hidden>
@@ -43,6 +45,9 @@
 	<!-- WHAT: Sets view: item sets grouped from the addon's item scan, with collected looks. -->
 	<script src="sets.js"></script>
 	<script src="sets-view.js"></script>
+	<!-- WHAT: Table view's hunting lists: missing looks per zone from zone drops and rare mobs. -->
+	<script src="hunting.js"></script>
+	<script src="hunt-view.js"></script>
 	<!-- WHAT: Weapons view: weapon / shield / off-hand looks grouped from the same item scan. -->
 	<script src="weapons.js"></script>
 	<script src="weapons-view.js"></script>

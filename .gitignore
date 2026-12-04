@@ -5,6 +5,7 @@ data/media-cache.json
 # 3D viewer relay cache: Wowhead's model files and item -> model numbers (web/serve.py); Wowhead's data, not ours.
 data/zam-cache/
 data/item-display*.json
+data/item-source*.json
 data/*.tmp
 
 # Release zips (rebuilt by tools/build-release.ps1).

@@ -519,6 +519,27 @@ table.matrix { border-collapse: separate; border-spacing: 0; }
 .link-banner.down { background: #3a1d1d; color: #ffd6d3; }
 .link-banner.file { background: #2a2616; color: #f1e3b0; }
 
+/* ---------- Hunting marker and panel (hunt-view.js) ---------- */
+/* WHAT: "🎯 N" chip after a zone name; the panel reuses the 3D panel's frame (.v3) on the right. */
+.hunt-mark { margin-left: 6px; padding: 0 6px; font-size: 11px; line-height: 16px; cursor: pointer; border-radius: 8px;
+	background: #3a2d14; color: #f1c96b; border: 1px solid #6b5420; vertical-align: 1px; }
+.hunt-mark:hover { background: #4d3b18; color: #ffe09a; }
+body.hunt-open #content { margin-right: 380px; }
+.v3.hunt { padding: 10px 12px; }
+.hp-sum { color: var(--muted); font-size: 12px; margin: 0 0 10px; }
+.hp-group { margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.hp-group:last-child { border-bottom: 0; }
+.hp-mob { font-weight: 600; display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.hp-rare { font-size: 10px; font-weight: 700; padding: 0 5px; border-radius: 3px; background: #4a3b6b; color: #d7c6ff; }
+.hp-map { margin-left: auto; font-size: 12px; font-weight: 400; color: var(--accent); text-decoration: none; }
+.hp-map:hover { text-decoration: underline; }
+.hp-group ul { list-style: none; margin: 0; padding: 0; }
+.hp-group li { display: flex; justify-content: space-between; gap: 8px; line-height: 1.7; }
+.hp-group li a { text-decoration: none; }
+.hp-group li a:hover { text-decoration: underline; }
+.hp-slot { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.hp-hint, .hp-empty { color: var(--muted); font-size: 12px; margin: 2px 0 6px; }
+
 /* ---------- Weapons view (weapons-view.js; shares the Sets view's card styles) ---------- */
 /* WHAT: Mark before the name; the items giving the look listed under it, source cut with an ellipsis. */
 .wp-card .st-head { justify-content: flex-start; }

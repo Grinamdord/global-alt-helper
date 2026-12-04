@@ -21,6 +21,7 @@ AllTheThings shows the character you're logged in on. Global Alt Helper saves ea
 - **Every item set**, with or without a set bonus: white, green, blue and purple sets, Tier 0.5 styles included. Each set shows which looks your account has collected (looks are account-wide, so one scan covers everyone), its level range and armour type. Hover a piece to see where it drops.
 - **Every weapon, shield and off-hand look**, collected or not, with a filter for what each class can use. Items that share a look are grouped, since you only need one of them.
 - **Filters** for character, quality, level, set bonus, completed / not completed, and a search box.
+- **Hunting lists per zone.** A 🎯 marker next to a zone in the main table shows how many looks are still to collect there from zone drops and rare mobs. Click it for the list grouped by the mob to kill, with links to each mob's spawn map and drop chances.
 
 ### 3D preview (WoW: Forever)
 

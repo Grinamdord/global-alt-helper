@@ -11,7 +11,7 @@ WHY:  User request: a database of every item set (including white/green sets wit
       The user wants nothing visual in game; the addon only gathers data and the dashboard groups items into sets.
 
 Data: GlobalAltHelper.itemDB = {
-        items = { [itemID] = { n, q, e, c, sc, il, rl, set, ic, ap, k, from } },   (see Record for each field)
+        items = { [itemID] = { n, q, e, c, sc, il, rl, set, ic, ap, k, from, hunt } },   (see Record for each field)
         scannedAt, collectedAt, attVersion, gameVersion, total, missing,
       }
 
@@ -131,6 +131,50 @@ local function SourceOf(groups)
 	return #out > 0 and out or nil
 end
 
+-- WHAT: Header names that mark where a zone item comes from (ATT's own headers, as they appear in its lists).
+-- WHY:  The dashboard's hunting list wants zone drops and rare mobs only: world drops can drop anywhere, and quest
+--       rewards and vendor goods aren't hunted. Names rather than header numbers because the saved source paths
+--       show these exact names in this ATT version ("Dun Morogh > Rare > Hammerspine", "... > Zone Drop").
+local ZONE_DROP_NAMES = { ["Zone Drop"] = true, ["Zone Drops"] = true }
+local RARE_NAMES = { ["Rare"] = true, ["Rares"] = true }
+
+-- WHAT: Where an item can be hunted: for each place ATT lists it under a zone's "Zone Drop" or "Rare" header,
+--       { m = map number of the innermost zone, t = "z" (zone drop) or "r" (rare), r = the rare's NPC number,
+--       rn = the rare's name }. nil when it has none.
+-- WHY:  The dashboard's Table page marks zones with looks still to hunt and lists them by mob. The map number is
+--       the same one the Table page's zone rows use, so a zone and its subzones (Dun Morogh / Coldridge Valley) never
+--       mix up; the source text alone keeps only three names and can't tell that reliably. World drops and anything
+--       inside a dungeon or raid are left out (dungeons aren't part of this list yet).
+local function HuntOf(groups)
+	if type(groups) ~= "table" then return nil end
+	local out, seen = {}, {}
+	for _, g in ipairs(groups) do
+		local ok, entry = pcall(function()
+			local kind, map, npc, npcName
+			local p = g.parent
+			while p do
+				local name = Plain(p.name or p.text)
+				if name and name:find("World Drop", 1, true) then return nil end
+				if p.instanceID then return nil end
+				if not npc and (p.npcID or p.creatureID) then npc = p.npcID or p.creatureID; npcName = name end
+				if not kind and name and ZONE_DROP_NAMES[name] then kind = "z" end
+				if not kind and name and RARE_NAMES[name] then kind = "r" end
+				if not map and p.mapID then map = p.mapID end
+				p = p.parent
+			end
+			if not (kind and map) then return nil end
+			-- WHAT: A rare's mob is the NPC between the item and the "Rare" header; a zone drop has no single mob.
+			return { m = map, t = kind, r = kind == "r" and npc or nil, rn = kind == "r" and npcName or nil }
+		end)
+		if ok and entry then
+			local key = entry.m .. entry.t .. tostring(entry.r)
+			if not seen[key] then seen[key] = true; out[#out + 1] = entry end
+		end
+	end
+	return #out > 0 and out or nil
+end
+ns.HuntOf = HuntOf
+
 -- ---------------------------------------------------------------------------------------------
 -- Scan state
 -- ---------------------------------------------------------------------------------------------
@@ -157,7 +201,7 @@ end
 --       n name, q quality (0 grey .. 5 legendary), e equip slot without "INVTYPE_" (e.g. "HAND"), c / sc item class /
 --       subclass (armour type or weapon type), il item level, rl required level, set game item-set ID (bonus sets),
 --       ic icon, ap appearance ID, k collected (2 own look, 1 same look via another item, 0 no, nil no look),
---       from ATT's source paths.
+--       from ATT's source paths, hunt zone drop / rare placements (HuntOf).
 -- RETURNS true when the item was cached and saved.
 local function Record(id)
 	local r = Info(id)
@@ -171,6 +215,7 @@ local function Record(id)
 		n = r[2], q = r[4], e = (r[10] or ""):gsub("^INVTYPE_", ""), c = r[13], sc = r[14],
 		il = r[5], rl = r[6], set = (setID and setID > 0) and setID or nil, ic = r[11],
 		ap = ap, k = k, from = scan and SourceOf(scan.groups[id]) or nil,
+		hunt = scan and HuntOf(scan.groups[id]) or nil,
 	}
 	return true
 end
@@ -292,7 +337,7 @@ local function Start(full)
 	RefreshCollected()
 	for id, groups in pairs(scan.groups) do
 		local it = idb.items[id]
-		if it and it.n then it.from = SourceOf(groups) end
+		if it and it.n then it.from = SourceOf(groups); it.hunt = HuntOf(groups) end
 	end
 	if scan.total == 0 then
 		ns.Print(string.format("Item scan: all %d wearable items are already saved; collected state refreshed. " ..

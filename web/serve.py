@@ -360,6 +360,79 @@ class ItemDisplays:
 ITEM_DISPLAYS = ItemDisplays()
 
 
+ITEM_SOURCE_PATH = os.path.join(DATA_DIR, "item-source-forever.json")
+
+
+class ItemSources:
+    """WHAT: Item number -> {"npc": NPC number, "mob": its name} of the item's main drop source, from Wowhead's Forever
+          item XML (the "sourcemore" list in its JSON part), cached in data/item-source-forever.json. {"npc": None}
+          when Wowhead names no single mob (e.g. drops from any mob of a zone).
+    WHY:  The Table page's hunting list groups a zone's missing looks by the mob to kill. ATT files most of them only
+          as "Zone Drop"; Wowhead's item data names the mob that drops it most (e.g. Trogg Hand Axe: Rockjaw Raider).
+          The item web pages with full drop lists and percentages refuse automated requests, so the panel links to
+          them instead. Only item numbers are sent."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        try:
+            with open(ITEM_SOURCE_PATH, "r", encoding="utf-8") as f:
+                self.cache = json.load(f)
+        except (OSError, ValueError):
+            self.cache = {}
+
+    @staticmethod
+    def _lookup(item_id):
+        """WHAT: {"npc", "mob"} for one item ({"npc": None} when there's no single mob), None if Wowhead unreachable."""
+        import urllib.error
+        import urllib.request
+        try:
+            url = f"https://www.wowhead.com/forever/item={item_id}&xml"
+            with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=20) as r:
+                xml = r.read().decode("utf-8", "replace")
+        except (urllib.error.URLError, OSError):
+            return None
+        # WHAT: "sourcemore":[{"n":"Rockjaw Raider","t":1,"ti":1718,"z":1}, ...]; t 1 = NPC. First NPC entry wins.
+        m = re.search(r'"sourcemore":(\[.*?\])', xml)
+        if m:
+            try:
+                for s in json.loads(m.group(1)):
+                    if isinstance(s, dict) and s.get("t") == 1 and s.get("ti"):
+                        return {"npc": int(s["ti"]), "mob": str(s.get("n") or "")}
+            except ValueError:
+                pass
+        return {"npc": None, "mob": None}
+
+    def get(self, ids):
+        """WHAT: {id: {"npc", "mob"} | None} for up to ITEM_DISPLAY_MAX_IDS ids; None = Wowhead unreachable.
+        WHY:  Same caching rules as ItemDisplays: answers kept, "no single mob" re-asked after a week."""
+        import time
+        out, changed = {}, False
+        for item_id in ids[:ITEM_DISPLAY_MAX_IDS]:
+            key = str(item_id)
+            with self.lock:
+                hit = self.cache.get(key)
+            if hit and (hit.get("npc") or time.time() - hit.get("at", 0) < ITEM_DISPLAY_TTL_MISS):
+                out[key] = {"npc": hit.get("npc"), "mob": hit.get("mob")}
+                continue
+            found = self._lookup(item_id)
+            if found is not None:
+                with self.lock:
+                    self.cache[key] = dict(found, at=time.time())
+                changed = True
+            out[key] = found
+        if changed:
+            with self.lock:
+                os.makedirs(DATA_DIR, exist_ok=True)
+                tmp = ITEM_SOURCE_PATH + ".tmp"
+                with open(tmp, "w", encoding="utf-8") as f:
+                    json.dump(self.cache, f)
+                os.replace(tmp, ITEM_SOURCE_PATH)
+        return out
+
+
+ITEM_SOURCES = ItemSources()
+
+
 class Handler(http.server.SimpleHTTPRequestHandler):
     """WHAT: Static files from WEB_DIR plus two read-only API routes.
     WHY:  SimpleHTTPRequestHandler already confines static paths to `directory`; the API only ever opens paths that
@@ -432,6 +505,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             raw = (query.get("ids") or [""])[0]
             ids = [int(x) for x in raw.split(",") if x.isdigit() and 0 < int(x) < 10_000_000]
             return self.send_json(ITEM_DISPLAYS.get(ids))
+        if path == "/api/item-source":
+            # WHAT: Main drop mob for ?ids=1,2,3 (see ItemSources).
+            import urllib.parse
+            query = urllib.parse.parse_qs(self.path.split("?", 1)[1] if "?" in self.path else "")
+            raw = (query.get("ids") or [""])[0]
+            ids = [int(x) for x in raw.split(",") if x.isdigit() and 0 < int(x) < 10_000_000]
+            return self.send_json(ITEM_SOURCES.get(ids))
         if path == "/api/character-media":
             # WHAT: Render/portrait image links for ?name=<in-game name> (see BlizzardMedia).
             import urllib.parse
