@@ -158,7 +158,7 @@
 				t.lastModified = null;
 				return;
 			}
-			const merged = { characters: {}, meta: null, ignored: {}, attRanks: {}, history: {}, awLogs: {}, crafters: {}, inventory: {}, itemNames: {}, upgrades: {} };
+			const merged = { characters: {}, meta: null, ignored: {}, attRanks: {}, history: {}, awLogs: {}, crafters: {}, inventory: {}, itemNames: {}, itemInfo: {}, upgrades: {} };
 			for (const f of files) {
 				// WHAT: Profession skill levels from ATT's own saved data, keyed by lower-case character name.
 				// WHY:  ATT stores them for every character, so levels show without logging into each one.
@@ -212,6 +212,9 @@
 					}
 				}
 				Object.assign(merged.itemNames, sv.itemNames || {});
+				// WHAT: Item types (Inventory.lua, for the Storage view's rules). WHY: A new top-level section must be copied
+				//       here or the served dashboard never sees it (incident-011).
+				Object.assign(merged.itemInfo, sv.itemInfo || {});
 				// WHAT: Item database (ItemScan.lua, Sets view): the one scanned or refreshed most recently wins.
 				// WHY:  It describes the whole account, not a character; a newer copy already holds everything older ones
 				//       have. Missing from this merge, the served dashboard said "do a scan" though the file had one.
@@ -719,7 +722,7 @@
 		//       Forever so the page can explain how to make one.
 		const hasItems = !!(model && model.itemDB);
 		const views = [['table', 'Table'], ['history', 'History']].concat(tabId === 'forever' ? [['talents', 'Talents']] : [])
-			.concat(tabId === 'forever' || hasCrafters ? [['crafting', 'Crafting']] : [])
+			.concat(tabId === 'forever' || hasCrafters ? [['crafting', 'Crafting'], ['storage', 'Storage']] : [])
 			.concat(tabId === 'forever' || hasItems ? [['sets', 'Sets'], ['weapons', 'Weapons']] : []);
 		const savedView = localStorage.getItem('attsum.view.' + tabId);
 		const view = views.some(([v]) => v === savedView) ? savedView : 'table';
@@ -748,7 +751,13 @@
 		if (window.AttViewer && !(model && (view === 'sets' || view === 'weapons'))) AttViewer.close();
 		// WHAT: The hunting panel belongs to the Table view; it follows new data there and closes elsewhere.
 		if (window.AttHuntView) AttHuntView.sync(model, !!(model && model.chars.length && view === 'table'));
-		if (model && view === 'crafting') {
+		if (model && view === 'storage' && window.AttStorageView) {
+			// WHAT: Storage view (storage-view.js): storage roles and rules, the organizing mail, "Copy for game".
+			content.innerHTML = AttStorageView.html(model, tabId);
+			content.model = null;
+			// WHAT: Kept for the "Copy for game" click, which builds the text from the current data.
+			content.storageModel = model;
+		} else if (model && view === 'crafting') {
 			// WHAT: Crafting view (crafting-view.js): ticked crafts → mail list. Shown even with no dashboard characters,
 			//       since a crafter or bank alt may be all that's saved.
 			content.innerHTML = AttCraftView.html(model, tabId);
@@ -846,6 +855,7 @@
 		if (AttHistory.handleClick(ev.target, state.active)) { render(); return; }
 		if (AttTalentView.handleClick(ev.target, ev)) { render(); return; }
 		if (AttCraftView.handleClick(ev.target)) { render(); return; }
+		if (window.AttStorageView && AttStorageView.handleClick(ev.target, document.getElementById('content').storageModel)) { render(); return; }
 		if (AttSetsView.handleClick(ev.target, state.active)) { render(); return; }
 		if (AttWeaponsView.handleClick(ev.target, state.active)) { render(); return; }
 		// WHAT: Corner sort switch (Name | Level).
@@ -882,6 +892,7 @@
 	document.addEventListener('change', ev => {
 		if (AttTalentView.handleChange(ev.target)) { render(); return; }
 		if (AttCraftView.handleChange(ev.target)) { render(); return; }
+		if (window.AttStorageView && AttStorageView.handleChange(ev.target)) { render(); return; }
 		if (AttSetsView.handleChange(ev.target, state.active)) { render(); return; }
 		if (AttWeaponsView.handleChange(ev.target, state.active)) { render(); return; }
 		if (ev.target.id === 'grouping') {
@@ -956,6 +967,7 @@
 			}
 			await AttTalentView.init(render, false);
 			await AttCraftView.init(render, false);
+				if (window.AttStorageView) await AttStorageView.init(render, false);
 			render();
 			return;
 		}
@@ -972,6 +984,7 @@
 					await AttTalentView.init(render, true);
 					// WHAT: Crafting ticks live in the project folder too (data/craft-picks.json).
 					await AttCraftView.init(render, true);
+				if (window.AttStorageView) await AttStorageView.init(render, true);
 					await pollServer();
 					render();
 					setInterval(pollServer, 5000);
@@ -992,6 +1005,7 @@
 		}
 		await AttTalentView.init(render, false);
 		await AttCraftView.init(render, false);
+				if (window.AttStorageView) await AttStorageView.init(render, false);
 		render();
 	})();
 })();

@@ -584,6 +584,8 @@
 			crafting: {
 				crafters: data.crafters || {}, inventory: data.inventory || {}, itemNames: data.itemNames || {},
 				characters: data.characters || {}, ignored: data.ignored || {}, upgrades: data.upgrades || {},
+				// WHAT: Item types {c, sc} for the Storage view's rules (Inventory.lua).
+				itemInfo: data.itemInfo || {},
 			},
 		};
 	}

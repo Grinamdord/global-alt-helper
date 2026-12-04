@@ -1,0 +1,515 @@
+--[[
+MailTasks.lua — the in-game mail checklist: what this character should mail where, for crafting and for storage.
+
+WHAT: The dashboard's Storage page copies a "mail plan" as text (storage roles per faction, rules by item type, item
+      exceptions, what each crafter keeps, and the Crafting page's mail list). Pasted into the Import box, it's saved in
+      GlobalAltHelper.mailPlan. At a mailbox a window lists this character's mails:
+        Crafting  — as the dashboard planned them (materials to crafters, finished items to alts);
+        Organize  — worked out live from the bags: every item a rule sends to another storage character (minus what
+                    crafting still needs here). Items in the bank are listed as "take out of the bank first".
+      Each mail has a tick box and a Prepare button: it switches to Send Mail, fills in the recipient and attaches the
+      stacks (up to 12); the player presses Send. A prepared crafting mail ticks itself once the server confirms it.
+WHY:  User request: storage alts per material type replace the bank alt, "a list of mailing tasks that I can click
+      off as I do it", for crafting and for organizing. The game can't read the dashboard's files, but text can be
+      pasted into it, so the plan travels by copy and paste.
+Exception to "visuals on the website": this window is used at the mailbox itself (user request, 2026-12-04).
+
+APIs (Classic-style mail frame, also on Forever):
+  C_Container.GetContainerNumSlots / GetContainerItemInfo (itemID, stackCount, isBound, isLocked) / PickupContainerItem
+  ClickSendMailItemButton(i) attaches the cursor's item to send slot i; GetSendMailItem(i) reads a send slot
+  SendMailNameEditBox / SendMailSubjectEditBox, MailFrameTab2 (the Send Mail tab)
+Not yet verified on Forever: attaching from addon code (Postal-style addons do it on Classic), and whether the "To:"
+box takes Forever's two-part character names as saved.
+]]
+
+local _, ns = ...
+
+-- ---------------------------------------------------------------------------------------------
+-- Plan text (pure: tested outside the game)
+-- ---------------------------------------------------------------------------------------------
+
+-- WHAT: Splits "a|b|c" into { "a", "b", "c" } (empty fields kept).
+local function Split(line)
+	local t = {}
+	for f in (line .. "|"):gmatch("([^|]*)|") do t[#t + 1] = f end
+	return t
+end
+
+-- WHAT: The plan from the pasted text, or nil and a reason. Format: see web/storage.js exportText.
+-- WHY:  Lines before the header (stray text pasted along) are skipped; a newer format version is refused rather
+--       than half-understood.
+local function Parse(text)
+	if type(text) ~= "string" or text == "" then return nil, "nothing pasted" end
+	local plan = { names = {}, roles = {}, rules = {}, items = {}, keep = {}, crafts = {} }
+	local header = false
+	for raw in text:gmatch("[^\r\n]+") do
+		local line = raw:gsub("^%s+", ""):gsub("%s+$", "")
+		local f = Split(line)
+		local kind = f[1]
+		if kind == "GAH-MAIL" then
+			header = true
+			plan.version, plan.at = tonumber(f[2]), tonumber(f[3])
+		elseif header then
+			if kind == "name" and #f >= 3 then
+				plan.names[f[2]] = f[3]
+			elseif kind == "role" and #f >= 4 then
+				plan.roles[f[2]] = plan.roles[f[2]] or {}
+				plan.roles[f[2]][f[3]] = f[4]
+			elseif kind == "rule" and #f >= 4 then
+				plan.rules[f[2] .. "/" .. f[3]] = f[4]
+			elseif kind == "item" and #f >= 3 and tonumber(f[2]) then
+				plan.items[tonumber(f[2])] = f[3]
+			elseif kind == "keep" and #f >= 4 and tonumber(f[3]) then
+				local k = plan.keep[f[2]] or {}
+				plan.keep[f[2]] = k
+				k[tonumber(f[3])] = (k[tonumber(f[3])] or 0) + (tonumber(f[4]) or 0)
+			elseif kind == "craft" and #f >= 5 and tonumber(f[4]) then
+				plan.crafts[#plan.crafts + 1] = { from = f[2], to = f[3], id = tonumber(f[4]), n = tonumber(f[5]) or 0, step = tonumber(f[6]) or 2 }
+			end
+		end
+	end
+	if not header then return nil, "this isn't a Global Alt Helper mail plan (copy it with the dashboard's Copy for game button)" end
+	if (plan.version or 0) > 1 then return nil, "this plan was made by a newer dashboard; update the addon" end
+	return plan
+end
+
+-- WHAT: Where an item goes: its exception, else the rule for its type, else its class's catch-all (as the dashboard).
+local function RoleFor(plan, id, classID, subClassID)
+	local own = plan.items[id]
+	if own and own ~= "" then return own end
+	if not classID then return nil end
+	return plan.rules[classID .. "/" .. tostring(subClassID)] or plan.rules[classID .. "/*"]
+end
+
+-- WHAT: The character filling a role for a faction; an empty role falls back to General (as the dashboard).
+local function HolderFor(plan, faction, role)
+	local r = plan.roles[faction] or {}
+	return r[role] or r.general
+end
+
+local function sortedIds(t)
+	local ids = {}
+	for id in pairs(t) do ids[#ids + 1] = id end
+	table.sort(ids)
+	return ids
+end
+
+-- WHAT: This character's tasks: crafting = { { id, kind = "craft", to, step, items = { [itemID] = n } } },
+--       organize = same with kind = "org". slots = { { bag, slot, id, count, bound } } (the bags right now);
+--       classOf(id) -> classID, subClassID.
+-- WHY:  Crafting mails come as planned; organizing is worked out from the bags so it's always exact. What crafting
+--       needs here (as a crafter, or to send for crafting) stays out of the organizing mails.
+local function TasksFor(plan, me, faction, slots, classOf)
+	local crafting, organize, reserve = {}, {}, {}
+	for id, n in pairs(plan.keep[me] or {}) do reserve[id] = (reserve[id] or 0) + n end
+	local byKey = {}
+	for _, c in ipairs(plan.crafts) do
+		if c.from == me and c.id and c.n > 0 then
+			local key = "c|" .. c.to .. "|" .. c.step
+			local t = byKey[key]
+			if not t then
+				t = { id = key, kind = "craft", to = c.to, step = c.step, items = {} }
+				byKey[key] = t
+				crafting[#crafting + 1] = t
+			end
+			t.items[c.id] = (t.items[c.id] or 0) + c.n
+			reserve[c.id] = (reserve[c.id] or 0) + c.n
+		end
+	end
+	table.sort(crafting, function(a, b) if a.step ~= b.step then return a.step < b.step end return a.to < b.to end)
+	local have = {}
+	for _, s in ipairs(slots) do
+		if not s.bound then have[s.id] = (have[s.id] or 0) + s.count end
+	end
+	local byTo = {}
+	for _, id in ipairs(sortedIds(have)) do
+		local c, sc = classOf(id)
+		local role = RoleFor(plan, id, c, sc)
+		if role and role ~= "keep" then
+			local to = HolderFor(plan, faction, role)
+			local spare = have[id] - (reserve[id] or 0)
+			if to and to ~= me and spare > 0 then
+				local t = byTo[to]
+				if not t then
+					t = { id = "o|" .. to, kind = "org", to = to, items = {} }
+					byTo[to] = t
+					organize[#organize + 1] = t
+				end
+				t.items[id] = spare
+			end
+		end
+	end
+	table.sort(organize, function(a, b) return a.to < b.to end)
+	return crafting, organize
+end
+
+-- WHAT: Items in this character's bank (as last counted) that a rule sends elsewhere: { { id, n, to } }.
+-- WHY:  Mail can't attach from the bank; the window says to take them out first.
+local function BankNote(plan, me, faction, bank, classOf)
+	local out = {}
+	for _, id in ipairs(sortedIds(bank or {})) do
+		local c, sc = classOf(id)
+		local role = RoleFor(plan, id, c, sc)
+		if role and role ~= "keep" then
+			local to = HolderFor(plan, faction, role)
+			if to and to ~= me then out[#out + 1] = { id = id, n = bank[id], to = to } end
+		end
+	end
+	return out
+end
+
+-- WHAT: Which stacks to attach for a task: { { bag, slot, id, count } }, at most `max`.
+-- HOW:  Per item, the largest stacks that fit what's still needed; then, for crafting only, the smallest stack that
+--       covers the rest (a little extra is fine: anything left on a crafter is organized away later). Organizing never
+--       sends more than its spare, so it skips a stack that would overshoot.
+local function ChooseStacks(task, slots, max)
+	local picks, used = {}, {}
+	for _, id in ipairs(sortedIds(task.items)) do
+		local need = task.items[id]
+		while need > 0 and #picks < max do
+			local fit, over
+			for i, s in ipairs(slots) do
+				if not used[i] and s.id == id and not s.bound and not s.locked then
+					if s.count <= need then
+						if not fit or s.count > slots[fit].count then fit = i end
+					elseif not over or s.count < slots[over].count then
+						over = i
+					end
+				end
+			end
+			local pick = fit or (task.kind == "craft" and over) or nil
+			if not pick then break end
+			used[pick] = true
+			picks[#picks + 1] = slots[pick]
+			need = need - slots[pick].count
+		end
+	end
+	return picks
+end
+
+ns.MailPlanParse, ns.MailTasksFor, ns.MailBankNote, ns.MailChooseStacks = Parse, TasksFor, BankNote, ChooseStacks
+
+-- ---------------------------------------------------------------------------------------------
+-- Game side
+-- ---------------------------------------------------------------------------------------------
+
+-- WHAT: The bags right now as slots (bag, slot, item, count, soulbound, locked).
+local function ReadBags()
+	local list, C = {}, C_Container
+	if not C then return list end
+	for bag = 0, (NUM_BAG_SLOTS or 4) do
+		local okN, n = pcall(C.GetContainerNumSlots, bag)
+		for slot = 1, (okN and n or 0) do
+			local ok, info = pcall(C.GetContainerItemInfo, bag, slot)
+			if ok and type(info) == "table" and info.itemID then
+				list[#list + 1] = { bag = bag, slot = slot, id = info.itemID, count = info.stackCount or 1,
+					bound = info.isBound and true or false, locked = info.isLocked and true or false }
+			end
+		end
+	end
+	return list
+end
+
+local function ClassOf(id)
+	local f = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+	if not f then return nil end
+	local ok, itemID, _, _, _, _, classID, subClassID = pcall(f, id)
+	if ok and itemID then return classID, subClassID end
+end
+
+local function Plan() return GlobalAltHelper and GlobalAltHelper.mailPlan end
+local function NameOf(plan, key) return (plan.names and plan.names[key]) or key end
+
+-- WHAT: Current tasks and bank note for this character, or nil without a plan.
+local function CurrentTasks()
+	local plan = Plan()
+	if not plan then return nil end
+	local me, faction = ns.GetCharacterKey(), UnitFactionGroup("player")
+	local crafting, organize = TasksFor(plan, me, faction, ReadBags(), ClassOf)
+	local inv = GlobalAltHelper.inventory and GlobalAltHelper.inventory[me]
+	return crafting, organize, BankNote(plan, me, faction, inv and inv.bank, ClassOf)
+end
+
+-- WHAT: The mail that Prepare filled in last: { task id, kind, recipient, complete }. WHY: Ticks it once sent.
+local prepared
+
+-- WHAT: Fills in the Send Mail tab for a task: recipient, subject, and up to 12 stacks.
+local function Prepare(task)
+	local plan = Plan()
+	if not (plan and MailFrame and MailFrame:IsShown()) then ns.Print("Open a mailbox first."); return end
+	if MailFrameTab2 and not (SendMailFrame and SendMailFrame:IsShown()) then MailFrameTab2:Click() end
+	local name = NameOf(plan, task.to)
+	if SendMailNameEditBox then SendMailNameEditBox:SetText(name) end
+	if SendMailSubjectEditBox and SendMailSubjectEditBox:GetText() == "" then SendMailSubjectEditBox:SetText("Global Alt Helper") end
+	-- WHAT: Free send slots (anything already attached stays).
+	local free = {}
+	for i = 1, (ATTACHMENTS_MAX_SEND or 12) do
+		if not (GetSendMailItem and GetSendMailItem(i)) then free[#free + 1] = i end
+	end
+	local picks = ChooseStacks(task, ReadBags(), #free)
+	for i, s in ipairs(picks) do
+		ClearCursor()
+		pcall(C_Container.PickupContainerItem, s.bag, s.slot)
+		if ClickSendMailItemButton then pcall(ClickSendMailItemButton, free[i]) end
+		ClearCursor()
+	end
+	-- WHAT: Whether everything fit (more than 12 stacks needs a second mail: the task stays open).
+	local attached = {}
+	for _, s in ipairs(picks) do attached[s.id] = (attached[s.id] or 0) + s.count end
+	local complete = true
+	for id, n in pairs(task.items) do if (attached[id] or 0) < n then complete = false end end
+	prepared = { id = task.id, kind = task.kind, to = name, complete = complete }
+	if #picks == 0 then ns.Print("Nothing to attach for " .. name .. " (items not in your bags?).") end
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Window
+-- ---------------------------------------------------------------------------------------------
+
+local win, rows = nil, {}
+local Refresh
+
+-- WHAT: One list row: tick box, "To <name>" line, item lines, Prepare button. Reused between refreshes.
+local function Row(i)
+	if rows[i] then return rows[i] end
+	local r = CreateFrame("Frame", nil, win.content)
+	r:SetWidth(270)
+	r.check = CreateFrame("CheckButton", nil, r, "UICheckButtonTemplate")
+	r.check:SetSize(22, 22)
+	r.check:SetPoint("TOPLEFT", 0, 0)
+	r.title = r:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+	r.title:SetPoint("TOPLEFT", r.check, "TOPRIGHT", 2, -4)
+	r.title:SetWidth(160)
+	r.title:SetJustifyH("LEFT")
+	r.prep = CreateFrame("Button", nil, r, "UIPanelButtonTemplate")
+	r.prep:SetSize(70, 20)
+	r.prep:SetPoint("TOPRIGHT", 0, -1)
+	r.prep:SetText("Prepare")
+	r.body = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	r.body:SetPoint("TOPLEFT", r.check, "BOTTOMLEFT", 24, 0)
+	r.body:SetWidth(240)
+	r.body:SetJustifyH("LEFT")
+	r.check:SetScript("OnClick", function(self)
+		local plan = Plan()
+		if plan and self.taskId then plan.done = plan.done or {}; plan.done[self.taskId] = self:GetChecked() or nil end
+		Refresh()
+	end)
+	rows[i] = r
+	return r
+end
+
+-- WHAT: "120 x Silverleaf, 87 x Linen Cloth" as lines.
+local function ItemLines(items)
+	local out = {}
+	for _, id in ipairs(sortedIds(items)) do
+		local name = (ns.ItemName and ns.ItemName(id)) or ("item " .. id)
+		out[#out + 1] = items[id] .. " x " .. name
+	end
+	return table.concat(out, "\n")
+end
+
+local STEP_LABEL = { [1] = "Crafting: to the source first", [2] = "Crafting: materials", [3] = "Crafting: finished items" }
+
+-- WHAT: Rebuilds the list from the current plan and bags.
+Refresh = function()
+	if not (win and win:IsShown()) then return end
+	local plan = Plan()
+	local crafting, organize, bank = CurrentTasks()
+	local y, i = 0, 0
+	local function header(text)
+		i = i + 1
+		local r = Row(i)
+		r.check:Hide(); r.prep:Hide(); r.body:SetText("")
+		r.title:SetText("|cffffd200" .. text .. "|r")
+		r:SetPoint("TOPLEFT", win.content, "TOPLEFT", 0, -y)
+		r:SetHeight(20); r:Show()
+		y = y + 20
+	end
+	local function task(t)
+		i = i + 1
+		local r = Row(i)
+		local done = plan.done and plan.done[t.id]
+		r.check:Show(); r.check:SetChecked(done and true or false); r.check.taskId = t.id
+		r.title:SetText((done and "|cff888888" or "") .. "To " .. NameOf(plan, t.to) .. (done and "|r" or ""))
+		r.body:SetText(done and "" or ItemLines(t.items))
+		r.prep:SetShown(not done)
+		r.prep:SetScript("OnClick", function() Prepare(t); Refresh() end)
+		r:SetPoint("TOPLEFT", win.content, "TOPLEFT", 0, -y)
+		local h = 24 + (done and 0 or (r.body:GetStringHeight() or 0)) + 6
+		r:SetHeight(h); r:Show()
+		y = y + h
+	end
+	if not plan then
+		header("No mail plan yet")
+		i = i + 1
+		local r = Row(i)
+		r.check:Hide(); r.prep:Hide(); r.title:SetText("")
+		r.body:SetText("On the dashboard's Storage page press Copy for game, then here: Import (minimap button window) and paste with Ctrl+V.")
+		r:SetPoint("TOPLEFT", win.content, "TOPLEFT", 0, -y); r:SetHeight(60); r:Show()
+		y = y + 60
+	else
+		local step
+		for _, t in ipairs(crafting) do
+			if t.step ~= step then step = t.step; header(STEP_LABEL[step] or "Crafting") end
+			task(t)
+		end
+		if #bank > 0 then
+			header("Take out of the bank first")
+			i = i + 1
+			local r = Row(i)
+			r.check:Hide(); r.prep:Hide(); r.title:SetText("")
+			local byTo = {}
+			for _, b in ipairs(bank) do byTo[b.to] = byTo[b.to] or {}; byTo[b.to][b.id] = b.n end
+			local lines = {}
+			for to, items in pairs(byTo) do lines[#lines + 1] = "For " .. NameOf(plan, to) .. ":\n" .. ItemLines(items) end
+			r.body:SetText(table.concat(lines, "\n"))
+			r:SetPoint("TOPLEFT", win.content, "TOPLEFT", 0, -y)
+			local h = (r.body:GetStringHeight() or 0) + 26
+			r:SetHeight(h); r:Show()
+			y = y + h
+		end
+		if #organize > 0 then header("Organize") end
+		for _, t in ipairs(organize) do task(t) end
+		if #crafting == 0 and #organize == 0 and #bank == 0 then header("Nothing to mail from this character") end
+	end
+	for j = i + 1, #rows do rows[j]:Hide() end
+	win.content:SetHeight(math.max(1, y))
+end
+
+local function CreateWindow()
+	win = CreateFrame("Frame", "GlobalAltHelperMailTasks", UIParent, "BasicFrameTemplateWithInset")
+	win:SetSize(310, 420)
+	win:SetFrameStrata("HIGH")
+	win:SetMovable(true); win:EnableMouse(true); win:SetClampedToScreen(true)
+	win:RegisterForDrag("LeftButton")
+	win:SetScript("OnDragStart", win.StartMoving)
+	win:SetScript("OnDragStop", win.StopMovingOrSizing)
+	win.title = win:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	win.title:SetPoint("TOP", 0, -5)
+	win.title:SetText("Mail tasks")
+	local scroll = CreateFrame("ScrollFrame", nil, win, "UIPanelScrollFrameTemplate")
+	scroll:SetPoint("TOPLEFT", 10, -30)
+	scroll:SetPoint("BOTTOMRIGHT", -30, 10)
+	win.content = CreateFrame("Frame", nil, scroll)
+	win.content:SetSize(270, 1)
+	scroll:SetScrollChild(win.content)
+	win:Hide()
+	win:SetScript("OnShow", function() Refresh() end)
+end
+
+-- WHAT: Shows the window next to the mailbox (or in the middle when there's none).
+local function ShowWindow()
+	if not win then CreateWindow() end
+	win:ClearAllPoints()
+	if MailFrame and MailFrame:IsShown() then win:SetPoint("TOPLEFT", MailFrame, "TOPRIGHT", 4, 0)
+	else win:SetPoint("CENTER") end
+	win:Show()
+	Refresh()
+end
+function ns.ToggleMailTasks()
+	if win and win:IsShown() then win:Hide() else ShowWindow() end
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Import box
+-- ---------------------------------------------------------------------------------------------
+
+local importBox
+-- WHAT: A window with a large text box: paste the plan (Ctrl+V), press Import.
+function ns.ShowMailImport()
+	if not importBox then
+		local f = CreateFrame("Frame", "GlobalAltHelperMailImport", UIParent, "BasicFrameTemplateWithInset")
+		f:SetSize(420, 300)
+		f:SetPoint("CENTER")
+		f:SetFrameStrata("DIALOG")
+		f:SetMovable(true); f:EnableMouse(true)
+		f:RegisterForDrag("LeftButton")
+		f:SetScript("OnDragStart", f.StartMoving)
+		f:SetScript("OnDragStop", f.StopMovingOrSizing)
+		local t = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+		t:SetPoint("TOP", 0, -5)
+		t:SetText("Import mail plan")
+		local hint = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+		hint:SetPoint("TOPLEFT", 14, -30)
+		hint:SetText("Paste (Ctrl+V) the text from the dashboard's Storage page, Copy for game:")
+		local scroll = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
+		scroll:SetPoint("TOPLEFT", 14, -48)
+		scroll:SetPoint("BOTTOMRIGHT", -34, 44)
+		local eb = CreateFrame("EditBox", nil, scroll)
+		eb:SetMultiLine(true)
+		eb:SetMaxLetters(0)
+		eb:SetFontObject(ChatFontNormal)
+		eb:SetWidth(360)
+		eb:SetAutoFocus(false)
+		eb:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+		scroll:SetScrollChild(eb)
+		f.edit = eb
+		local ok = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+		ok:SetSize(100, 24)
+		ok:SetPoint("BOTTOMRIGHT", -14, 12)
+		ok:SetText("Import")
+		ok:SetScript("OnClick", function()
+			local plan, err = Parse(eb:GetText())
+			if not plan then ns.Print("Import failed: " .. err .. "."); return end
+			plan.done = {}
+			ns.InitDB().mailPlan = plan
+			local mine = 0
+			for _, c in ipairs(plan.crafts) do if c.from == ns.GetCharacterKey() then mine = mine + 1 end end
+			ns.Print(string.format("Mail plan imported: %d crafting mail lines (%d from this character). Open a mailbox to see your tasks.", #plan.crafts, mine))
+			eb:SetText("")
+			f:Hide()
+			if ns.OnMailPlanChanged then pcall(ns.OnMailPlanChanged) end
+			if win and win:IsShown() then Refresh() end
+		end)
+		local cancel = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+		cancel:SetSize(80, 24)
+		cancel:SetPoint("RIGHT", ok, "LEFT", -6, 0)
+		cancel:SetText(CANCEL or "Cancel")
+		cancel:SetScript("OnClick", function() f:Hide() end)
+		importBox = f
+	end
+	importBox:Show()
+	importBox.edit:SetFocus()
+end
+
+-- WHAT: A one-line summary for the options window ("Plan from 12-04 15:40: 5 crafting mail lines" / "No plan").
+function ns.MailPlanSummary()
+	local plan = Plan()
+	if not plan then return "No mail plan imported yet." end
+	return string.format("Plan from %s: %d crafting mail lines, storage rules for %d item types.",
+		plan.at and date("%m-%d %H:%M", plan.at) or "?", #plan.crafts, (function() local n = 0; for _ in pairs(plan.rules) do n = n + 1 end; return n end)())
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Events
+-- ---------------------------------------------------------------------------------------------
+
+local sentTo
+if hooksecurefunc then
+	-- WHAT: Who the last mail went to. WHY: A prepared crafting task ticks itself only if that mail was sent.
+	hooksecurefunc("SendMail", function(recipient) sentTo = recipient end)
+end
+
+local frame = CreateFrame("Frame")
+for _, ev in ipairs({ "MAIL_SHOW", "MAIL_CLOSED", "MAIL_SEND_SUCCESS", "BAG_UPDATE_DELAYED" }) do pcall(frame.RegisterEvent, frame, ev) end
+frame:SetScript("OnEvent", function(_, event)
+	if event == "MAIL_SHOW" then
+		-- WHAT: Open the list beside the mailbox when this character has something to mail.
+		local crafting, organize, bank = CurrentTasks()
+		if crafting and (#crafting + #organize + #bank) > 0 then ShowWindow() end
+	elseif event == "MAIL_CLOSED" then
+		if win then win:Hide() end
+		prepared = nil
+	elseif event == "MAIL_SEND_SUCCESS" then
+		local plan = Plan()
+		if plan and prepared and prepared.kind == "craft" and prepared.complete and sentTo
+			and sentTo:lower() == prepared.to:lower() then
+			plan.done = plan.done or {}
+			plan.done[prepared.id] = true
+		end
+		prepared = nil
+		Refresh()
+	elseif event == "BAG_UPDATE_DELAYED" then
+		Refresh()
+	end
+end)

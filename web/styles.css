@@ -519,6 +519,17 @@ table.matrix { border-collapse: separate; border-spacing: 0; }
 .link-banner.down { background: #3a1d1d; color: #ffd6d3; }
 .link-banner.file { background: #2a2616; color: #f1e3b0; }
 
+/* ---------- Storage view (storage-view.js; shares the Crafting page's layout classes) ---------- */
+.sg-fac { margin-bottom: 10px; }
+.sg-fac h4 { margin: 8px 0 4px; }
+.sg-row { display: grid; grid-template-columns: 170px 1fr; gap: 8px; align-items: center; margin: 3px 0; }
+.sg-row span { color: var(--text); }
+.sg-row select { max-width: 260px; }
+.sg-add { margin-top: 6px; }
+.sg-to { margin: 4px 0 6px 8px; }
+.sg-to ul { margin: 2px 0 0; }
+.sg-copy { font-weight: 600; }
+
 /* ---------- Hunting marker and panel (hunt-view.js) ---------- */
 /* WHAT: "🎯 N" chip after a zone name; the panel reuses the 3D panel's frame (.v3) on the right. */
 .hunt-mark { float: right; margin-left: 6px; padding: 0 6px; font-size: 11px; line-height: 16px; cursor: pointer; border-radius: 8px;

@@ -2,8 +2,9 @@
 Inventory.lua — remembers what each character carries (bags) and stores (bank), and the names of crafting materials.
 
 WHAT: Saves item counts into GlobalAltHelper.inventory[charKey] = { name, classColor, bags = {[itemID] = n},
-      bank = {[itemID] = n}, bagsAt, bankAt, mail = {[itemID] = n}, mailAt, incoming = { {from, at, items} } }, plus
-      material names into GlobalAltHelper.itemNames[itemID]. `mail` is the mailbox as last read; `incoming` is what
+      bank = {[itemID] = n}, bagsAt, bankAt, bagsBound / bankBound = {[itemID] = true} (soulbound), mail = {[itemID] = n},
+      mailAt, incoming = { {from, at, items} } }, plus material names into GlobalAltHelper.itemNames[itemID] and item
+      types into GlobalAltHelper.itemInfo[itemID] = { c, sc }. `mail` is the mailbox as last read; `incoming` is what
       the user's other characters mailed to this one since then.
 WHY:  The crafting feature has to know who holds the materials: the bank alt mails them to the crafters, and the
       dashboard's Crafting page builds that mail list. The dashboard can't look item names up itself, so the names of
@@ -48,11 +49,30 @@ local function BankContainers()
 	return list
 end
 
--- WHAT: Totals every item in the given containers: { [itemID] = count }.
--- WHY:  The crafting math only needs "how many of X", not which slot holds them.
+-- WHAT: Notes an item's type (item class / subclass, from the game's instant info: no server request) in
+--       db.itemInfo[itemID] = { c, sc }, and the names of trade goods.
+-- WHY:  The dashboard's storage rules work by type ("Metal & Stone" -> the mining alt), and it can't look types up
+--       itself. Names are saved for trade goods (class 7) so the storage mail list can name them.
+local function NoteItemType(itemID)
+	local db = ns.InitDB()
+	db.itemInfo = db.itemInfo or {}
+	if db.itemInfo[itemID] then return end
+	local f = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+	if not f then return end
+	local ok, id, _, _, _, _, classID, subClassID = pcall(f, itemID)
+	if ok and id and classID then
+		db.itemInfo[itemID] = { c = classID, sc = subClassID }
+		if classID == 7 and ns.NoteItemName then pcall(ns.NoteItemName, itemID) end
+	end
+end
+
+-- WHAT: Totals every item in the given containers: { [itemID] = count }, plus { [itemID] = true } for items that are
+--       soulbound in any of their stacks.
+-- WHY:  The crafting math only needs "how many of X", not which slot holds them. Soulbound items can't be mailed, so
+--       the storage mail list must leave them out.
 local function CountContainers(containers)
 	local C = C_Container
-	local counts, slots = {}, 0
+	local counts, bound, slots = {}, {}, 0
 	for _, bag in ipairs(containers) do
 		local okN, n = pcall(C.GetContainerNumSlots, bag)
 		n = okN and n or 0
@@ -61,10 +81,12 @@ local function CountContainers(containers)
 			local okI, info = pcall(C.GetContainerItemInfo, bag, slot)
 			if okI and type(info) == "table" and info.itemID then
 				counts[info.itemID] = (counts[info.itemID] or 0) + (info.stackCount or 1)
+				if info.isBound then bound[info.itemID] = true end
+				pcall(NoteItemType, info.itemID)
 			end
 		end
 	end
-	return counts, slots
+	return counts, slots, bound
 end
 
 -- WHAT: The current character's inventory record, created with its display name and colour on first use.
@@ -84,20 +106,20 @@ end
 -- WHAT: Saves the bags. A read with zero slots is ignored.
 -- WHY:  Zero slots means the bags aren't loaded (as at logout); saving it would wipe the real contents.
 local function ScanBags()
-	local counts, slots = CountContainers(BagContainers())
+	local counts, slots, bound = CountContainers(BagContainers())
 	if slots == 0 then return end
 	local r = Record()
-	r.bags, r.bagsAt = counts, time()
+	r.bags, r.bagsAt, r.bagsBound = counts, time(), next(bound) and bound or nil
 end
 
 local bankOpen = false
 -- WHAT: Saves the bank, only while it's open (and only if it reports slots, for the same reason as the bags).
 local function ScanBank()
 	if not bankOpen then return end
-	local counts, slots = CountContainers(BankContainers())
+	local counts, slots, bound = CountContainers(BankContainers())
 	if slots == 0 then return end
 	local r = Record()
-	r.bank, r.bankAt = counts, time()
+	r.bank, r.bankAt, r.bankBound = counts, time(), next(bound) and bound or nil
 end
 
 -- ---------------------------------------------------------------------------------------------

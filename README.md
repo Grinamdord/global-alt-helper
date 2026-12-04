@@ -155,6 +155,8 @@ Third-party content, not covered by the MIT license:
 | `/gah unignore [name]` | Include it again; its kept data reappears straight away |
 | `/gah ignored` | List ignored characters |
 | `/gah forget [Name-Realm]` | Delete a character's saved data |
+| `/gah import` | Paste the mail plan from the dashboard's Storage page ("Copy for game") |
+| `/gah mail` | Show or hide this character's mail checklist (it also opens by itself at a mailbox) |
 
 Don't use `/attexport`: that's ATT's own Export window.
 

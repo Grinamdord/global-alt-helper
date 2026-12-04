@@ -35,6 +35,11 @@ AllTheThings shows the character you're logged in on. Global Alt Helper saves ea
 - **What to craft.** With the GearQuest addon installed, each alt's crafted gear upgrades are listed so you can tick them.
 - **Who mails what.** Tick crafts and the dashboard works out the materials from every character's bags, bank and mailbox, and the fewest mails to get them to the crafter. Anything nobody has is listed as missing.
 
+### Storage alts and a mail checklist
+
+- **Rules for storage alts.** Give storage roles (mining, herbalism, skinning, cloth, general) to characters per faction, and choose where each kind of material belongs: ore and bars to the miner, herbs to the herbalist, and so on. The dashboard lists what every character should mail where, after what crafting needs.
+- **A checklist at the mailbox.** Copy the plan from the dashboard and paste it into the game once. At a mailbox, each character gets its list of mails to tick off, and a **Prepare** button fills in the recipient and attaches the items; you press Send.
+
 ## How it works
 
 1. The addon recalculates each character's numbers at logout and saves them with WoW's normal SavedVariables. There's no extra load while you play.
@@ -62,6 +67,7 @@ If WoW isn't in `C:\Program Files (x86)\World of Warcraft`, copy `data\settings.
 - `/gah ignore [name]` and `/gah unignore [name]`: hide or show a character. A hidden character's gold still counts in the total.
 - `/gah forget Name-Realm`: delete a character's saved data.
 - `/gah scanitems`: the item scan (`stop`, `status`, `full` to redo everything).
+- `/gah import` and `/gah mail`: paste the dashboard's mail plan, and show the mail checklist.
 
 ## Supported versions
 

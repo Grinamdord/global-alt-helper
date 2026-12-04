@@ -1383,6 +1383,7 @@ local function RefreshOptions()
 	local db = InitDB()
 	local f = optionsFrame
 	f.lastSaved:SetText(DashboardFreshness())
+	if f.mailInfo then f.mailInfo:SetText(ns.MailPlanSummary and ns.MailPlanSummary() or "") end
 	f.autoCheck:SetChecked(db.config.autoScan and true or false)
 	f.minimapCheck:SetChecked(not db.config.minimapHidden)
 	f.craftCheck:SetChecked(db.config.craftTooltip ~= false)
@@ -1417,8 +1418,8 @@ end
 --       UIPanelScrollFrameTemplate) exist on both Retail and Classic-era clients, unlike the newer menu APIs.
 local function CreateOptions()
 	local f = CreateFrame("Frame", "GlobalAltHelperOptions", UIParent, "BasicFrameTemplateWithInset")
-	-- WHAT: Room for the item database and dashboard sections above the character list.
-	f:SetSize(330, 578)
+	-- WHAT: Room for the item database, dashboard and mail tasks sections above the character list.
+	f:SetSize(330, 648)
 	f:SetPoint("CENTER")
 	f:SetFrameStrata("DIALOG")
 	f:SetClampedToScreen(true)
@@ -1511,8 +1512,29 @@ local function CreateOptions()
 	dashText:SetJustifyH("LEFT")
 	dashText:SetText(DASHBOARD_HINT)
 
+	-- WHAT: Mail tasks section: import the dashboard's mail plan, show this character's mail checklist (MailTasks.lua).
+	-- WHY:  User request: a list of mails to send (crafting and storage) to tick off at the mailbox; the plan arrives
+	--       by pasting the dashboard's "Copy for game" text.
+	local mailHeader = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+	mailHeader:SetPoint("TOPLEFT", dashText, "BOTTOMLEFT", 0, -12)
+	mailHeader:SetText("Mail tasks (crafting & storage)")
+	local importBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+	importBtn:SetSize(90, 22)
+	importBtn:SetPoint("TOPLEFT", mailHeader, "BOTTOMLEFT", -2, -6)
+	importBtn:SetText("Import…")
+	importBtn:SetScript("OnClick", function() if ns.ShowMailImport then ns.ShowMailImport() end end)
+	local showBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+	showBtn:SetSize(90, 22)
+	showBtn:SetPoint("LEFT", importBtn, "RIGHT", 6, 0)
+	showBtn:SetText("Show list")
+	showBtn:SetScript("OnClick", function() if ns.ToggleMailTasks then ns.ToggleMailTasks() end end)
+	f.mailInfo = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+	f.mailInfo:SetPoint("TOPLEFT", importBtn, "BOTTOMLEFT", 2, -4)
+	f.mailInfo:SetWidth(296)
+	f.mailInfo:SetJustifyH("LEFT")
+
 	local header = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-	header:SetPoint("TOPLEFT", dashText, "BOTTOMLEFT", 0, -12)
+	header:SetPoint("TOPLEFT", f.mailInfo, "BOTTOMLEFT", 0, -12)
 	header:SetText("Characters (uncheck to ignore)")
 
 	-- WHAT: Scrollable character list.
@@ -1804,8 +1826,14 @@ SlashCmdList.GLOBALALTHELPER = function(msg)
 	elseif cmd == "scanitems" then
 		-- WHAT: Build or refresh the item database for the dashboard's Sets page (ItemScan.lua).
 		if ns.ScanItemsCommand then ns.ScanItemsCommand(arg) end
+	elseif cmd == "mail" then
+		-- WHAT: Show / hide this character's mail checklist (MailTasks.lua).
+		if ns.ToggleMailTasks then ns.ToggleMailTasks() end
+	elseif cmd == "import" then
+		-- WHAT: The box to paste the dashboard's mail plan into (MailTasks.lua).
+		if ns.ShowMailImport then ns.ShowMailImport() end
 
 	else
-		Print("Commands: /gah [scan] | options | save | auto [on|off] | minimap | ignore [name] | unignore [name] | ignored | forget [Name-Realm] | crafters | scanitems [stop|status|full]")
+		Print("Commands: /gah [scan] | options | save | auto [on|off] | minimap | ignore [name] | unignore [name] | ignored | forget [Name-Realm] | crafters | scanitems [stop|status|full] | mail | import")
 	end
 end

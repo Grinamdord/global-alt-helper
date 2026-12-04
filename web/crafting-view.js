@@ -934,7 +934,32 @@
 		return false;
 	}
 
-	const api = { init, html, afterRender, handleChange, handleInput, handleClick, plan, held, inMail, mailToCollect, defaultSource, uncounted, itemName,
+	// WHAT: The current crafting plan (the user's ticks, source and mode, as the page shows it) as flat mail lines:
+	//   lines: [{ from, to, id, n, step }]  step 1 = to the source first (gather mode), 2 = materials to a crafter,
+	//                                       3 = a finished item from its crafter to the alt it's for
+	//   needs: { crafterKey: { id: n } }    what each crafter uses (the Storage view keeps that much on the crafter)
+	// WHY:  The Storage view combines crafting mail with organizing mail and hands both to the game ("Copy for game"),
+	//       so the in-game checklist matches this page without recomputing the plan in Lua.
+	function craftMailLines(c) {
+		const source = picks.source && allKeys(c).includes(picks.source) ? picks.source : defaultSource(c);
+		const gather = picks.mode === 'gather' && !!source;
+		const eff = effectivePicks(c, picks);
+		const res = plan(c, eff.qty, source, { mode: gather ? 'gather' : 'fewest', forAlts: eff.forAlts });
+		const lines = [], needs = {};
+		for (const t of res.toSource || []) for (const x of t.items) if (t.key !== source) lines.push({ from: t.key, to: source, id: x.id, n: x.n, step: 1 });
+		for (const e of res.crafters) {
+			needs[e.key] = Object.assign({}, e.needs || {});
+			for (const s of e.send) {
+				const from = s.from || source;
+				if (from && from !== e.key) lines.push({ from, to: e.key, id: s.id, n: s.n, step: 2 });
+			}
+			// WHAT: Each "for an alt" entry is one finished item mailed to that alt.
+			for (const x of e.crafts) for (const alt of x.forAlts || []) if (x.item) lines.push({ from: e.key, to: alt, id: x.item, n: 1, step: 3 });
+		}
+		return { lines, needs, missing: res.missing };
+	}
+
+	const api = { init, html, afterRender, handleChange, handleInput, handleClick, plan, craftMailLines, held, inMail, mailToCollect, defaultSource, uncounted, itemName,
 		altUpgrades, whyNot, makersOf, toggleUpgrade, kindsFor, bestOfKind, effectivePicks, _picks: () => picks };
 	if (typeof module !== 'undefined' && module.exports) module.exports = api;
 	else root.AttCraftView = api;
