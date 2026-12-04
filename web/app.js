@@ -498,7 +498,9 @@
 		// WHAT: The all-characters total sits right after the label (before the character columns).
 		// WHY:  User wants it to stay pinned beside the zone names while scrolling sideways through characters.
 		return `<tr class="${opts.cls || ''}" data-sec="${esc(opts.sec || '')}" data-grp="${esc(opts.grp || '')}" ${opts.toggle ? `data-toggle="${esc(opts.toggle)}"` : ''}>` +
-			`<td class="label${indent}" title="${esc(row.label)}">${caret}${esc(row.label)}${hunt}${tag}${lv}</td>${total}${cells}</tr>`;
+			// WHAT: Level badge then hunting marker, both floated right: the badge sits at the edge, the marker just left
+			//       of it. WHY: User request: line the markers up in a column next to the level instead of after the name.
+			`<td class="label${indent}" title="${esc(row.label)}">${caret}${esc(row.label)}${tag}${lv}${hunt}</td>${total}${cells}</tr>`;
 	}
 
 	// WHAT: Builds the whole table HTML for a tab's model.

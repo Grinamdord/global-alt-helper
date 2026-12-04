@@ -69,7 +69,9 @@
 		for (const x of list || []) {
 			let mob, npc, rare = false;
 			if (x.t === 'r') {
-				npc = x.r || null; mob = x.rn || 'Rare mob'; rare = true;
+				// WHAT: A rare known only by name (old source text) takes its NPC number from Wowhead's main source.
+				const s = sources && sources[x.id];
+				npc = x.r || (s && s.npc) || null; mob = x.rn || (s && s.mob) || 'Rare mob'; rare = true;
 			} else {
 				const s = sources && sources[x.id];
 				if (s && s.npc) { npc = s.npc; mob = s.mob || ('Mob ' + s.npc); } else { npc = null; mob = null; }

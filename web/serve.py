@@ -242,24 +242,37 @@ def zam_path_ok(rel):
 def zam_get(rel):
     """WHAT: (bytes, None) for a Wowhead viewer file, from the cache or fetched and cached; (None, status) if missing.
     WHY:  Shared by the relay route and the item lookup (which checks a model file exists before using a slot)."""
+    return cached_fetch(ZAM_BASE + rel, os.path.join(ZAM_CACHE_DIR, *rel.split("/")), rel.endswith((".js", ".json")))
+
+
+# WHAT: Zone map images: Wowhead's Forever ("classicplus") maps, by Wowhead zone number (and floor), cached on disk.
+# WHY:  The hunting panel draws a mob's spawn points on its zone map instead of opening Wowhead's page (user request:
+#       the site is heavy and the tab can't stay open). Same image server as the 3D models; plain requests are fine.
+MAP_BASE = "https://wow.zamimg.com/images/wow/classicplus/maps/enus/original/"
+MAP_NAME_RE = re.compile(r"\d{1,6}(-\d{1,2})?\.jpg")
+
+
+def cached_fetch(url, local, text_like=False):
+    """WHAT: (bytes, None) for url, from the local copy or fetched and saved there; (None, status) if missing.
+    WHY:  One caching path for model files and map images: misses remembered per run (ZAM_MISSING), text files
+          re-fetched weekly, an expired copy used when offline, and per-thread temp files so parallel requests
+          for the same file never clash."""
     import time
     import urllib.error
     import urllib.request
     # WHAT: Files Wowhead said don't exist, remembered until the server restarts.
     # WHY:  The item lookup checks model files that may not exist (chest vs robe); don't ask Wowhead twice.
-    if rel in ZAM_MISSING:
+    if url in ZAM_MISSING:
         return None, 404
-    local = os.path.join(ZAM_CACHE_DIR, *rel.split("/"))
-    text_like = rel.endswith((".js", ".json"))
     if os.path.isfile(local) and not (text_like and time.time() - os.path.getmtime(local) > ZAM_TTL_TEXT):
         with open(local, "rb") as f:
             return f.read(), None
     try:
-        with urllib.request.urlopen(urllib.request.Request(ZAM_BASE + rel, headers=UA), timeout=30) as r:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=30) as r:
             body = r.read()
     except urllib.error.HTTPError as e:
         if e.code in (403, 404):
-            ZAM_MISSING.add(rel)
+            ZAM_MISSING.add(url)
         return None, e.code
     except (urllib.error.URLError, OSError):
         # WHAT: Offline: fall back to an expired cached copy if there is one.
@@ -433,6 +446,81 @@ class ItemSources:
 ITEM_SOURCES = ItemSources()
 
 
+NPC_MAP_PATH = os.path.join(DATA_DIR, "npc-map-forever.json")
+
+
+class NpcMaps:
+    """WHAT: NPC number -> {"name", "info" (e.g. "Level 3 - 4 Humanoid (Normal)"), "zone" (Wowhead zone number),
+          "floor", "coords" ([[x, y], ...] in % of the zone map)} from Wowhead's Forever NPC tooltip feed
+          (nether.wowhead.com/forever/tooltip/npc/<id>, its "map" part), cached in data/npc-map-forever.json.
+          {"zone": None} when Wowhead has no spawn map for it.
+    WHY:  The hunting panel draws where a mob spawns. The feed is the small one Wowhead's own tooltips use (it
+          answers plain requests, unlike Wowhead's pages). Only the NPC number is sent."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        try:
+            with open(NPC_MAP_PATH, "r", encoding="utf-8") as f:
+                self.cache = json.load(f)
+        except (OSError, ValueError):
+            self.cache = {}
+
+    @staticmethod
+    def _lookup(npc_id):
+        """WHAT: The entry for one NPC (zone None when it has no map), or None if Wowhead is unreachable."""
+        import urllib.error
+        import urllib.request
+        try:
+            url = f"https://nether.wowhead.com/forever/tooltip/npc/{npc_id}"
+            with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=20) as r:
+                data = json.loads(r.read().decode("utf-8", "replace"))
+        except urllib.error.HTTPError as e:
+            return {"zone": None} if e.code == 404 else None
+        except (urllib.error.URLError, OSError, ValueError):
+            return None
+        info = re.sub(r"<[^>]+>", "\n", str(data.get("tooltip") or ""))
+        lines = [s.strip() for s in info.split("\n") if s.strip()]
+        out = {"name": str(data.get("name") or ""), "info": lines[1] if len(lines) > 1 else "", "zone": None}
+        m = data.get("map")
+        if isinstance(m, dict) and m.get("zone") and isinstance(m.get("coords"), dict):
+            # WHAT: Floors are keyed "0", "1", ...: take the first with points (most zones have only "0").
+            for floor, pts in sorted(m["coords"].items()):
+                good = [[float(p[0]), float(p[1])] for p in (pts or []) if isinstance(p, list) and len(p) >= 2]
+                if good:
+                    out.update(zone=int(m["zone"]), floor=int(floor) if str(floor).isdigit() else 0, coords=good)
+                    break
+        return out
+
+    def get(self, ids):
+        """WHAT: {id: entry | None} for up to ITEM_DISPLAY_MAX_IDS ids; None = Wowhead unreachable. Same cache rules."""
+        import time
+        out, changed = {}, False
+        for npc_id in ids[:ITEM_DISPLAY_MAX_IDS]:
+            key = str(npc_id)
+            with self.lock:
+                hit = self.cache.get(key)
+            if hit and (hit.get("zone") or time.time() - hit.get("at", 0) < ITEM_DISPLAY_TTL_MISS):
+                out[key] = {k: v for k, v in hit.items() if k != "at"}
+                continue
+            found = self._lookup(npc_id)
+            if found is not None:
+                with self.lock:
+                    self.cache[key] = dict(found, at=time.time())
+                changed = True
+            out[key] = found
+        if changed:
+            with self.lock:
+                os.makedirs(DATA_DIR, exist_ok=True)
+                tmp = NPC_MAP_PATH + ".tmp"
+                with open(tmp, "w", encoding="utf-8") as f:
+                    json.dump(self.cache, f)
+                os.replace(tmp, NPC_MAP_PATH)
+        return out
+
+
+NPC_MAPS = NpcMaps()
+
+
 class Handler(http.server.SimpleHTTPRequestHandler):
     """WHAT: Static files from WEB_DIR plus two read-only API routes.
     WHY:  SimpleHTTPRequestHandler already confines static paths to `directory`; the API only ever opens paths that
@@ -505,6 +593,27 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             raw = (query.get("ids") or [""])[0]
             ids = [int(x) for x in raw.split(",") if x.isdigit() and 0 < int(x) < 10_000_000]
             return self.send_json(ITEM_DISPLAYS.get(ids))
+        if path.startswith("/wmap/"):
+            # WHAT: A zone map image (see MAP_BASE); name like "1.jpg" or "1-2.jpg" (zone, floor).
+            name = path[len("/wmap/"):]
+            if not MAP_NAME_RE.fullmatch(name):
+                return self.send_json({"error": "bad map name"}, 400)
+            body, status = cached_fetch(MAP_BASE + name, os.path.join(ZAM_CACHE_DIR, "maps", name))
+            if body is None:
+                return self.send_json({"error": "not found"}, status or 404)
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if path == "/api/npc-map":
+            # WHAT: Spawn points for ?ids=1,2,3 (see NpcMaps).
+            import urllib.parse
+            query = urllib.parse.parse_qs(self.path.split("?", 1)[1] if "?" in self.path else "")
+            raw = (query.get("ids") or [""])[0]
+            ids = [int(x) for x in raw.split(",") if x.isdigit() and 0 < int(x) < 10_000_000]
+            return self.send_json(NPC_MAPS.get(ids))
         if path == "/api/item-source":
             # WHAT: Main drop mob for ?ids=1,2,3 (see ItemSources).
             import urllib.parse

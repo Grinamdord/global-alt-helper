@@ -1,8 +1,8 @@
 // hunt-view.js — the Table page's hunting marker and panel (data from hunting.js).
 //
 // WHAT: A "🎯 N" marker after every zone name that still has N looks to collect from zone drops or rare mobs; clicking
-//       it opens a panel on the right listing them grouped by the mob to kill, with links to Wowhead (the mob's page
-//       has its spawn map and drop chances; the item's page its full drop list).
+//       it opens a panel on the right listing them grouped by the mob to kill, each mob with its zone map, a dot per
+//       spawn point, and a TomTom /way line to copy (no Wowhead page to open: user request).
 // WHY:  User request: a hunting list per zone on the first page, so the last few random drops of a "finished" zone
 //       can be farmed from the right mobs. The panel lives outside the re-rendered table (like the 3D panel), so the
 //       5-second data polling doesn't close or reset it.
@@ -13,7 +13,6 @@
 	const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 	const QCOLORS = ['#9d9d9d', '#ffffff', '#1eff00', '#4a9eff', '#b35cff', '#ff8000'];
 	const qColor = q => QCOLORS[q] || QCOLORS[1];
-	const WOWHEAD = 'https://www.wowhead.com/forever/';
 	const H = () => root.AttHunting;
 
 	// WHAT: The zone rows of a model ({mapID, label}), for matching ATT's zone names to map numbers.
@@ -50,23 +49,67 @@
 
 	const st = { open: false, mapID: null, label: '', model: null };
 	const sources = {};  // item number -> {npc, mob} (serve.py answers, kept for the page's lifetime)
+	const npcMaps = {};  // NPC number -> {name, info, zone, floor, coords} (serve.py answers)
 	const panel = () => document.getElementById('huntpanel');
 
-	// WHAT: Fills `sources` for zone-drop items not looked up yet. WHY: Rares already carry their mob from ATT.
-	async function lookup(ids) {
-		const todo = [...new Set(ids)].filter(id => !(id in sources));
+	// WHAT: Fills `cache` for the numbers not looked up yet, 40 per request, from one of serve.py's lookup routes.
+	// WHY:  Item sources give each item's mob; NPC maps give each mob's spawn points. Both are cached on disk by
+	//       serve.py, so only a zone's first opening waits on Wowhead.
+	async function lookup(route, ids, cache) {
+		const todo = [...new Set(ids)].filter(id => id && !(id in cache));
 		for (let i = 0; i < todo.length; i += 40) {
-			const r = await fetch('/api/item-source?ids=' + todo.slice(i, i + 40).join(','));
+			const r = await fetch(route + '?ids=' + todo.slice(i, i + 40).join(','));
 			if (!r.ok) throw new Error('lookup failed (' + r.status + ')');
 			const got = await r.json();
-			for (const id of todo.slice(i, i + 40)) if (got[id]) sources[id] = got[id];
+			for (const id of todo.slice(i, i + 40)) if (got[id]) cache[id] = got[id];
 		}
 	}
 
 	function itemRow(x) {
 		const slot = (root.AttSets && root.AttSets.SLOT_LABEL[x.e]) || x.e;
-		return `<li><a href="${WOWHEAD}item=${x.id}" target="_blank" rel="noopener" style="color:${qColor(x.q)}" ` +
-			`title="Open on Wowhead: full drop list and chances">${esc(x.n)}</a><span class="hp-slot">${esc(slot)}</span></li>`;
+		return `<li><span style="color:${qColor(x.q)}">${esc(x.n)}</span><span class="hp-slot">${esc(slot)}</span></li>`;
+	}
+
+	// WHAT: The spawn point nearest the middle of all of them (a real spawn, not an average in empty space).
+	// WHY:  The /way line points somewhere the mob actually stands.
+	function centrePoint(coords) {
+		const cx = coords.reduce((s, p) => s + p[0], 0) / coords.length, cy = coords.reduce((s, p) => s + p[1], 0) / coords.length;
+		return coords.reduce((best, p) => (Math.hypot(p[0] - cx, p[1] - cy) < Math.hypot(best[0] - cx, best[1] - cy) ? p : best), coords[0]);
+	}
+
+	// WHAT: How to zoom the map onto the spawns: the area around all points (padded, at least a quarter of the map
+	//       across), scaled up to 4x, centred, and kept inside the map's edges. Returns the inner box's CSS.
+	// WHY:  Zone maps cover a whole zone (Dun Morogh) while a mob lives in a corner (Coldridge Valley): unzoomed, the
+	//       dots were a tiny cluster.
+	function zoomFor(coords) {
+		const xs = coords.map(p => p[0]), ys = coords.map(p => p[1]);
+		const span = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) + 12;
+		const zoom = Math.max(1, Math.min(4, 100 / Math.max(span, 25)));
+		const cx = (Math.max(...xs) + Math.min(...xs)) / 2, cy = (Math.max(...ys) + Math.min(...ys)) / 2;
+		const clamp = (v, lo) => Math.min(0, Math.max(lo, v));
+		const left = clamp(50 - cx * zoom, 100 - 100 * zoom), top = clamp(50 - cy * zoom, 100 - 100 * zoom);
+		return { zoom, style: `width:${100 * zoom}%;height:${100 * zoom}%;left:${left}%;top:${top}%` };
+	}
+
+	// WHAT: A mob's zone map with a dot per spawn point, its level line, and a TomTom /way line to copy.
+	// WHY:  User request: see where the mob spawns in the dashboard itself, without opening Wowhead's page. The map
+	//       image is Wowhead's (relayed and cached by serve.py, /wmap/); points are % of the map, as Wowhead gives them.
+	function mapHtml(g, loading) {
+		const m = g.npc ? npcMaps[g.npc] : null;
+		if (!g.npc) return '';
+		if (!m) return `<p class="hp-hint">${loading ? 'Loading the map…' : 'No spawn map for this mob.'}</p>`;
+		const info = m.info ? `<p class="hp-info">${esc(m.info)}</p>` : '';
+		if (!m.zone || !(m.coords && m.coords.length)) return info + `<p class="hp-hint">Wowhead has no spawn map for this mob.</p>`;
+		const img = m.floor ? `${m.zone}-${m.floor}.jpg` : `${m.zone}.jpg`;
+		const dots = m.coords.map(p => `<span class="hp-dot" style="left:${p[0]}%;top:${p[1]}%" title="${p[0]}, ${p[1]}"></span>`).join('');
+		const c = centrePoint(m.coords);
+		const way = `/way ${c[0]} ${c[1]} ${g.mob || m.name}`;
+		const z = zoomFor(m.coords);
+		// WHAT: The map is zoomed in on the spawns; a click shows the whole zone and back (see handleClick).
+		return info + `<div class="hp-mapbox" data-hunt-zoom title="Click to show the whole zone / zoom back in">` +
+			`<div class="hp-mapin" style="${z.style}" data-zoom-style="${z.style}"><img src="/wmap/${img}" alt="Spawn map" loading="lazy" ` +
+			`onerror="if(!this.dataset.f){this.dataset.f=1;this.src='/wmap/${m.zone}.jpg'}">${dots}</div></div>` +
+			`<div class="hp-way"><code>${esc(way)}</code><button data-hunt-copy="${esc(way)}" title="Copy, then paste it into WoW chat (needs TomTom; works while you're in the zone)">Copy</button></div>`;
 	}
 
 	function bodyHtml(list, loading, error) {
@@ -75,16 +118,14 @@
 		const groups = H().groupByMob(list, sources);
 		const html = groups.map(g => {
 			const name = g.mob == null ? 'Any mob in this zone' : esc(g.mob);
-			const link = g.npc ? `<a class="hp-map" href="${WOWHEAD}npc=${g.npc}" target="_blank" rel="noopener" ` +
-				`title="Open the mob on Wowhead: where it spawns, and its drop chances">Map ↗</a>` : '';
 			const tag = g.rare ? '<span class="hp-rare">Rare</span>' : '';
-			const hint = g.mob == null ? `<p class="hp-hint">${loading ? 'Looking up which mob drops these…' : 'Wowhead names no single mob; they drop from mobs across the zone.'}</p>` : '';
-			return `<div class="hp-group"><div class="hp-mob">${name}${tag}${link}</div>${hint}<ul>${g.items.map(itemRow).join('')}</ul></div>`;
+			const hint = g.mob == null ? `<p class="hp-hint">${loading ? 'Looking up which mob drops these…' : 'No single mob is known for these; they drop from mobs across the zone.'}</p>` : '';
+			return `<div class="hp-group"><div class="hp-mob">${name}${tag}</div>${hint}<ul>${g.items.map(itemRow).join('')}</ul>${mapHtml(g, loading)}</div>`;
 		}).join('');
 		return (error ? `<p class="hp-hint">Couldn't look up the mobs (${esc(error)}); is the dashboard server running?</p>` : '') + html;
 	}
 
-	// WHAT: Redraws the panel for the open zone; looks up zone-drop mobs first time (cached by serve.py after that).
+	// WHAT: Redraws the panel for the open zone: lists first, then item mobs, then mob maps (each lookup cached).
 	let drawSeq = 0;
 	async function draw() {
 		const el = panel();
@@ -94,15 +135,24 @@
 		const n = H().lookCount(list);
 		const head = `<div class="v3-head"><span class="v3-title">${esc(st.label)}</span><button class="v3-close" data-hunt-close title="Close">×</button></div>` +
 			`<p class="hp-sum">${n} look${n === 1 ? '' : 's'} left to hunt: zone drops and rare mobs. World drops, quest rewards and vendor ` +
-			`items aren't listed. Mob links show where they spawn.</p>`;
-		const drops = list.filter(x => x.t === 'z').map(x => x.id);
-		const pending = drops.some(id => !(id in sources));
-		el.innerHTML = head + `<div class="hp-body">${bodyHtml(list, pending)}</div>`;
+			`items aren't listed. Dots show where each mob spawns.</p>`;
+		const render = (loading, error) => { const body = el.querySelector('.hp-body'); if (body) body.innerHTML = bodyHtml(list, loading, error); };
+		el.innerHTML = head + `<div class="hp-body"></div>`;
+		// WHAT: Mobs for every item without a known one (zone drops, and rares known only by name).
+		const needSource = list.filter(x => x.t === 'z' || !x.r).map(x => x.id);
+		const npcIds = () => H().groupByMob(list, sources).map(g => g.npc).filter(Boolean);
+		const pending = needSource.some(id => !(id in sources)) || npcIds().some(id => !(id in npcMaps));
+		render(pending);
 		if (!pending) return;
 		let error = null;
-		try { await lookup(drops); } catch (e) { error = e.message; }
+		try {
+			await lookup('/api/item-source', needSource, sources);
+			if (seq !== drawSeq || !st.open) return;
+			render(true);
+			await lookup('/api/npc-map', npcIds(), npcMaps);
+		} catch (e) { error = e.message; }
 		if (seq !== drawSeq || !st.open) return;
-		el.querySelector('.hp-body').innerHTML = bodyHtml(list, false, error);
+		render(false, error);
 	}
 
 	function open(mapID, label, model) {
@@ -141,6 +191,22 @@
 		const m = target.closest && target.closest('[data-hunt]');
 		if (m) { open(m.dataset.hunt, m.dataset.huntLabel, model); return true; }
 		if (target.closest && target.closest('[data-hunt-close]')) { close(); return true; }
+		// WHAT: Click a map: whole zone <-> zoomed on the spawns.
+		const mb = target.closest && target.closest('[data-hunt-zoom]');
+		if (mb) {
+			const inner = mb.querySelector('.hp-mapin');
+			const whole = 'width:100%;height:100%;left:0%;top:0%';
+			inner.setAttribute('style', inner.getAttribute('style') === whole ? inner.dataset.zoomStyle : whole);
+			return true;
+		}
+		// WHAT: Copy a /way line to the clipboard (then paste in WoW chat); the button says "Copied" briefly.
+		const cp = target.closest && target.closest('[data-hunt-copy]');
+		if (cp) {
+			const done = ok => { cp.textContent = ok ? 'Copied' : 'Copy failed'; setTimeout(() => { cp.textContent = 'Copy'; }, 1500); };
+			if (navigator.clipboard) navigator.clipboard.writeText(cp.dataset.huntCopy).then(() => done(true), () => done(false));
+			else done(false);
+			return true;
+		}
 		return false;
 	}
 

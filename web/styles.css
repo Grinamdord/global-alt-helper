@@ -521,8 +521,8 @@ table.matrix { border-collapse: separate; border-spacing: 0; }
 
 /* ---------- Hunting marker and panel (hunt-view.js) ---------- */
 /* WHAT: "🎯 N" chip after a zone name; the panel reuses the 3D panel's frame (.v3) on the right. */
-.hunt-mark { margin-left: 6px; padding: 0 6px; font-size: 11px; line-height: 16px; cursor: pointer; border-radius: 8px;
-	background: #3a2d14; color: #f1c96b; border: 1px solid #6b5420; vertical-align: 1px; }
+.hunt-mark { float: right; margin-left: 6px; padding: 0 6px; font-size: 11px; line-height: 16px; cursor: pointer; border-radius: 8px;
+	background: #3a2d14; color: #f1c96b; border: 1px solid #6b5420; }
 .hunt-mark:hover { background: #4d3b18; color: #ffe09a; }
 body.hunt-open #content { margin-right: 380px; }
 .v3.hunt { padding: 10px 12px; }
@@ -531,12 +531,21 @@ body.hunt-open #content { margin-right: 380px; }
 .hp-group:last-child { border-bottom: 0; }
 .hp-mob { font-weight: 600; display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
 .hp-rare { font-size: 10px; font-weight: 700; padding: 0 5px; border-radius: 3px; background: #4a3b6b; color: #d7c6ff; }
-.hp-map { margin-left: auto; font-size: 12px; font-weight: 400; color: var(--accent); text-decoration: none; }
-.hp-map:hover { text-decoration: underline; }
 .hp-group ul { list-style: none; margin: 0; padding: 0; }
 .hp-group li { display: flex; justify-content: space-between; gap: 8px; line-height: 1.7; }
-.hp-group li a { text-decoration: none; }
-.hp-group li a:hover { text-decoration: underline; }
+/* WHAT: Zone map with spawn dots (positions in % of the image), level line, /way line with a Copy button. */
+.hp-info { color: var(--muted); font-size: 12px; margin: 6px 0 4px; }
+/* WHAT: Fixed-shape window (Wowhead's zone maps are 3:2) with the map inside it, zoomed and shifted by inline CSS. */
+.hp-mapbox { position: relative; margin-top: 4px; border-radius: 4px; overflow: hidden; border: 1px solid var(--line);
+	aspect-ratio: 3 / 2; cursor: zoom-in; background: #20242b; }
+.hp-mapin { position: absolute; transition: all .25s ease; }
+.hp-mapin img { width: 100%; height: 100%; display: block; }
+.hp-dot { position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%;
+	background: #ffcc33; border: 1px solid #3a2600; box-shadow: 0 0 4px #000; }
+.hp-way { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.hp-way code { flex: 1; font-size: 11px; color: var(--text); background: var(--header); padding: 3px 6px; border-radius: 3px;
+	overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hp-way button { font-size: 11px; padding: 2px 8px; cursor: pointer; }
 .hp-slot { color: var(--muted); font-size: 12px; white-space: nowrap; }
 .hp-hint, .hp-empty { color: var(--muted); font-size: 12px; margin: 2px 0 6px; }
 

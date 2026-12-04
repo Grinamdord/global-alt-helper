@@ -6,6 +6,7 @@ data/media-cache.json
 data/zam-cache/
 data/item-display*.json
 data/item-source*.json
+data/npc-map*.json
 data/*.tmp
 
 # Release zips (rebuilt by tools/build-release.ps1).
