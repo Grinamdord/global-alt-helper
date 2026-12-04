@@ -1817,6 +1817,9 @@ SlashCmdList.GLOBALALTHELPER = function(msg)
 		if db.inventory[key] then db.inventory[key] = nil; Print("Forgot " .. key .. "'s bags and bank.") end
 		-- WHAT: And its saved upgrade list. WHY: A deleted character mustn't keep asking for crafts on the dashboard.
 		if db.upgrades[key] then db.upgrades[key] = nil; Print("Forgot " .. key .. "'s upgrade list.") end
+		-- WHAT: And its place on the ignore list. WHY: A deleted, ignored character (e.g. an emptied bank alt) still
+		--       showed in the options window and in the dashboard's Crafting and Storage character choices.
+		if db.ignored[key] then db.ignored[key] = nil; Print("Removed " .. key .. " from the ignore list.") end
 
 	elseif cmd == "crafters" then
 		-- WHAT: List every saved crafter, profession, skill and recipe count (Crafting.lua).
