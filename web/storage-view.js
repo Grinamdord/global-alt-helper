@@ -43,7 +43,10 @@
 		saveTimer = setTimeout(async () => {
 			try {
 				const res = await fetch('/api/storage', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-AttSum': '1' }, body: JSON.stringify(settings) });
-				saveError = res.ok ? null : `Saving to the project folder failed (${res.status}); kept in this browser.`;
+				// WHAT: 404 = the running server predates this page: say to restart it (see forget.js).
+				saveError = res.ok ? null : res.status === 404
+					? 'The dashboard server is older than this page: close its window and start Start Dashboard.cmd again. Kept in this browser meanwhile.'
+					: `Saving to the project folder failed (${res.status}); kept in this browser.`;
 			} catch (e) {
 				saveError = 'Saving to the project folder failed; kept in this browser.';
 			}
@@ -83,8 +86,8 @@
 			if (!cands.length && !s.roles[f]) continue;
 			const r = s.roles[f] || {};
 			rolesHtml += `<div class="sg-fac"><h4>${esc(f)}</h4>` + S().ROLES.map(([role, label]) =>
-				`<label class="sg-row"><span>${esc(label)}</span><select data-sg-role="${esc(f)}|${role}"><option value="">${role === 'general' ? '(nobody)' : '(use General)'}</option>` +
-				cands.map(w => `<option value="${esc(w.key)}"${w.key === r[role] ? ' selected' : ''}>${esc(w.name)}</option>`).join('') + `</select></label>`).join('') + `</div>`;
+				`<div class="sg-row"><span>${esc(label)}</span><select data-sg-role="${esc(f)}|${role}"><option value="">${role === 'general' ? '(nobody)' : '(use General)'}</option>` +
+				cands.map(w => `<option value="${esc(w.key)}"${w.key === r[role] ? ' selected' : ''}>${esc(w.name)}</option>`).join('') + `</select></div>`).join('') + `</div>`;
 		}
 
 		// WHAT: Per type: a role, "leave where it is" (an explicit 'keep'), or, for the specific types, no rule of its own
@@ -93,13 +96,13 @@
 		const rulesHtml = S().CATEGORIES.map(([cat, label]) => {
 			const cur = s.rules[cat];
 			const follow = cat === '7/*' ? '' : `<option value=""${!cur ? ' selected' : ''}>(same as Other trade goods)</option>`;
-			return `<label class="sg-row"><span>${esc(label)}</span><select data-sg-rule="${cat}">` +
-				roleOpts(cur, follow + `<option value="keep"${cur === 'keep' || (cat === '7/*' && !cur) ? ' selected' : ''}>Leave where it is</option>`) + `</select></label>`;
+			return `<div class="sg-row"><span>${esc(label)}</span><select data-sg-rule="${cat}">` +
+				roleOpts(cur, follow + `<option value="keep"${cur === 'keep' || (cat === '7/*' && !cur) ? ' selected' : ''}>Leave where it is</option>`) + `</select></div>`;
 		}).join('');
 
-		const exHtml = Object.entries(s.items).map(([id, role]) => `<label class="sg-row"><span>${esc(itemName(c, id))}</span>` +
+		const exHtml = Object.entries(s.items).map(([id, role]) => `<div class="sg-row"><span>${esc(itemName(c, id))}</span>` +
 			`<select data-sg-item="${esc(id)}">${roleOpts(role, `<option value="keep"${role === 'keep' ? ' selected' : ''}>Leave where it is</option>`)}` +
-			`<option value="">(remove exception)</option></select></label>`).join('') || '<p class="cr-sub">None yet.</p>';
+			`<option value="">(remove exception)</option></select></div>`).join('') || '<p class="cr-sub">None yet.</p>';
 		// WHAT: Items that can get an exception: everything counted somewhere with a known name.
 		const known = new Set();
 		for (const inv of Object.values(c.inventory || {})) for (const o of [inv.bags, inv.bank]) for (const id of Object.keys(o || {})) if ((c.itemNames || {})[id]) known.add(id);

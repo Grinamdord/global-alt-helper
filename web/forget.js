@@ -42,7 +42,10 @@
 		if (!useServer) return;
 		try {
 			const res = await fetch('/api/forgotten', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-AttSum': '1' }, body: JSON.stringify(body) });
-			saveError = res.ok ? null : `Saving to the project folder failed (${res.status}); kept in this browser.`;
+			// WHAT: 404 = the running server predates this page (it doesn't know the address): say to restart it.
+			saveError = res.ok ? null : res.status === 404
+				? 'The dashboard server is older than this page: close its window and start Start Dashboard.cmd again. Kept in this browser meanwhile.'
+				: `Saving to the project folder failed (${res.status}); kept in this browser.`;
 		} catch (e) {
 			saveError = 'Saving to the project folder failed; kept in this browser.';
 		}
