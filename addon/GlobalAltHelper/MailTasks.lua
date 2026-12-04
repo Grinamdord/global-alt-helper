@@ -40,6 +40,10 @@ end
 --       than half-understood.
 local function Parse(text)
 	if type(text) ~= "string" or text == "" then return nil, "nothing pasted" end
+	-- WHAT: Undo WoW's escaping: edit boxes turn every "|" in pasted or typed text into "||".
+	-- WHY:  The plan's fields are separated by "|"; read escaped, every field shifted and the import saved a garbled
+	--       plan (incident-019). Names never contain "|", so turning "||" back into "|" is always safe.
+	text = text:gsub("||", "|")
 	local plan = { names = {}, roles = {}, rules = {}, items = {}, keep = {}, crafts = {} }
 	local header = false
 	for raw in text:gmatch("[^\r\n]+") do
@@ -69,7 +73,13 @@ local function Parse(text)
 		end
 	end
 	if not header then return nil, "this isn't a Global Alt Helper mail plan (copy it with the dashboard's Copy for game button)" end
-	if (plan.version or 0) > 1 then return nil, "this plan was made by a newer dashboard; update the addon" end
+	if plan.version == nil then return nil, "the pasted text is damaged (no format version); copy it again" end
+	if plan.version > 1 then return nil, "this plan was made by a newer dashboard; update the addon" end
+	-- WHAT: A plan must say something: storage roles or crafting mail. WHY: A damaged paste must fail loudly
+	--       instead of "importing" an empty plan that silently lists nothing (incident-019).
+	if not next(plan.roles) and #plan.crafts == 0 then
+		return nil, "no storage characters or crafting mail in it; choose storage characters on the dashboard's Storage page first"
+	end
 	return plan
 end
 
@@ -476,9 +486,18 @@ function ns.ShowMailImport()
 			if not plan then ns.Print("Import failed: " .. err .. "."); return end
 			plan.done = {}
 			ns.InitDB().mailPlan = plan
-			local mine = 0
-			for _, c in ipairs(plan.crafts) do if c.from == ns.GetCharacterKey() then mine = mine + 1 end end
-			ns.Print(string.format("Mail plan imported: %d crafting mail lines (%d from this character). Open a mailbox to see your tasks.", #plan.crafts, mine))
+			-- WHAT: Say what this character has to mail right now: crafting and storage mails, and bank items.
+			-- WHY:  The first message counted only crafting lines ("0 from this character") and never mentioned the
+			--       moves to the storage alts, so a plan full of storage mail read as "nothing to do" (incident-018).
+			local ok2, crafting, organize, bank = pcall(CurrentTasks)
+			if ok2 and crafting then
+				local total = #crafting + #organize
+				ns.Print(string.format("Mail plan imported. This character has %d mail%s to send (%d for crafting, %d to storage characters)%s. " ..
+					"Open a mailbox, or type /gah mail to see the list.", total, total == 1 and "" or "s", #crafting, #organize,
+					#bank > 0 and string.format(", and %d kind%s of item to take out of the bank first", #bank, #bank == 1 and "" or "s") or ""))
+			else
+				ns.Print("Mail plan imported. Open a mailbox, or type /gah mail to see the list.")
+			end
 			eb:SetText("")
 			f:Hide()
 			if ns.OnMailPlanChanged then pcall(ns.OnMailPlanChanged) end
@@ -499,11 +518,13 @@ function ns.ShowMailImport()
 end
 
 -- WHAT: A one-line summary for the options window ("Plan from 12-04 15:40: 5 crafting mail lines" / "No plan").
+-- WHY:  Shows this character's mail count too (not only crafting lines), for the same reason as the import message.
 function ns.MailPlanSummary()
 	local plan = Plan()
 	if not plan then return "No mail plan imported yet." end
-	return string.format("Plan from %s: %d crafting mail lines, storage rules for %d item types.",
-		plan.at and date("%m-%d %H:%M", plan.at) or "?", #plan.crafts, (function() local n = 0; for _ in pairs(plan.rules) do n = n + 1 end; return n end)())
+	local ok, crafting, organize = pcall(CurrentTasks)
+	local here = (ok and crafting) and string.format("this character: %d crafting, %d to storage", #crafting, #organize) or ""
+	return string.format("Plan from %s; %s.", plan.at and date("%m-%d %H:%M", plan.at) or "?", here)
 end
 
 -- ---------------------------------------------------------------------------------------------
