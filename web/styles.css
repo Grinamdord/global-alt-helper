@@ -528,7 +528,13 @@ table.matrix { border-collapse: separate; border-spacing: 0; }
 .sg-add { margin-top: 6px; }
 .sg-to { margin: 4px 0 6px 8px; }
 .sg-to ul { margin: 2px 0 0; }
-.sg-copy { font-weight: 600; }
+/* WHAT: The page's main action: a full-width accent button at the top of the right column, help text under it. */
+.sg-copybox { margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.sg-copy { width: 100%; padding: 10px 14px; font-size: 15px; font-weight: 700; cursor: pointer; border-radius: 6px;
+	background: var(--accent); color: #0b1220; border: 0; }
+.sg-copy:hover:not(:disabled) { filter: brightness(1.12); }
+.sg-copy:disabled { background: var(--header); color: var(--muted); cursor: not-allowed; }
+.sg-copyhelp { color: var(--muted); font-size: 12px; margin: 8px 0 0; line-height: 1.5; }
 
 /* ---------- Hunting marker and panel (hunt-view.js) ---------- */
 /* WHAT: "🎯 N" chip after a zone name; the panel reuses the 3D panel's frame (.v3) on the right. */

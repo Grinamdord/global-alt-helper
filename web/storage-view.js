@@ -120,15 +120,19 @@
 		const craftCount = new Set(craft.lines.map(l => l.from + '|' + l.to)).size;
 		const filled = Object.values(s.roles).some(r => Object.values(r).some(Boolean));
 
+		// WHAT: "Copy for game" as the first, accent-coloured thing in the right column, with the in-game steps under it.
+		// WHY:  User request: it was a small button top-left that had to be searched for; it's the page's main action and
+		//       belongs with the mail list it exports.
+		const copyBox = `<div class="sg-copybox"><button id="sg-copy" class="sg-copy"${filled ? '' : ' disabled'}>📋 Copy for game</button>` +
+			`<p class="sg-copyhelp">${copied ? `<b>${esc(copied)}</b>` : 'Copies these mails and the Crafting page\'s mail list.'}<br>` +
+			`In game: minimap button → <b>Mail tasks → Import…</b>, paste with <b>Ctrl+V</b>, Import. The checklist opens at any mailbox.</p></div>`;
 		return `<div class="cr-wrap sg">` +
-			`<div class="cr-top"><button id="sg-copy" class="sg-copy"${filled ? '' : ' disabled'}>Copy for game</button>` +
-			`<span class="cr-sub">${copied ? esc(copied) : 'Copies the storage rules and the Crafting page\'s mail list. In game: minimap button → Mail tasks → Import, paste (Ctrl+V).'}</span>` +
-			(saveError ? `<span class="error">${esc(saveError)}</span>` : '') + `</div>` +
+			(saveError ? `<div class="cr-top"><span class="error">${esc(saveError)}</span></div>` : '') +
 			`<div class="cr-cols"><div class="cr-list">` +
 			`<h3>Storage characters</h3><p class="cr-sub">Mail never crosses factions, so each faction fills the roles with its own characters. An empty role uses General.</p>${rolesHtml}` +
 			`<h3>Rules</h3><p class="cr-sub">Where each kind of material goes. Soulbound items and gear are never moved.</p>${rulesHtml}` +
 			`<h3>Exceptions</h3>${exHtml}<div class="sg-add">${addEx}</div>` +
-			`</div><div class="cr-mail"><h3>Organizing mail</h3>` +
+			`</div><div class="cr-mail">${copyBox}<h3>Organizing mail</h3>` +
 			(untyped ? `<p class="cr-warn">${untyped} item${untyped === 1 ? '' : 's'} have no known type yet: log in once on each character (and open the bank on the storage alts) so the addon can record them.</p>` : '') +
 			(!filled ? '<p class="cr-sub">Choose your storage characters on the left to build the list.</p>'
 				: mails.length ? planHtml : '<p class="cr-sub">Everything is where it belongs.</p>') +
