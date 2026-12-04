@@ -408,6 +408,8 @@ local function CreateWindow()
 	scroll:SetScrollChild(win.content)
 	win:Hide()
 	win:SetScript("OnShow", function() Refresh() end)
+	-- WHAT: Escape closes it (WoW's standard list of windows closed by Escape). WHY: User request.
+	if UISpecialFrames then table.insert(UISpecialFrames, "GlobalAltHelperMailTasks") end
 end
 
 -- WHAT: Shows the window next to the mailbox (or in the middle when there's none).
@@ -509,6 +511,8 @@ function ns.ShowMailImport()
 		cancel:SetText(CANCEL or "Cancel")
 		cancel:SetScript("OnClick", function() f:Hide() end)
 		importBox = f
+		-- WHAT: Escape closes the import box too (once the text box isn't focused; there Escape just leaves the box).
+		if UISpecialFrames then table.insert(UISpecialFrames, "GlobalAltHelperMailImport") end
 	end
 	importBox:Show()
 	importBox:Raise()
