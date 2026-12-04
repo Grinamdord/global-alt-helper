@@ -379,7 +379,10 @@ end
 local function CreateWindow()
 	win = CreateFrame("Frame", "GlobalAltHelperMailTasks", UIParent, "BasicFrameTemplateWithInset")
 	win:SetSize(310, 420)
-	win:SetFrameStrata("HIGH")
+	-- WHAT: Same layer as the options window, raised when clicked. WHY: Opened from it ("Show list"), it must not hide
+	--       behind it (the import box did, incident-017).
+	win:SetFrameStrata("DIALOG")
+	win:SetToplevel(true)
 	win:SetMovable(true); win:EnableMouse(true); win:SetClampedToScreen(true)
 	win:RegisterForDrag("LeftButton")
 	win:SetScript("OnDragStart", win.StartMoving)
@@ -404,6 +407,7 @@ local function ShowWindow()
 	if MailFrame and MailFrame:IsShown() then win:SetPoint("TOPLEFT", MailFrame, "TOPRIGHT", 4, 0)
 	else win:SetPoint("CENTER") end
 	win:Show()
+	win:Raise()
 	Refresh()
 end
 function ns.ToggleMailTasks()
@@ -421,7 +425,10 @@ function ns.ShowMailImport()
 		local f = CreateFrame("Frame", "GlobalAltHelperMailImport", UIParent, "BasicFrameTemplateWithInset")
 		f:SetSize(420, 300)
 		f:SetPoint("CENTER")
-		f:SetFrameStrata("DIALOG")
+		-- WHAT: A layer above the options window ("DIALOG") that opens it, and raised when clicked.
+		-- WHY:  On the same layer it opened behind the options window (incident-017).
+		f:SetFrameStrata("FULLSCREEN_DIALOG")
+		f:SetToplevel(true)
 		f:SetMovable(true); f:EnableMouse(true)
 		f:RegisterForDrag("LeftButton")
 		f:SetScript("OnDragStart", f.StartMoving)
@@ -431,18 +438,34 @@ function ns.ShowMailImport()
 		t:SetText("Import mail plan")
 		local hint = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 		hint:SetPoint("TOPLEFT", 14, -30)
-		hint:SetText("Paste (Ctrl+V) the text from the dashboard's Storage page, Copy for game:")
-		local scroll = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
-		scroll:SetPoint("TOPLEFT", 14, -48)
-		scroll:SetPoint("BOTTOMRIGHT", -34, 44)
+		hint:SetText("Click in the box, then paste (Ctrl+V) the dashboard's Copy for game text:")
+		-- WHAT: A visible, dark field to paste into: background, then a scroll area holding a multi-line edit box that
+		--       fills it. A click anywhere on the field puts the cursor in the box.
+		-- WHY:  The box had a width but no height, so it couldn't be clicked and Ctrl+V reached the game's key binding
+		--       (toggle nameplates) instead (incident-017).
+		local field = CreateFrame("Frame", nil, f)
+		field:SetPoint("TOPLEFT", 12, -46)
+		field:SetPoint("BOTTOMRIGHT", -12, 42)
+		local bg = field:CreateTexture(nil, "BACKGROUND")
+		bg:SetAllPoints()
+		bg:SetColorTexture(0, 0, 0, 0.6)
+		local scroll = CreateFrame("ScrollFrame", nil, field, "UIPanelScrollFrameTemplate")
+		scroll:SetPoint("TOPLEFT", 6, -6)
+		scroll:SetPoint("BOTTOMRIGHT", -26, 6)
 		local eb = CreateFrame("EditBox", nil, scroll)
 		eb:SetMultiLine(true)
 		eb:SetMaxLetters(0)
 		eb:SetFontObject(ChatFontNormal)
-		eb:SetWidth(360)
+		eb:SetSize(360, 200)
 		eb:SetAutoFocus(false)
+		eb:EnableMouse(true)
 		eb:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
 		scroll:SetScrollChild(eb)
+		local focus = function() eb:SetFocus() end
+		field:EnableMouse(true)
+		field:SetScript("OnMouseDown", focus)
+		scroll:EnableMouse(true)
+		scroll:SetScript("OnMouseDown", focus)
 		f.edit = eb
 		local ok = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
 		ok:SetSize(100, 24)
@@ -469,7 +492,10 @@ function ns.ShowMailImport()
 		importBox = f
 	end
 	importBox:Show()
-	importBox.edit:SetFocus()
+	importBox:Raise()
+	-- WHAT: Focus on the next frame, once the window is laid out. WHY: Focusing during the same click that opened it
+	--       could be lost; the cursor must already be in the box when the user presses Ctrl+V.
+	if C_Timer and C_Timer.After then C_Timer.After(0, function() importBox.edit:SetFocus() end) else importBox.edit:SetFocus() end
 end
 
 -- WHAT: A one-line summary for the options window ("Plan from 12-04 15:40: 5 crafting mail lines" / "No plan").
