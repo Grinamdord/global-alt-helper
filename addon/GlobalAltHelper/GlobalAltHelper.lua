@@ -1274,6 +1274,28 @@ local function ConfirmSave()
 	StaticPopup_Show("GLOBALALTHELPER_CONFIRM_SAVE")
 end
 
+-- WHAT: Deletes everything saved about a character: its entry and history, recipes, bag/bank counts, upgrade list
+--       and its place on the ignore list. Returns true if anything was there. `quiet` skips the chat lines.
+-- WHY:  Shared by /gah forget and the mail-plan import (the dashboard's "Forget" travels in the plan), so both clean
+--       up exactly the same way. Each part: a deleted character mustn't linger as a column, in tooltips, in mail
+--       lists, as crafts to make, or in the options window and the dashboard's character choices.
+function ns.ForgetCharacter(key, quiet)
+	local db = InitDB()
+	local say = function(msg) if not quiet then Print(msg) end end
+	local any = false
+	if db.characters[key] then
+		db.characters[key] = nil
+		db.history[key] = nil
+		say("Forgot " .. key .. ".")
+		any = true
+	end
+	if db.crafters and db.crafters[key] then db.crafters[key] = nil; say("Forgot " .. key .. "'s recipes."); any = true end
+	if db.inventory and db.inventory[key] then db.inventory[key] = nil; say("Forgot " .. key .. "'s bags and bank."); any = true end
+	if db.upgrades and db.upgrades[key] then db.upgrades[key] = nil; say("Forgot " .. key .. "'s upgrade list."); any = true end
+	if db.ignored[key] then db.ignored[key] = nil; say("Removed " .. key .. " from the ignore list."); any = true end
+	return any
+end
+
 -- WHAT: When this session loaded (login or /reload), set when this file runs.
 -- WHY:  WoW writes the saved file at logout / reload, so the copy the dashboard reads is the one from just before this
 --       session: "the dashboard has your numbers as of <this time>". Anything changed since reaches it at the next
@@ -1803,23 +1825,7 @@ SlashCmdList.GLOBALALTHELPER = function(msg)
 		-- WHAT: Remove a character's saved data ("forget Name-Realm", default current character).
 		-- WHY:  Deleted/renamed alts would otherwise linger as dashboard columns forever.
 		local key = (arg ~= "" and arg) or GetCharacterKey()
-		if db.characters[key] then
-			db.characters[key] = nil
-			-- WHAT: Drop its progress history too. WHY: A forgotten character should leave nothing behind.
-			db.history[key] = nil
-			Print("Forgot " .. key .. ".")
-		else
-			Print("No data for " .. key .. ".")
-		end
-		-- WHAT: Drop its known recipes as well. WHY: A deleted crafter must stop appearing in tooltips.
-		if db.crafters[key] then db.crafters[key] = nil; Print("Forgot " .. key .. "'s recipes.") end
-		-- WHAT: And its bag/bank counts. WHY: A deleted character's materials must not appear in mail lists.
-		if db.inventory[key] then db.inventory[key] = nil; Print("Forgot " .. key .. "'s bags and bank.") end
-		-- WHAT: And its saved upgrade list. WHY: A deleted character mustn't keep asking for crafts on the dashboard.
-		if db.upgrades[key] then db.upgrades[key] = nil; Print("Forgot " .. key .. "'s upgrade list.") end
-		-- WHAT: And its place on the ignore list. WHY: A deleted, ignored character (e.g. an emptied bank alt) still
-		--       showed in the options window and in the dashboard's Crafting and Storage character choices.
-		if db.ignored[key] then db.ignored[key] = nil; Print("Removed " .. key .. " from the ignore list.") end
+		if not ns.ForgetCharacter(key, false) then Print("No data for " .. key .. ".") end
 
 	elseif cmd == "crafters" then
 		-- WHAT: List every saved crafter, profession, skill and recipe count (Crafting.lua).

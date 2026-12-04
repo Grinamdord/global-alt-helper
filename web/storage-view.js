@@ -144,7 +144,8 @@
 	async function copyForGame(model) {
 		const c = model.crafting || {};
 		const craft = CV() ? CV().craftMailLines(c) : { lines: [], needs: {} };
-		const text = S().exportText(c, get(), craft, k => who(c, k).name);
+		// WHAT: Forgotten characters (forget.js) ride along, so the game deletes their saved data on import.
+		const text = S().exportText(c, get(), craft, k => who(c, k).name, null, root.AttForget ? root.AttForget.keys() : []);
 		try { await navigator.clipboard.writeText(text); copied = `Copied (${text.split('\n').length} lines). Now paste it in game.`; }
 		catch (e) { copied = 'Copy failed: your browser blocked the clipboard.'; }
 		rerender();
@@ -157,7 +158,10 @@
 			s.roles[f] = s.roles[f] || {};
 			if (target.value) s.roles[f][role] = target.value; else delete s.roles[f][role];
 		} else if (target.dataset.sgRule) {
-			if (target.value) s.rules[target.dataset.sgRule] = target.value; else delete s.rules[target.dataset.sgRule];
+			// WHAT: No rule of its own = delete it; except gems, kept as '' so the Mining default isn't added back on load.
+			if (target.value) s.rules[target.dataset.sgRule] = target.value;
+			else if (target.dataset.sgRule === 'gems') s.rules.gems = '';
+			else delete s.rules[target.dataset.sgRule];
 		} else if (target.dataset.sgItem) {
 			if (target.value) s.items[target.dataset.sgItem] = target.value; else delete s.items[target.dataset.sgItem];
 		} else if (target.hasAttribute('data-sg-additem')) {

@@ -705,7 +705,8 @@
 		const tabDef = TABS.find(x => x.id === tabId);
 		const grouping = getGrouping(tabId);
 		const sortBy = getSort(tabId);
-		const model = t.data ? AttModel.buildModel(t.data, grouping, sortBy) : null;
+		// WHAT: Characters forgotten on the dashboard (forget.js) are removed before anything is built from the data.
+		const model = t.data ? AttModel.buildModel(window.AttForget ? AttForget.filter(t.data) : t.data, grouping, sortBy) : null;
 
 		// WHAT: Toolbar: tabs, file info + controls, view switches.
 		const tabs = TABS.map(x => `<button class="tab${x.id === tabId ? ' active' : ''}" data-tab="${x.id}">${esc(x.label)}</button>`).join('');
@@ -730,6 +731,8 @@
 			`<a data-view="${v}" class="${v === view ? 'on' : ''}">${l}</a>`).join('') + `</span>` : '';
 		document.getElementById('toolbar').innerHTML =
 			`<h1>Global Alt Helper</h1>${tabs}${viewSwitch}<span class="spacer"></span>` +
+			// WHAT: The Characters dialog (forget.js), on every view once a file is loaded.
+			(t.data && window.AttForget ? `<button id="fg-open" title="Forget deleted characters">Characters…</button>` : '') +
 			(model && view === 'table' ? `<button id="collapse-all">Collapse all</button><button id="expand-all">Expand all</button>${grpSwitch}` +
 				// WHAT: Row sort switch (within each group).
 				`<select id="sort"><option value="name"${sortBy === 'name' ? ' selected' : ''}>Sort: Name</option><option value="level"${sortBy === 'level' ? ' selected' : ''}>Sort: Level</option></select>` : '') +
@@ -740,6 +743,10 @@
 				(t.needsPermission ? `<button id="reconnect">Reconnect file</button>` : '') +
 				(t.handle && !t.needsPermission ? `<button id="refresh">Refresh</button>` : '') +
 				`<button id="pick">${t.fileName ? 'Change file…' : 'Choose file…'}</button>`);
+
+		// WHAT: The Characters dialog (forget.js); '' when closed.
+		const dlg = document.getElementById('chardialog');
+		if (dlg && window.AttForget) dlg.innerHTML = AttForget.dialogHtml(t.data);
 
 		// WHAT: Connection banner (server stopped / page opened without it), on every view.
 		const linkbar = document.getElementById('linkbar');
@@ -826,6 +833,9 @@
 	document.addEventListener('click', async ev => {
 		// WHAT: Hunting marker / panel first. WHY: A marker sits inside a zone label, and clicking a group's label
 		//       folds the group; the marker's click must open the list without folding.
+		// WHAT: Characters dialog (forget.js): open, close, forget, undo. It reads the unfiltered data so forgotten
+		//       characters still appear in its list (with Undo).
+		if (window.AttForget && AttForget.handleClick(ev.target, state.tabs[state.active].data)) { render(); return; }
 		if (window.AttHuntView && AttHuntView.handleClick(ev.target, document.getElementById('content').model)) return;
 		const tabBtn = ev.target.closest('[data-tab]');
 		if (tabBtn) {
@@ -921,6 +931,9 @@
 		if (AttTalentView.handleContextMenu(ev.target)) { ev.preventDefault(); render(); }
 	});
 
+	// WHAT: Escape closes the Characters dialog.
+	document.addEventListener('keydown', ev => { if (window.AttForget && AttForget.handleKey(ev)) render(); });
+
 	// WHAT: Redraw the History chart after the window is resized (debounced).
 	// WHY:  The SVG is drawn at the window's pixel width; the table view needs nothing.
 	let resizeTimer = null;
@@ -968,6 +981,7 @@
 			await AttTalentView.init(render, false);
 			await AttCraftView.init(render, false);
 				if (window.AttStorageView) await AttStorageView.init(render, false);
+				if (window.AttForget) await AttForget.init(render, false);
 			render();
 			return;
 		}
@@ -985,6 +999,7 @@
 					// WHAT: Crafting ticks live in the project folder too (data/craft-picks.json).
 					await AttCraftView.init(render, true);
 				if (window.AttStorageView) await AttStorageView.init(render, true);
+				if (window.AttForget) await AttForget.init(render, true);
 					await pollServer();
 					render();
 					setInterval(pollServer, 5000);
@@ -1006,6 +1021,7 @@
 		await AttTalentView.init(render, false);
 		await AttCraftView.init(render, false);
 				if (window.AttStorageView) await AttStorageView.init(render, false);
+				if (window.AttForget) await AttForget.init(render, false);
 		render();
 	})();
 })();

@@ -52,7 +52,10 @@ CRAFTS_PATH = os.path.join(os.path.dirname(WEB_DIR), "data", "craft-picks.json")
 # WHY:  Same reason as the talent plans: a project-folder file survives clearing browser data.
 STORAGE_PATH = os.path.join(os.path.dirname(WEB_DIR), "data", "storage-rules.json")
 # WHAT: Every JSON file the dashboard may read and write, by route. WHY: One shared, guarded read/write path.
-STORES = {"/api/plans": PLANS_PATH, "/api/crafts": CRAFTS_PATH, "/api/storage": STORAGE_PATH}
+# WHAT: Characters forgotten on the dashboard (forget.js). WHY: Same as above: survives clearing browser data.
+FORGOTTEN_PATH = os.path.join(os.path.dirname(WEB_DIR), "data", "forgotten-characters.json")
+STORES = {"/api/plans": PLANS_PATH, "/api/crafts": CRAFTS_PATH, "/api/storage": STORAGE_PATH,
+          "/api/forgotten": FORGOTTEN_PATH}
 
 # WHAT: Battle.net API access for character renders: credentials file (you create it) and an answer cache.
 # WHY:  Blizzard's character-media endpoint returns the render/portrait images its armory shows (regenerated at every

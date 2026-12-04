@@ -18,6 +18,7 @@ data/settings.json
 data/talent-plans.json
 data/craft-picks.json
 data/storage-rules.json
+data/forgotten-characters.json
 .claude/
 docs/incidents/
 # Local icon copies: the dashboard loads icons from Wowhead's server; Blizzard art isn't redistributed.

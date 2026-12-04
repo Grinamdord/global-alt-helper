@@ -44,7 +44,7 @@ local function Parse(text)
 	-- WHY:  The plan's fields are separated by "|"; read escaped, every field shifted and the import saved a garbled
 	--       plan (incident-019). Names never contain "|", so turning "||" back into "|" is always safe.
 	text = text:gsub("||", "|")
-	local plan = { names = {}, roles = {}, rules = {}, items = {}, keep = {}, crafts = {} }
+	local plan = { names = {}, roles = {}, rules = {}, items = {}, keep = {}, crafts = {}, forget = {} }
 	local header = false
 	for raw in text:gmatch("[^\r\n]+") do
 		local line = raw:gsub("^%s+", ""):gsub("%s+$", "")
@@ -69,6 +69,8 @@ local function Parse(text)
 				k[tonumber(f[3])] = (k[tonumber(f[3])] or 0) + (tonumber(f[4]) or 0)
 			elseif kind == "craft" and #f >= 5 and tonumber(f[4]) then
 				plan.crafts[#plan.crafts + 1] = { from = f[2], to = f[3], id = tonumber(f[4]), n = tonumber(f[5]) or 0, step = tonumber(f[6]) or 2 }
+			elseif kind == "forget" and #f >= 2 and f[2] ~= "" then
+				plan.forget[#plan.forget + 1] = f[2]
 			end
 		end
 	end
@@ -77,7 +79,7 @@ local function Parse(text)
 	if plan.version > 1 then return nil, "this plan was made by a newer dashboard; update the addon" end
 	-- WHAT: A plan must say something: storage roles or crafting mail. WHY: A damaged paste must fail loudly
 	--       instead of "importing" an empty plan that silently lists nothing (incident-019).
-	if not next(plan.roles) and #plan.crafts == 0 then
+	if not next(plan.roles) and #plan.crafts == 0 and #plan.forget == 0 then
 		return nil, "no storage characters or crafting mail in it; choose storage characters on the dashboard's Storage page first"
 	end
 	return plan
@@ -488,6 +490,15 @@ function ns.ShowMailImport()
 			if not plan then ns.Print("Import failed: " .. err .. "."); return end
 			plan.done = {}
 			ns.InitDB().mailPlan = plan
+			-- WHAT: Delete the saved data of characters forgotten on the dashboard (never the one logged in).
+			-- WHY:  The dashboard can't edit the game's saved file; its "Forget" reaches the game through the plan.
+			local forgot, skipped = 0, nil
+			for _, key in ipairs(plan.forget or {}) do
+				if key == ns.GetCharacterKey() then skipped = key
+				elseif ns.ForgetCharacter and ns.ForgetCharacter(key, true) then forgot = forgot + 1 end
+			end
+			if forgot > 0 then ns.Print(string.format("Removed the saved data of %d character%s forgotten on the dashboard.", forgot, forgot == 1 and "" or "s")) end
+			if skipped then ns.Print("Not removing " .. skipped .. ": that's the character you're logged in on.") end
 			-- WHAT: Say what this character has to mail right now: crafting and storage mails, and bank items.
 			-- WHY:  The first message counted only crafting lines ("0 from this character") and never mentioned the
 			--       moves to the storage alts, so a plan full of storage mail read as "nothing to do" (incident-018).

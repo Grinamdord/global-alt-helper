@@ -19,7 +19,14 @@
 	// WHAT: Item types the rules can name: [category, label]. "7/*" = any other trade good.
 	// WHY:  Standard trade-goods subclasses, checked on Wowhead's Forever data (Copper Ore and Copper Bar 7/7, Peacebloom
 	//       7/9, Light Leather 7/6, Linen Cloth 7/5, Strange Dust 7/12, Elemental Earth 7/10, Copper Bolts 7/1, meat 7/8).
+	// WHAT: Gems that mining yields, by item number (this game version has no "gem" item type: they're "other trade
+	//       goods", 7/11). WHY: User question: Pyrite (Metal & Stone) went to the mining alt but Malachite, Tigerseye
+	//       and Shadowgem to General; gems from mining belong with the miner. Forever-only gems can be added as
+	//       exceptions. Classic-era list: Malachite, Tigerseye, Shadowgem, Moss Agate, Lesser Moonstone, Jade, Citrine,
+	//       Aquamarine, Star Ruby, Blue Sapphire, Arcane Crystal, Huge Emerald, Large Opal, Azerothian Diamond, Black Diamond.
+	const GEM_IDS = new Set([774, 818, 1210, 1206, 1705, 1529, 3864, 7909, 7910, 12361, 12363, 12364, 12799, 12800, 11754]);
 	const CATEGORIES = [
+		['gems', 'Gems (from mining)'],
 		['7/7', 'Ore, bars & stone'], ['7/9', 'Herbs'], ['7/6', 'Leather & hides'], ['7/5', 'Cloth'],
 		['7/12', 'Enchanting materials'], ['7/10', 'Elemental'], ['7/8', 'Meat & fish'], ['7/1', 'Parts'],
 		['7/*', 'Other trade goods'],
@@ -28,23 +35,27 @@
 
 	// WHAT: Starting rules (user's split): ore/bars/stone -> Mining, herbs -> Herbalism, leather -> Skinning,
 	//       cloth -> Cloth, every other trade good -> General.
-	const DEFAULT_RULES = { '7/7': 'mining', '7/9': 'herbalism', '7/6': 'skinning', '7/5': 'cloth', '7/*': 'general' };
+	const DEFAULT_RULES = { gems: 'mining', '7/7': 'mining', '7/9': 'herbalism', '7/6': 'skinning', '7/5': 'cloth', '7/*': 'general' };
 
 	// WHAT: A complete settings object from whatever was saved (missing parts filled with defaults).
+	// WHY:  Settings saved before the gems rule existed get it too (default Mining), unless the user set it.
 	function normalise(s) {
 		s = s && typeof s === 'object' ? s : {};
+		const rules = s.rules && typeof s.rules === 'object' ? s.rules : Object.assign({}, DEFAULT_RULES);
+		if (!('gems' in rules)) rules.gems = DEFAULT_RULES.gems;
 		return {
 			roles: s.roles && typeof s.roles === 'object' ? s.roles : {},          // { faction: { role: charKey } }
-			rules: s.rules && typeof s.rules === 'object' ? s.rules : Object.assign({}, DEFAULT_RULES),
+			rules,
 			items: s.items && typeof s.items === 'object' ? s.items : {},          // { itemID: role | 'keep' }
 		};
 	}
 
-	// WHAT: Where an item goes: its own exception, else the rule for its exact type, else its class's catch-all.
-	//       Returns a role, 'keep' (leave it where it is), or null (no rule: not organized).
+	// WHAT: Where an item goes: its own exception, else the gems rule for a mined gem, else the rule for its exact
+	//       type, else its class's catch-all. Returns a role, 'keep' (leave it where it is), or null (not organized).
 	function roleFor(s, id, info) {
 		const own = s.items[id];
 		if (own) return own;
+		if (GEM_IDS.has(Number(id)) && s.rules.gems) return s.rules.gems;
 		if (!info || info.c == null) return null;
 		return s.rules[info.c + '/' + info.sc] || s.rules[info.c + '/*'] || null;
 	}
@@ -123,9 +134,10 @@
 	//   item|<itemID>|<role or keep>
 	//   keep|<key>|<itemID>|<n>           crafting: what a crafter uses
 	//   craft|<from>|<to>|<itemID>|<n>|<step>   crafting mail
+	//   forget|<key>                      a character forgotten on the dashboard: the game deletes its saved data
 	// WHY:  The game can't read the dashboard's files, but text can be pasted into it. The game works out the
 	//       organizing mail itself from its live bags with these rules; the crafting mail comes as made here.
-	function exportText(c, s, craft, nameOf, now) {
+	function exportText(c, s, craft, nameOf, now, forgotten) {
 		s = normalise(s);
 		const clean = v => String(v == null ? '' : v).replace(/[|\r\n]/g, ' ');
 		const lines = ['GAH-MAIL|1|' + Math.floor(now || Date.now() / 1000)];
@@ -134,14 +146,23 @@
 		for (const l of (craft && craft.lines) || []) { keys.add(l.from); keys.add(l.to); }
 		for (const k of keys) lines.push(`name|${clean(k)}|${clean(nameOf(k))}`);
 		for (const [f, roles] of Object.entries(s.roles)) for (const [r, k] of Object.entries(roles)) if (k) lines.push(`role|${clean(f)}|${r}|${clean(k)}`);
-		for (const [cat, role] of Object.entries(s.rules)) { const [cl, sc] = cat.split('/'); if (role) lines.push(`rule|${cl}|${sc}|${role}`); }
-		for (const [id, role] of Object.entries(s.items)) if (role) lines.push(`item|${id}|${role}`);
+		for (const [cat, role] of Object.entries(s.rules)) {
+			if (cat === 'gems') continue;
+			const [cl, sc] = cat.split('/');
+			if (role) lines.push(`rule|${cl}|${sc}|${role}`);
+		}
+		// WHAT: The gems rule travels as one item line per gem (the game has no gem type to match on); a user's own
+		//       exception for a gem wins. WHY: Keeps the game's reading of the plan simple and unchanged.
+		const items = Object.assign({}, s.items);
+		if (s.rules.gems) for (const id of GEM_IDS) if (!items[id]) items[id] = s.rules.gems;
+		for (const [id, role] of Object.entries(items)) if (role) lines.push(`item|${id}|${role}`);
 		for (const [k, items] of Object.entries((craft && craft.needs) || {})) for (const [id, n] of Object.entries(items)) if (Number(n) > 0) lines.push(`keep|${clean(k)}|${id}|${Number(n)}`);
 		for (const l of (craft && craft.lines) || []) lines.push(`craft|${clean(l.from)}|${clean(l.to)}|${l.id}|${Number(l.n)}|${l.step || 2}`);
+		for (const k of forgotten || []) lines.push(`forget|${clean(k)}`);
 		return lines.join('\n');
 	}
 
-	const api = { ROLES, ROLE_LABEL, CATEGORIES, CATEGORY_LABEL, DEFAULT_RULES, normalise, roleFor, holderFor, factionOf, organize, untyped, exportText };
+	const api = { ROLES, ROLE_LABEL, CATEGORIES, CATEGORY_LABEL, DEFAULT_RULES, GEM_IDS, normalise, roleFor, holderFor, factionOf, organize, untyped, exportText };
 	root.AttStorage = api;
 	if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
