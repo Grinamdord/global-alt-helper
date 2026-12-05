@@ -23,6 +23,10 @@ box takes Forever's two-part character names as saved.
 ]]
 
 local _, ns = ...
+-- WHAT: Marks this file as loaded. WHY: GlobalAltHelper.lua compares against its file list to tell the user to restart
+--       the game when an update added a file that /reload doesn't load (see WhatsNew there).
+ns.loadedFiles = ns.loadedFiles or {}
+ns.loadedFiles["MailTasks.lua"] = true
 
 -- ---------------------------------------------------------------------------------------------
 -- Plan text (pure: tested outside the game)
@@ -205,11 +209,15 @@ ns.MailPlanParse, ns.MailTasksFor, ns.MailBankNote, ns.MailChooseStacks = Parse,
 -- Game side
 -- ---------------------------------------------------------------------------------------------
 
--- WHAT: The bags right now as slots (bag, slot, item, count, soulbound, locked).
+-- WHAT: The bags right now as slots (bag, slot, item, count, soulbound, locked), over the same containers the inventory
+--       scan reads (Inventory.lua BagContainers: backpack, 4 bags, and the reagent/profession bag where there is one).
+-- WHY:  incident-020: a 0..NUM_BAG_SLOTS loop skipped the reagent bag, so a skinning bag's leather was never offered.
 local function ReadBags()
 	local list, C = {}, C_Container
 	if not C then return list end
-	for bag = 0, (NUM_BAG_SLOTS or 4) do
+	-- WHAT: Looked up at call time (load order doesn't matter); the plain 0..4 list if Inventory.lua isn't loaded.
+	local bags = (ns.BagContainers and ns.BagContainers()) or { 0, 1, 2, 3, 4 }
+	for _, bag in ipairs(bags) do
 		local okN, n = pcall(C.GetContainerNumSlots, bag)
 		for slot = 1, (okN and n or 0) do
 			local ok, info = pcall(C.GetContainerItemInfo, bag, slot)
@@ -552,16 +560,206 @@ if hooksecurefunc then
 	hooksecurefunc("SendMail", function(recipient) sentTo = recipient end)
 end
 
+-- ---------------------------------------------------------------------------------------------
+-- Recipient picker: an "Alts" button beside the Send Mail "To:" box
+-- ---------------------------------------------------------------------------------------------
+-- WHY: User request: typing who a mail goes to is a pain when many alts start with the same letters; a list of alts to
+--      click in the mailbox. Lives in this file (not a new one) because WoW loads new addon files only after a full
+--      client restart.
+
+-- WHAT: Display order and labels of the storage roles (same as the dashboard's storage.js ROLES).
+local ROLE_ORDER = { "mining", "herbalism", "skinning", "cloth", "general" }
+local ROLE_LABEL = { mining = "Mining", herbalism = "Herbalism", skinning = "Skinning", cloth = "Cloth", general = "General" }
+
+-- WHAT: The alts this character can mail: { {key, name, color, level, role, roleLabel} }, storage alts first (in role
+--       order), then the rest by name. `db` = the saved table, `me` = this character's key, `faction` / `realm` = its
+--       faction and realm name.
+-- WHY:  Sources: characters (name, faction, realm, level, colour), inventory (storage alts are usually ignored, so they
+--       may only have bags counted there) and the ignore list's names. Mail never crosses factions: characters of the
+--       other faction are left out; a character with no known faction counts by the mail plan's roles, else is kept.
+--       Names come from the saved `name` (splitting "Name-Realm" keys is unreliable on Forever, see GlobalAltHelper.lua).
+local function Recipients(db, me, faction, realm)
+	db = db or {}
+	local chars, inv, ign = db.characters or {}, db.inventory or {}, db.ignored or {}
+	local plan = db.mailPlan
+	-- WHAT: Storage roles of this faction (key -> role), and every key the plan places in some faction.
+	local roleOf, planFaction = {}, {}
+	for f, roles in pairs((plan and plan.roles) or {}) do
+		for role, key in pairs(roles) do
+			planFaction[key] = f
+			if f == faction then roleOf[key] = roleOf[key] or role end
+		end
+	end
+	local keys = {}
+	for _, t in ipairs({ chars, inv, ign }) do for k in pairs(t) do keys[k] = true end end
+	local out, seen = {}, {}
+	for key in pairs(keys) do
+		local ch, iv = chars[key], inv[key]
+		local name = (ch and ch.name) or (iv and iv.name) or (type(ign[key]) == "string" and ign[key])
+			or (plan and plan.names and plan.names[key])
+		local f = (ch and ch.faction) or planFaction[key]
+		local otherRealm = ch and ch.realm and realm and ch.realm ~= realm
+		if key ~= me and name and name ~= "" and (not f or f == faction) and not otherRealm and not seen[name:lower()] then
+			seen[name:lower()] = true
+			local role = roleOf[key]
+			out[#out + 1] = { key = key, name = name, color = (ch and ch.classColor) or (iv and iv.classColor),
+				level = ch and ch.level, role = role, roleLabel = role and ROLE_LABEL[role] or nil }
+		end
+	end
+	local rank = {}
+	for i, r in ipairs(ROLE_ORDER) do rank[r] = i end
+	table.sort(out, function(a, b)
+		local ra, rb = rank[a.role or ""] or 99, rank[b.role or ""] or 99
+		if ra ~= rb then return ra < rb end
+		return a.name:lower() < b.name:lower()
+	end)
+	return out
+end
+ns.MailRecipients = Recipients
+
+-- WHAT: The recipients whose name contains `text` (any case); all of them when `text` is empty or already a full name.
+-- WHY:  Typing "Dwa" then opening the list narrows it; reopening after picking shows everyone again.
+local function FilterRecipients(list, text)
+	text = (text or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
+	if text == "" then return list end
+	for _, r in ipairs(list) do if r.name:lower() == text then return list end end
+	local out = {}
+	for _, r in ipairs(list) do if r.name:lower():find(text, 1, true) then out[#out + 1] = r end end
+	return out
+end
+ns.MailFilterRecipients = FilterRecipients
+
+local picker, pickRows = nil, {}
+local PICK_ROW_H, PICK_MAX_ROWS = 18, 16
+
+-- WHAT: Fills "To:" with a name and closes the list. WHY: Focus moves to the subject, the next thing to type.
+local function PickRecipient(name)
+	if SendMailNameEditBox then
+		SendMailNameEditBox:SetText(name)
+		SendMailNameEditBox:ClearFocus()
+	end
+	if SendMailSubjectEditBox and SendMailSubjectEditBox.SetFocus then SendMailSubjectEditBox:SetFocus() end
+	if picker then picker:Hide() end
+end
+
+local function CreatePicker()
+	picker = CreateFrame("Frame", "GlobalAltHelperMailTo", UIParent, "BasicFrameTemplateWithInset")
+	picker:SetSize(230, 60)
+	-- WHAT: Above the mailbox and the checklist (DIALOG), and closed by Escape like the other windows.
+	picker:SetFrameStrata("FULLSCREEN_DIALOG")
+	picker:SetToplevel(true)
+	picker:EnableMouse(true)
+	picker:SetClampedToScreen(true)
+	picker.title = picker:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	picker.title:SetPoint("TOP", 0, -5)
+	picker.title:SetText("Send to")
+	local scroll = CreateFrame("ScrollFrame", nil, picker, "UIPanelScrollFrameTemplate")
+	scroll:SetPoint("TOPLEFT", 8, -28)
+	scroll:SetPoint("BOTTOMRIGHT", -28, 8)
+	picker.content = CreateFrame("Frame", nil, scroll)
+	picker.content:SetSize(190, 1)
+	scroll:SetScrollChild(picker.content)
+	picker.empty = picker:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+	picker.empty:SetPoint("TOPLEFT", 12, -32)
+	picker.empty:SetWidth(200)
+	picker.empty:SetJustifyH("LEFT")
+	picker:Hide()
+	if UISpecialFrames then table.insert(UISpecialFrames, "GlobalAltHelperMailTo") end
+end
+
+-- WHAT: One clickable row of the list (reused): name in class colour, role or level after it in grey.
+local function PickRow(i)
+	if pickRows[i] then return pickRows[i] end
+	local b = CreateFrame("Button", nil, picker.content)
+	b:SetSize(190, PICK_ROW_H)
+	b:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+	b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	b.text:SetPoint("LEFT", 4, 0)
+	b.text:SetWidth(182)
+	b.text:SetJustifyH("LEFT")
+	b:SetScript("OnClick", function(self) PickRecipient(self.name) end)
+	pickRows[i] = b
+	return b
+end
+
+-- WHAT: Opens (or closes) the list under the "To:" box, filtered by what's typed there.
+local function TogglePicker()
+	if picker and picker:IsShown() then picker:Hide(); return end
+	if not picker then CreatePicker() end
+	local db = ns.InitDB()
+	local all = Recipients(db, ns.GetCharacterKey(), UnitFactionGroup("player"), GetRealmName and GetRealmName() or nil)
+	local list = FilterRecipients(all, SendMailNameEditBox and SendMailNameEditBox:GetText() or "")
+	for i, r in ipairs(list) do
+		local b = PickRow(i)
+		b.name = r.name
+		local extra = r.roleLabel and (r.roleLabel .. " storage") or (r.level and ("level " .. r.level)) or ""
+		b.text:SetText((r.color and ("|cff" .. r.color) or "") .. r.name .. (r.color and "|r" or "")
+			.. (extra ~= "" and ("  |cff888888" .. extra .. "|r") or ""))
+		b:SetPoint("TOPLEFT", picker.content, "TOPLEFT", 0, -(i - 1) * PICK_ROW_H)
+		b:Show()
+	end
+	for j = #list + 1, #pickRows do pickRows[j]:Hide() end
+	picker.content:SetHeight(math.max(1, #list * PICK_ROW_H))
+	picker.empty:SetText(#list == 0 and (#all == 0 and "No alts known yet: log in once on each." or "No alt matches what's typed in To:.") or "")
+	picker:SetHeight(36 + math.max(1, math.min(#list, PICK_MAX_ROWS)) * PICK_ROW_H)
+	picker:ClearAllPoints()
+	if SendMailNameEditBox then picker:SetPoint("TOPLEFT", SendMailNameEditBox, "BOTTOMLEFT", -6, -2)
+	else picker:SetPoint("CENTER") end
+	picker:Show()
+	picker:Raise()
+end
+ns.ToggleMailPicker = TogglePicker
+
+-- WHAT: Adds the "Alts" button beside "To:" once (the Send Mail frame exists from login on this client; created on the
+--       first mailbox visit to be safe). Hiding the Send Mail tab closes the list.
+local pickerButton
+local function EnsurePickerButton()
+	if pickerButton or not (SendMailNameEditBox and SendMailFrame) then return end
+	pickerButton = CreateFrame("Button", "GlobalAltHelperMailToButton", SendMailFrame, "UIPanelButtonTemplate")
+	pickerButton:SetSize(44, 20)
+	pickerButton:SetText("Alts")
+	pickerButton:SetPoint("LEFT", SendMailNameEditBox, "RIGHT", 4, 0)
+	pickerButton:SetScript("OnClick", TogglePicker)
+	pickerButton:SetScript("OnEnter", function(self)
+		if not GameTooltip then return end
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:SetText("Pick an alt to mail")
+		GameTooltip:AddLine("Storage alts first. Type a few letters in To: first to narrow the list.", 1, 1, 1, true)
+		GameTooltip:Show()
+	end)
+	pickerButton:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	if SendMailFrame.HookScript then SendMailFrame:HookScript("OnHide", function() if picker then picker:Hide() end end) end
+end
+
+-- WHAT: Mailbox opened: show the list beside it when this character has something to mail.
+local function OnMailboxOpened()
+	pcall(EnsurePickerButton)
+	local crafting, organize, bank = CurrentTasks()
+	if crafting and (#crafting + #organize + #bank) > 0 then ShowWindow() end
+end
+-- WHAT: Mailbox closed: hide the list and forget a half-prepared mail.
+local function OnMailboxClosed()
+	if win then win:Hide() end
+	if picker then picker:Hide() end
+	prepared = nil
+end
+
+-- WHAT: The mailbox counts as opened/closed from any of: the classic MAIL_SHOW / MAIL_CLOSED, the modern client's
+--       interaction manager (PLAYER_INTERACTION_MANAGER_FRAME_SHOW/HIDE with the MailInfo pane), or the mailbox
+--       frame's own OnHide. WHY: incident-021: on Forever's modern client the list stayed open after the mailbox closed
+--       with MAIL_CLOSED alone; DataStore_Mails (maintained for this client) uses the interaction-manager events. Hiding
+--       or showing twice is harmless, so all three are used.
+local MAIL_PANE = Enum and Enum.PlayerInteractionType and Enum.PlayerInteractionType.MailInfo
+if MailFrame and MailFrame.HookScript then pcall(MailFrame.HookScript, MailFrame, "OnHide", OnMailboxClosed) end
+
 local frame = CreateFrame("Frame")
-for _, ev in ipairs({ "MAIL_SHOW", "MAIL_CLOSED", "MAIL_SEND_SUCCESS", "BAG_UPDATE_DELAYED" }) do pcall(frame.RegisterEvent, frame, ev) end
-frame:SetScript("OnEvent", function(_, event)
-	if event == "MAIL_SHOW" then
-		-- WHAT: Open the list beside the mailbox when this character has something to mail.
-		local crafting, organize, bank = CurrentTasks()
-		if crafting and (#crafting + #organize + #bank) > 0 then ShowWindow() end
-	elseif event == "MAIL_CLOSED" then
-		if win then win:Hide() end
-		prepared = nil
+for _, ev in ipairs({ "MAIL_SHOW", "MAIL_CLOSED", "MAIL_SEND_SUCCESS", "BAG_UPDATE_DELAYED",
+	"PLAYER_INTERACTION_MANAGER_FRAME_SHOW", "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" }) do pcall(frame.RegisterEvent, frame, ev) end
+frame:SetScript("OnEvent", function(_, event, arg1)
+	if event == "MAIL_SHOW" or (event == "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" and MAIL_PANE and arg1 == MAIL_PANE) then
+		OnMailboxOpened()
+	elseif event == "MAIL_CLOSED" or (event == "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" and MAIL_PANE and arg1 == MAIL_PANE) then
+		OnMailboxClosed()
 	elseif event == "MAIL_SEND_SUCCESS" then
 		local plan = Plan()
 		if plan and prepared and prepared.kind == "craft" and prepared.complete and sentTo

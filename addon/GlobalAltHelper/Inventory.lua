@@ -20,6 +20,10 @@ Ignored characters are included on purpose: the user's bank alt is ignored on th
 ]]
 
 local _, ns = ...
+-- WHAT: Marks this file as loaded. WHY: GlobalAltHelper.lua compares against its file list to tell the user to restart
+--       the game when an update added a file that /reload doesn't load (see WhatsNew there).
+ns.loadedFiles = ns.loadedFiles or {}
+ns.loadedFiles["Inventory.lua"] = true
 
 -- WHAT: Wait after the last bag event before re-reading. WHY: Looting/sorting fires bursts of BAG_UPDATE_DELAYED.
 local SCAN_DELAY = 1
@@ -30,6 +34,9 @@ local function BagContainers()
 	if Enum and Enum.BagIndex and Enum.BagIndex.ReagentBag then list[#list + 1] = Enum.BagIndex.ReagentBag end
 	return list
 end
+-- WHAT: Shared with MailTasks.lua. WHY: incident-020: the checklist had its own 0..4 loop and missed the reagent
+--       (profession) bag, e.g. a skinning bag's leather; one list keeps "the character's bags" the same everywhere.
+ns.BagContainers = BagContainers
 
 -- WHAT: The bank's containers on this client.
 -- WHY:  Forever (and current Retail) number the character bank as tabs (Enum.BagIndex.CharacterBankTab_N); older
