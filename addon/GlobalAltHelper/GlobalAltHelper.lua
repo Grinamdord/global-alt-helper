@@ -1663,7 +1663,7 @@ ns.loadedFiles["GlobalAltHelper.lua"] = true
 local CHANGES = {
 	{ "0.3.0", {
 		"Hunting lists: zones on the dashboard show how many looks are left from zone drops and rare mobs; click for the list with each mob's map.",
-		"Kill counts: the addon counts your kills and what dropped, so the hunting lists show kills and drop rates per mob.",
+		"Kill counts: the addon counts the mobs you loot and what dropped, so the hunting lists show kills and drop rates per mob.",
 		"Storage alts: set a character per material type on the dashboard's Storage page; it lists what to mail where.",
 		"Mail checklist: paste the plan in game (/gah import); at a mailbox a list shows each mail to send, with Prepare and tick boxes.",
 		"Alts button in the Mail tasks window beside the mailbox: pick an alt instead of typing the name in To:.",
