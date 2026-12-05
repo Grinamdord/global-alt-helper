@@ -168,8 +168,27 @@
 		for (const [pk, x] of Object.entries(extra || {})) addPick(pk, x.qty, x.for, true);
 		// WHAT: Crafters who make materials for other crafters come first. WHY: Their crafts and mails must happen first.
 		const feeds = k => Object.keys(extra || {}).some(pk => splitPick(pk)[0] === k && extra[pk].for.some(f => f !== k));
-		return { needs, crafts, keys: Object.keys(needs).sort((a, b) => (feeds(b) - feeds(a)) || who(c, a).name.localeCompare(who(c, b).name)) };
+		const keys = Object.keys(needs).sort((a, b) => (feeds(b) - feeds(a)) || who(c, a).name.localeCompare(who(c, b).name));
+		// WHAT: Vendor materials leave the mail plan: each crafter uses its own, and buys the rest ({ key: { id: n } }).
+		//       `needs` keeps them (what the crafter uses, so storage doesn't mail its own away); `mailNeeds` is
+		//       what the mail plans route.
+		// WHY:  User: transferring flux "would cost more than just buying it again" (a mail is 30c).
+		const vendor = vendorIds();
+		const mailNeeds = {}, buy = {};
+		for (const k of keys) {
+			mailNeeds[k] = {};
+			for (const [id, n] of Object.entries(needs[k])) {
+				if (!vendor.has(Number(id))) { mailNeeds[k][id] = n; continue; }
+				const lack = n - held(c, k, id);
+				if (lack > 0) add(buy[k] = buy[k] || {}, id, lack);
+			}
+		}
+		return { needs: mailNeeds, fullNeeds: needs, buy, crafts, keys };
 	}
+	// WHAT: The vendor-bought material numbers (storage.js), or none when it isn't loaded (some tests).
+	const vendorIds = () => (root.AttStorage && root.AttStorage.VENDOR_MAT_IDS) || new Set();
+	// WHAT: { key: { id: n } } → [{ key, items: [{ id, n }] }] in the crafters' order.
+	const buyList = (buy, keys) => keys.filter(k => buy[k]).map(k => ({ key: k, items: Object.entries(buy[k]).map(([id, n]) => ({ id, n })) }));
 
 	// WHAT: A copy of the crafting data with `produced` ({ key: { id: n } }) added to those characters' bags.
 	// WHY:  Material crafts make items that don't exist yet; counting them as the maker's stock lets the normal mail
@@ -241,11 +260,11 @@
 	function basePlan(c, qtyMap, sourceKey, opts) {
 		const o = opts || {};
 		if (o.mode === 'gather' && sourceKey) return gatherPlan(c, qtyMap, sourceKey, o.forAlts, o.extra);
-		const { needs, crafts, keys } = collectNeeds(c, qtyMap, o.forAlts, o.extra);
+		const { needs, fullNeeds, buy, crafts, keys } = collectNeeds(c, qtyMap, o.forAlts, o.extra);
 		const used = {};   // holder key -> { id: n } already promised to some crafter
 		const free = (k, id) => Math.max(0, held(c, k, id) - ((needs[k] || {})[id] || 0) - ((used[k] || {})[id] || 0));
 		const holders = allKeys(c).sort((a, b) => (a === sourceKey ? -1 : b === sourceKey ? 1 : who(c, a).name.localeCompare(who(c, b).name)));
-		const out = { crafters: [], toSource: [], missing: [], mails: 0 };
+		const out = { crafters: [], toSource: [], missing: [], mails: 0, buy: buyList(buy, keys) };
 		for (const ck of keys) {
 			const lack = {};
 			for (const [id, n] of Object.entries(needs[ck])) { const l = n - held(c, ck, id); if (l > 0) lack[id] = l; }
@@ -298,7 +317,7 @@
 			}
 			for (const [id, n] of Object.entries(lack)) out.missing.push({ id, n, for: ck });
 			out.mails += senders.length;
-			out.crafters.push({ key: ck, crafts: crafts[ck], send, senders, needs: needs[ck] });
+			out.crafters.push({ key: ck, crafts: crafts[ck], send, senders, needs: fullNeeds[ck] });
 		}
 		return finish(out);
 	}
@@ -314,7 +333,8 @@
 				if (s.viaOthers) b.viaOthers += s.n;
 			}
 			e.send = Object.values(byId);
-			e.ready = !e.send.length && !out.missing.some(m => m.for === e.key);
+			// WHAT: Ready = nothing to receive, nothing missing, nothing to buy first.
+			e.ready = !e.send.length && !out.missing.some(m => m.for === e.key) && !(out.buy || []).some(b => b.key === e.key);
 		}
 		return out;
 	}
@@ -324,11 +344,11 @@
 	//      ticked crafts. Other characters then cover what the source lacks from their spare stock (beyond their own
 	//      ticked crafts); that goes to the source first, which forwards it. Whatever is left is missing.
 	function gatherPlan(c, qtyMap, sourceKey, forMap, extra) {
-		const { needs, crafts, keys } = collectNeeds(c, qtyMap, forMap, extra);
+		const { needs, fullNeeds, buy, crafts, keys } = collectNeeds(c, qtyMap, forMap, extra);
 		const spare = (key, id) => Math.max(0, held(c, key, id) - ((needs[key] || {})[id] || 0));
 		const sourcePool = {};
 		const poolOf = id => (sourcePool[id] != null ? sourcePool[id] : (sourcePool[id] = sourceKey ? spare(sourceKey, id) : 0));
-		const out = { crafters: [], toSource: [], missing: [], mails: 0 };
+		const out = { crafters: [], toSource: [], missing: [], mails: 0, buy: buyList(buy, keys) };
 		const short = {};   // crafter key -> { id: n } still uncovered after crafter + source
 		for (const key of keys) {
 			const send = [];
@@ -341,7 +361,7 @@
 				}
 				if (lack > 0) add(short[key] = short[key] || {}, id, lack);
 			}
-			out.crafters.push({ key, crafts: crafts[key], send, needs: needs[key] });
+			out.crafters.push({ key, crafts: crafts[key], send, needs: fullNeeds[key] });
 		}
 		// WHAT: Other characters' spare stock covers the shortfall, sent to the source first (or straight to the crafter
 		//       when no source is chosen).
@@ -733,6 +753,12 @@
 			out += `<div class="cr-block"><h4>First, on ${nameHtml(who(c, m.key))}, take from the mailbox</h4>` +
 				`<ul>${itemsHtml(c, m.items)}</ul></div>`;
 		}
+		// WHAT: Vendor materials each crafter buys itself (a trade-supplies vendor in any town); never mailed.
+		// WHY:  User: mailing flux around costs more than buying it again.
+		if ((result.buy || []).length) {
+			out += `<div class="cr-block cr-buy"><h4>Buy at a vendor (trade supplies, any town)</h4>` +
+				result.buy.map(b => `<div class="cr-from">${nameHtml(who(c, b.key))} buys<ul>${itemsHtml(c, b.items)}</ul></div>`).join('') + `</div>`;
+		}
 		if (!gather) {
 			out += fewestHtml(c, result);
 		} else {
@@ -855,7 +881,10 @@
 			const m = x.makers[0], pk = pickKey(m.key, m.recipe);
 			const q = Number(picks.qty[pk]) || 0;
 			// WHAT: Materials: "6 × Copper Bar (have 231: A 200, B 31)". Short ones in red.
+			// WHAT: Vendor materials just say "buy at a vendor" (not red, no holders). WHY: They're bought, never mailed.
+			const vendor = vendorIds();
 			const mats = x.mats.map(mt => {
+				if (vendor.has(mt.id)) return `${esc(mt.need)} × ${esc(itemName(c, mt.id))} <span class="cr-note">(buy at a vendor)</span>`;
 				const where = mt.holders.slice(0, 3).map(h => `${nameHtml(who(c, h.key))} ${h.n}`).join(', ');
 				return `<span class="${mt.have < mt.need ? 'cr-short' : ''}">${esc(mt.need)} × ${esc(itemName(c, mt.id))} ` +
 					`<span class="cr-note">(have ${esc(mt.have)}${where ? ': ' + where : ''})</span></span>`;
@@ -978,6 +1007,7 @@
 	//   lines: [{ from, to, id, n, step }]  step 1 = to the source first (gather mode), 2 = materials to a crafter,
 	//                                       3 = a finished item from its crafter to the alt it's for
 	//   needs: { crafterKey: { id: n } }    what each crafter uses (the Storage view keeps that much on the crafter)
+	//   buys:  [{ key, id, n }]             vendor materials the crafter buys itself (never mailed)
 	// WHY:  The Storage view combines crafting mail with organizing mail and hands both to the game ("Copy for game"),
 	//       so the in-game checklist matches this page without recomputing the plan in Lua.
 	function craftMailLines(c) {
@@ -996,7 +1026,10 @@
 			// WHAT: Each "for an alt" entry is one finished item mailed to that alt.
 			for (const x of e.crafts) for (const alt of x.forAlts || []) if (x.item) lines.push({ from: e.key, to: alt, id: x.item, n: 1, step: 3 });
 		}
-		return { lines, needs, missing: res.missing };
+		// WHAT: buys: [{ key, id, n }] vendor materials a crafter buys itself (the game's checklist lists them).
+		const buys = [];
+		for (const b of res.buy || []) for (const x of b.items) buys.push({ key: b.key, id: Number(x.id), n: x.n });
+		return { lines, needs, buys, missing: res.missing };
 	}
 
 	const api = { init, html, afterRender, handleChange, handleInput, handleClick, plan, craftMailLines, held, inMail, mailToCollect, defaultSource, uncounted, itemName,

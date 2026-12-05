@@ -161,9 +161,10 @@
 			s.roles[f] = s.roles[f] || {};
 			if (target.value) s.roles[f][role] = target.value; else delete s.roles[f][role];
 		} else if (target.dataset.sgRule) {
-			// WHAT: No rule of its own = delete it; except gems, kept as '' so the Mining default isn't added back on load.
+			// WHAT: No rule of its own = delete it; except gems and vendor materials, kept as '' so their defaults
+			//       (Mining, leave where it is) aren't added back on load.
 			if (target.value) s.rules[target.dataset.sgRule] = target.value;
-			else if (target.dataset.sgRule === 'gems') s.rules.gems = '';
+			else if (target.dataset.sgRule === 'gems' || target.dataset.sgRule === 'vendor') s.rules[target.dataset.sgRule] = '';
 			else delete s.rules[target.dataset.sgRule];
 		} else if (target.dataset.sgItem) {
 			if (target.value) s.items[target.dataset.sgItem] = target.value; else delete s.items[target.dataset.sgItem];

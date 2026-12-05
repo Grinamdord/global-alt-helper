@@ -25,8 +25,24 @@
 	//       exceptions. Classic-era list: Malachite, Tigerseye, Shadowgem, Moss Agate, Lesser Moonstone, Jade, Citrine,
 	//       Aquamarine, Star Ruby, Blue Sapphire, Arcane Crystal, Huge Emerald, Large Opal, Azerothian Diamond, Black Diamond.
 	const GEM_IDS = new Set([774, 818, 1210, 1206, 1705, 1529, 3864, 7909, 7910, 12361, 12363, 12364, 12799, 12800, 11754]);
+	// WHAT: Crafting materials sold by trade-supplies / profession vendors in every town, by item number: fluxes,
+	//       threads, vials, salt, spices, dyes and bleach, rods and wood, stocks, ink and parchment, poison reagents.
+	// WHY:  User: "flux is a purchased item, do we even want to store it on the bank?? transferring it would cost more
+	//       than just buying it again". These are never mailed for crafting (the crafter buys what it lacks, see
+	//       crafting-view.js) and by default are left where they are by the storage rules (rule 'vendor').
+	const VENDOR_MAT_IDS = new Set([
+		2880, 3466,                                   // Weak Flux, Strong Flux
+		2320, 2321, 4291, 8343, 14341,                // Coarse, Fine, Silken, Heavy Silken, Rune Thread
+		3371, 3372, 8925, 18256,                      // Empty, Leaded, Crystal, Imbued Vial
+		4289, 2678, 2692, 3713, 159, 1179,            // Salt, Mild / Hot / Soothing Spices, Spring Water, Ice Cold Milk
+		2324, 2325, 2604, 2605, 4340, 4341, 4342, 6260, 6261, 10290,   // Bleach and dyes
+		6217, 4470, 11291,                            // Copper Rod, Simple Wood, Star Wood
+		4399, 4400, 3857, 10647, 10648,               // Wooden / Heavy Stock, Coal, Engineer's Ink, Blank Parchment
+		2928, 8924, 5173, 2930, 8923,                 // Poison reagents: Dust of Decay / Deterioration, Deathweed, Essences
+	]);
 	const CATEGORIES = [
 		['gems', 'Gems (from mining)'],
+		['vendor', 'Bought from vendors (flux, thread, vials, dyes…)'],
 		['7/7', 'Ore, bars & stone'], ['7/9', 'Herbs'], ['7/6', 'Leather & hides'], ['7/5', 'Cloth'],
 		['7/12', 'Enchanting materials'], ['7/10', 'Elemental'], ['7/8', 'Meat & fish'], ['7/1', 'Parts'],
 		['7/*', 'Other trade goods'],
@@ -35,14 +51,17 @@
 
 	// WHAT: Starting rules (user's split): ore/bars/stone -> Mining, herbs -> Herbalism, leather -> Skinning,
 	//       cloth -> Cloth, every other trade good -> General.
-	const DEFAULT_RULES = { gems: 'mining', '7/7': 'mining', '7/9': 'herbalism', '7/6': 'skinning', '7/5': 'cloth', '7/*': 'general' };
+	//       Vendor-bought materials stay where they are.
+	const DEFAULT_RULES = { gems: 'mining', vendor: 'keep', '7/7': 'mining', '7/9': 'herbalism', '7/6': 'skinning', '7/5': 'cloth', '7/*': 'general' };
 
 	// WHAT: A complete settings object from whatever was saved (missing parts filled with defaults).
-	// WHY:  Settings saved before the gems rule existed get it too (default Mining), unless the user set it.
+	// WHY:  Settings saved before the gems / vendor rules existed get them too (Mining / leave where it is), unless
+	//       the user set them.
 	function normalise(s) {
 		s = s && typeof s === 'object' ? s : {};
 		const rules = s.rules && typeof s.rules === 'object' ? s.rules : Object.assign({}, DEFAULT_RULES);
 		if (!('gems' in rules)) rules.gems = DEFAULT_RULES.gems;
+		if (!('vendor' in rules)) rules.vendor = DEFAULT_RULES.vendor;
 		return {
 			roles: s.roles && typeof s.roles === 'object' ? s.roles : {},          // { faction: { role: charKey } }
 			rules,
@@ -56,6 +75,7 @@
 		const own = s.items[id];
 		if (own) return own;
 		if (GEM_IDS.has(Number(id)) && s.rules.gems) return s.rules.gems;
+		if (VENDOR_MAT_IDS.has(Number(id)) && s.rules.vendor) return s.rules.vendor;
 		if (!info || info.c == null) return null;
 		return s.rules[info.c + '/' + info.sc] || s.rules[info.c + '/*'] || null;
 	}
@@ -134,6 +154,7 @@
 	//   item|<itemID>|<role or keep>
 	//   keep|<key>|<itemID>|<n>           crafting: what a crafter uses
 	//   craft|<from>|<to>|<itemID>|<n>|<step>   crafting mail
+	//   buy|<key>|<itemID>|<n>            a vendor material a crafter buys itself (older addons ignore the line)
 	//   forget|<key>                      a character forgotten on the dashboard: the game deletes its saved data
 	// WHY:  The game can't read the dashboard's files, but text can be pasted into it. The game works out the
 	//       organizing mail itself from its live bags with these rules; the crafting mail comes as made here.
@@ -147,7 +168,7 @@
 		for (const k of keys) lines.push(`name|${clean(k)}|${clean(nameOf(k))}`);
 		for (const [f, roles] of Object.entries(s.roles)) for (const [r, k] of Object.entries(roles)) if (k) lines.push(`role|${clean(f)}|${r}|${clean(k)}`);
 		for (const [cat, role] of Object.entries(s.rules)) {
-			if (cat === 'gems') continue;
+			if (cat === 'gems' || cat === 'vendor') continue;
 			const [cl, sc] = cat.split('/');
 			if (role) lines.push(`rule|${cl}|${sc}|${role}`);
 		}
@@ -155,14 +176,18 @@
 		//       exception for a gem wins. WHY: Keeps the game's reading of the plan simple and unchanged.
 		const items = Object.assign({}, s.items);
 		if (s.rules.gems) for (const id of GEM_IDS) if (!items[id]) items[id] = s.rules.gems;
+		// WHAT: Same for vendor-bought materials (usually 'keep': the game then leaves them where they are).
+		if (s.rules.vendor) for (const id of VENDOR_MAT_IDS) if (!items[id]) items[id] = s.rules.vendor;
 		for (const [id, role] of Object.entries(items)) if (role) lines.push(`item|${id}|${role}`);
+		// WHAT: Vendor materials each crafter buys itself (shown in the game's checklist; never mailed).
+		for (const b of (craft && craft.buys) || []) lines.push(`buy|${clean(b.key)}|${b.id}|${Number(b.n)}`);
 		for (const [k, items] of Object.entries((craft && craft.needs) || {})) for (const [id, n] of Object.entries(items)) if (Number(n) > 0) lines.push(`keep|${clean(k)}|${id}|${Number(n)}`);
 		for (const l of (craft && craft.lines) || []) lines.push(`craft|${clean(l.from)}|${clean(l.to)}|${l.id}|${Number(l.n)}|${l.step || 2}`);
 		for (const k of forgotten || []) lines.push(`forget|${clean(k)}`);
 		return lines.join('\n');
 	}
 
-	const api = { ROLES, ROLE_LABEL, CATEGORIES, CATEGORY_LABEL, DEFAULT_RULES, GEM_IDS, normalise, roleFor, holderFor, factionOf, organize, untyped, exportText };
+	const api = { ROLES, ROLE_LABEL, CATEGORIES, CATEGORY_LABEL, DEFAULT_RULES, GEM_IDS, VENDOR_MAT_IDS, normalise, roleFor, holderFor, factionOf, organize, untyped, exportText };
 	root.AttStorage = api;
 	if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

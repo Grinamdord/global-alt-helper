@@ -48,7 +48,7 @@ local function Parse(text)
 	-- WHY:  The plan's fields are separated by "|"; read escaped, every field shifted and the import saved a garbled
 	--       plan (incident-019). Names never contain "|", so turning "||" back into "|" is always safe.
 	text = text:gsub("||", "|")
-	local plan = { names = {}, roles = {}, rules = {}, items = {}, keep = {}, crafts = {}, forget = {} }
+	local plan = { names = {}, roles = {}, rules = {}, items = {}, keep = {}, crafts = {}, forget = {}, buys = {} }
 	local header = false
 	for raw in text:gmatch("[^\r\n]+") do
 		local line = raw:gsub("^%s+", ""):gsub("%s+$", "")
@@ -73,6 +73,9 @@ local function Parse(text)
 				k[tonumber(f[3])] = (k[tonumber(f[3])] or 0) + (tonumber(f[4]) or 0)
 			elseif kind == "craft" and #f >= 5 and tonumber(f[4]) then
 				plan.crafts[#plan.crafts + 1] = { from = f[2], to = f[3], id = tonumber(f[4]), n = tonumber(f[5]) or 0, step = tonumber(f[6]) or 2 }
+			elseif kind == "buy" and #f >= 4 and tonumber(f[3]) then
+				-- WHAT: A vendor material a crafter buys itself (flux, thread…). WHY: Buying beats mailing (user).
+				plan.buys[#plan.buys + 1] = { key = f[2], id = tonumber(f[3]), n = tonumber(f[4]) or 0 }
 			elseif kind == "forget" and #f >= 2 and f[2] ~= "" then
 				plan.forget[#plan.forget + 1] = f[2]
 			end
@@ -83,7 +86,7 @@ local function Parse(text)
 	if plan.version > 1 then return nil, "this plan was made by a newer dashboard; update the addon" end
 	-- WHAT: A plan must say something: storage roles or crafting mail. WHY: A damaged paste must fail loudly
 	--       instead of "importing" an empty plan that silently lists nothing (incident-019).
-	if not next(plan.roles) and #plan.crafts == 0 and #plan.forget == 0 then
+	if not next(plan.roles) and #plan.crafts == 0 and #plan.forget == 0 and #plan.buys == 0 then
 		return nil, "no storage characters or crafting mail in it; choose storage characters on the dashboard's Storage page first"
 	end
 	return plan
@@ -203,7 +206,17 @@ local function ChooseStacks(task, slots, max)
 	return picks
 end
 
-ns.MailPlanParse, ns.MailTasksFor, ns.MailBankNote, ns.MailChooseStacks = Parse, TasksFor, BankNote, ChooseStacks
+-- WHAT: What this character buys at a vendor for its crafts: { [itemID] = n } (empty when nothing).
+-- WHY:  Plans imported before buy lines existed have no `buys`; they simply list nothing.
+local function BuysFor(plan, me)
+	local out = {}
+	for _, b in ipairs(plan.buys or {}) do
+		if b.key == me and b.id and b.n > 0 then out[b.id] = (out[b.id] or 0) + b.n end
+	end
+	return out
+end
+
+ns.MailPlanParse, ns.MailTasksFor, ns.MailBankNote, ns.MailChooseStacks, ns.MailBuysFor = Parse, TasksFor, BankNote, ChooseStacks, BuysFor
 
 -- ---------------------------------------------------------------------------------------------
 -- Game side
@@ -368,6 +381,19 @@ Refresh = function()
 		r:SetPoint("TOPLEFT", win.content, "TOPLEFT", 0, -y); r:SetHeight(60); r:Show()
 		y = y + 60
 	else
+		-- WHAT: Vendor materials this character buys for its own crafts, first (shopping comes before crafting).
+		local buys = BuysFor(plan, ns.GetCharacterKey())
+		if next(buys) then
+			header("Buy at a vendor (trade supplies)")
+			i = i + 1
+			local r = Row(i)
+			r.check:Hide(); r.prep:Hide(); r.title:SetText("")
+			r.body:SetText(ItemLines(buys))
+			r:SetPoint("TOPLEFT", win.content, "TOPLEFT", 0, -y)
+			local h = (r.body:GetStringHeight() or 0) + 26
+			r:SetHeight(h); r:Show()
+			y = y + h
+		end
 		local step
 		for _, t in ipairs(crafting) do
 			if t.step ~= step then step = t.step; header(STEP_LABEL[step] or "Crafting") end
@@ -390,7 +416,7 @@ Refresh = function()
 		end
 		if #organize > 0 then header("Organize") end
 		for _, t in ipairs(organize) do task(t) end
-		if #crafting == 0 and #organize == 0 and #bank == 0 then header("Nothing to mail from this character") end
+		if #crafting == 0 and #organize == 0 and #bank == 0 then header(next(buys) and "Nothing to mail" or "Nothing to mail from this character") end
 	end
 	for j = i + 1, #rows do rows[j]:Hide() end
 	win.content:SetHeight(math.max(1, y))
