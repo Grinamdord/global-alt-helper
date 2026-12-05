@@ -16,15 +16,13 @@ Ideas picked for upcoming releases (2026-12-05). Each one: what it is, and what 
 - [x] Dungeon hunting lists (🎯 on dungeon and raid rows; bosses and trash drops, with kill counts).
 
 ## Report ATT's missing sources (community)
-- [ ] A "Report to ATT" button: items the Sets page marks "not in ATT's sources", as a ready-to-post list for ATT's
-      Discord / GitHub (item, Wowhead's source / mob).
-      Checked 2026-12-05: only 22 of 10,265 items have no ATT source (mostly Signet rings), and every gear item the
-      characters hold is in ATT's list, so there is little to report today.
+- [x] No report button (user: don't spam ATT). The Sets page says "N items not in ATT's sources, M not reported"
+      with a Review dialog to copy the list and mark items reported.
 
-## Shopping and crafting list for missing looks
-- [ ] Vendors: missing looks sold by a vendor, grouped by vendor and zone, with the price.
-- [ ] Crafting: missing looks one of the alts can make from a pattern (recipe) it already knows, with the materials
-      and which storage alt holds them. Builds on the crafters' known recipes (Crafting.lua) and the inventory counts.
+## Crafting list for missing looks
+- [x] Crafting page, "Missing looks you can make": missing looks a crafter has the pattern for, with a Tick button
+      and the materials (who holds them, red when short).
+- Dropped (user, 2026-12-05): a vendor list by town; the Table view and ATT's window already cover it.
 
 ## A nicer dashboard launcher (user idea, 2026-12-05)
 - [x] Replace the black console window of "Start Dashboard.cmd": start the server without a window, open the browser,

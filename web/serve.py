@@ -385,8 +385,7 @@ ITEM_SOURCE_PATH = os.path.join(DATA_DIR, "item-source-forever.json")
 
 
 class ItemSources:
-    """WHAT: Item number -> {"npc": NPC number, "mob": its name, "price": vendor price in copper} of the item's main drop
-          source (and price), from Wowhead's Forever
+    """WHAT: Item number -> {"npc": NPC number, "mob": its name} of the item's main drop source, from Wowhead's Forever
           item XML (the "sourcemore" list in its JSON part), cached in data/item-source-forever.json. {"npc": None}
           when Wowhead names no single mob (e.g. drops from any mob of a zone).
     WHY:  The Table page's hunting list groups a zone's missing looks by the mob to kill. ATT files most of them only
@@ -413,20 +412,16 @@ class ItemSources:
                 xml = r.read().decode("utf-8", "replace")
         except (urllib.error.URLError, OSError):
             return None
-        # WHAT: Vendor price in copper ("buyprice":2270), 0 when Wowhead lists none.
-        # WHY:  The Shopping page shows what a missing look costs; the same XML is already fetched for the drop source.
-        p = re.search(r'"buyprice":\s*(\d+)', xml)
-        price = int(p.group(1)) if p else 0
         # WHAT: "sourcemore":[{"n":"Rockjaw Raider","t":1,"ti":1718,"z":1}, ...]; t 1 = NPC. First NPC entry wins.
         m = re.search(r'"sourcemore":(\[.*?\])', xml)
         if m:
             try:
                 for s in json.loads(m.group(1)):
                     if isinstance(s, dict) and s.get("t") == 1 and s.get("ti"):
-                        return {"npc": int(s["ti"]), "mob": str(s.get("n") or ""), "price": price}
+                        return {"npc": int(s["ti"]), "mob": str(s.get("n") or "")}
             except ValueError:
                 pass
-        return {"npc": None, "mob": None, "price": price}
+        return {"npc": None, "mob": None}
 
     def get(self, ids):
         """WHAT: {id: {"npc", "mob"} | None} for up to ITEM_DISPLAY_MAX_IDS ids; None = Wowhead unreachable.
@@ -437,9 +432,8 @@ class ItemSources:
             key = str(item_id)
             with self.lock:
                 hit = self.cache.get(key)
-            # WHAT: Entries saved before prices were kept (no "price" key) are fetched again once.
-            if hit and "price" in hit and (hit.get("npc") or time.time() - hit.get("at", 0) < ITEM_DISPLAY_TTL_MISS):
-                out[key] = {"npc": hit.get("npc"), "mob": hit.get("mob"), "price": hit.get("price", 0)}
+            if hit and (hit.get("npc") or time.time() - hit.get("at", 0) < ITEM_DISPLAY_TTL_MISS):
+                out[key] = {"npc": hit.get("npc"), "mob": hit.get("mob")}
                 continue
             found = self._lookup(item_id)
             if found is not None:

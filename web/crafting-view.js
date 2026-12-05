@@ -677,6 +677,7 @@
 			(saveError ? `<span class="error">${esc(saveError)}</span>` : '') + `</div>`;
 
 		out += `<div class="cr-cols"><div class="cr-list">`;
+		out += looksHtml(model, c, collapsed);
 		out += upgradesHtml(c, collapsed);
 		// WHAT: Left column, below the upgrades: crafters → professions → recipes with a quantity box.
 		out += `<h3>All recipes</h3>`;
@@ -838,6 +839,43 @@
 		return out;
 	}
 
+	// WHAT: The "Missing looks you can make" section (craft-looks.js): each look not collected yet that a crafter
+	//       already has the pattern for, who makes it, a Tick button (one to make), and its materials with how many the
+	//       characters hold (red when short: those are the ones to buy or farm). Folded like a crafter (key 'looks').
+	// WHY:  User request: the shopping list "for what we have patterns for", on this page so ticking it feeds the
+	//       mail list directly.
+	function looksHtml(model, c, collapsed) {
+		const items = model.itemDB && model.itemDB.items;
+		if (!items || !root.AttCraftLooks) return '';
+		const list = root.AttCraftLooks.craftList(items, c);
+		let out = `<details class="cr-crafter cr-looks" data-crafter="looks"${collapsed.has('looks') ? '' : ' open'}>` +
+			`<summary><h3>Missing looks you can make</h3> <span class="cr-sub">${list.length}</span></summary>`;
+		if (!list.length) return out + `<p class="cr-sub cr-pad">None: your crafters' known patterns make no look you're missing.</p></details>`;
+		for (const x of list) {
+			const m = x.makers[0], pk = pickKey(m.key, m.recipe);
+			const q = Number(picks.qty[pk]) || 0;
+			// WHAT: Materials: "6 × Copper Bar (have 231: A 200, B 31)". Short ones in red.
+			const mats = x.mats.map(mt => {
+				const where = mt.holders.slice(0, 3).map(h => `${nameHtml(who(c, h.key))} ${h.n}`).join(', ');
+				return `<span class="${mt.have < mt.need ? 'cr-short' : ''}">${esc(mt.need)} × ${esc(itemName(c, mt.id))} ` +
+					`<span class="cr-note">(have ${esc(mt.have)}${where ? ': ' + where : ''})</span></span>`;
+			}).join('; ');
+			const makers = x.makers.map(mk => `${nameHtml(who(c, mk.key))} (${esc(mk.prof)})`).join(', ');
+			out += `<div class="cr-row cr-up${q > 0 ? ' on' : ''}" data-find="${esc(String(x.n).toLowerCase())}">` +
+				`<button class="cr-tick cr-look-tick" data-pick="${esc(pk)}">${q > 0 ? '✓ Ticked' : 'Tick'}</button>` +
+				`<span class="cr-rname">${esc(x.n)}${x.known ? ' <span class="cr-note">look known</span>' : ''}</span>` +
+				`<span class="cr-mats">${makers}<br>${mats}</span></div>`;
+		}
+		return out + `</details>`;
+	}
+
+	// WHAT: Tick / untick a missing look: one to make from the first crafter listed, or none again. Left alone when the
+	//       craft was also ticked for an alt's upgrade. WHY: Unticking here must not undo an upgrade tick.
+	function toggleLook(pk) {
+		if ((picks.forAlts[pk] || []).length) return;
+		if (Number(picks.qty[pk]) > 0) delete picks.qty[pk]; else picks.qty[pk] = 1;
+	}
+
 	// WHAT: One alt's elixir / scope / potion rows: an amount box per kind its spec wants, the best item a crafter
 	//       can make for its level, or why there's none.
 	// WHY:  User request: potions as a field ("_5_ Potions"), elixirs by the character's selected spec.
@@ -921,6 +959,8 @@
 	}
 	function handleClick(target) {
 		if (target.id === 'cr-clear') { picks.qty = {}; picks.forAlts = {}; picks.alt = {}; save(); return true; }
+		const look = target.closest && target.closest('.cr-look-tick');
+		if (look) { toggleLook(look.dataset.pick); save(); return true; }
 		const tick = target.closest && target.closest('.cr-tick');
 		if (tick) { toggleUpgrade(tick.dataset.upPick, tick.dataset.alt); save(); return true; }
 		// WHAT: Remember which crafters are folded. WHY: Re-renders rebuild the page; folds should stay as the user left them.
@@ -960,7 +1000,7 @@
 	}
 
 	const api = { init, html, afterRender, handleChange, handleInput, handleClick, plan, craftMailLines, held, inMail, mailToCollect, defaultSource, uncounted, itemName,
-		altUpgrades, whyNot, makersOf, toggleUpgrade, kindsFor, bestOfKind, effectivePicks, _picks: () => picks };
+		altUpgrades, whyNot, makersOf, toggleUpgrade, toggleLook, kindsFor, bestOfKind, effectivePicks, _picks: () => picks };
 	if (typeof module !== 'undefined' && module.exports) module.exports = api;
 	else root.AttCraftView = api;
 })(typeof window !== 'undefined' ? window : globalThis);

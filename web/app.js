@@ -734,7 +734,7 @@
 		const hasItems = !!(model && model.itemDB);
 		const views = [['table', 'Table'], ['history', 'History']].concat(tabId === 'forever' ? [['talents', 'Talents']] : [])
 			.concat(tabId === 'forever' || hasCrafters ? [['crafting', 'Crafting'], ['storage', 'Storage']] : [])
-			.concat(tabId === 'forever' || hasItems ? [['sets', 'Sets'], ['weapons', 'Weapons'], ['shopping', 'Shopping']] : []);
+			.concat(tabId === 'forever' || hasItems ? [['sets', 'Sets'], ['weapons', 'Weapons']] : []);
 		const savedView = localStorage.getItem('attsum.view.' + tabId);
 		const view = views.some(([v]) => v === savedView) ? savedView : 'table';
 		const viewSwitch = model ? `<span class="seg view">` + views.map(([v, l]) =>
@@ -788,12 +788,6 @@
 			content.innerHTML = AttSetsView.html(model, tabId);
 			AttSetsView.afterRender(content);
 			content.model = null;
-		} else if (model && view === 'shopping' && window.AttShoppingView) {
-			// WHAT: Shopping view (shopping-view.js): missing looks to craft from known patterns and to buy from vendors.
-			content.innerHTML = AttShoppingView.html(model);
-			content.model = null;
-			// WHAT: Kept for the town headers' clicks (they look up that town's prices).
-			content.shopModel = model;
 		} else if (model && view === 'weapons') {
 			// WHAT: Weapons view (weapons-view.js): weapon / shield / off-hand looks with the 3D preview.
 			content.innerHTML = AttWeaponsView.html(model, tabId);
@@ -898,8 +892,6 @@
 		if (AttTalentView.handleClick(ev.target, ev)) { render(); return; }
 		if (AttCraftView.handleClick(ev.target)) { render(); return; }
 		if (window.AttStorageView && AttStorageView.handleClick(ev.target, document.getElementById('content').storageModel)) { render(); return; }
-		// WHAT: Shopping view: fold / unfold a town (unfolding fetches its prices).
-		if (window.AttShoppingView && AttShoppingView.handleClick(ev.target, document.getElementById('content').shopModel)) { render(); return; }
 		if (AttSetsView.handleClick(ev.target, state.active)) { render(); return; }
 		if (AttWeaponsView.handleClick(ev.target, state.active)) { render(); return; }
 		// WHAT: Corner sort switch (Name | Level).
@@ -937,8 +929,6 @@
 		if (AttTalentView.handleChange(ev.target)) { render(); return; }
 		if (AttCraftView.handleChange(ev.target)) { render(); return; }
 		if (window.AttStorageView && AttStorageView.handleChange(ev.target)) { render(); return; }
-		// WHAT: Shopping view's faction menu.
-		if (window.AttShoppingView && AttShoppingView.handleChange(ev.target)) { render(); return; }
 		if (AttSetsView.handleChange(ev.target, state.active)) { render(); return; }
 		if (AttWeaponsView.handleChange(ev.target, state.active)) { render(); return; }
 		if (ev.target.id === 'grouping') {
@@ -1023,7 +1013,6 @@
 				if (window.AttStorageView) await AttStorageView.init(render, false);
 				if (window.AttForget) await AttForget.init(render, false);
 				if (window.AttReported) await AttReported.init(render, false);
-				if (window.AttShoppingView) AttShoppingView.init(render);
 			render();
 			return;
 		}
@@ -1043,7 +1032,6 @@
 				if (window.AttStorageView) await AttStorageView.init(render, true);
 				if (window.AttForget) await AttForget.init(render, true);
 				if (window.AttReported) await AttReported.init(render, true);
-				if (window.AttShoppingView) AttShoppingView.init(render);
 					await pollServer();
 					render();
 					setInterval(pollServer, 5000);
@@ -1067,7 +1055,6 @@
 				if (window.AttStorageView) await AttStorageView.init(render, false);
 				if (window.AttForget) await AttForget.init(render, false);
 				if (window.AttReported) await AttReported.init(render, false);
-				if (window.AttShoppingView) AttShoppingView.init(render);
 		render();
 	})();
 })();
