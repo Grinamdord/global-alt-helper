@@ -58,6 +58,16 @@ $addonFiles = @('GlobalAltHelper.toc', 'GlobalAltHelper.lua', 'Inventory.lua', '
 #       that way); this catches the next new file automatically.
 $tocFiles = Get-Content (Join-Path $addonDir 'GlobalAltHelper.toc') | Where-Object { $_ -match '^\s*[^#\s].*\.lua\s*$' } | ForEach-Object { $_.Trim() }
 foreach ($f in $tocFiles) { if ($addonFiles -notcontains $f) { throw "The TOC loads $f but build-release.ps1 doesn't pack it" } }
+# WHAT: GlobalAltHelper.lua's own version and file list must match the TOC.
+# WHY:  The in-game "what's new / restart the game" window (WhatsNew) relies on them: a wrong ADDON_VERSION shows the
+#       wrong notes (or none), and a file missing from ADDON_FILES can't trigger the restart warning.
+$mainLua = Get-Content (Join-Path $addonDir 'GlobalAltHelper.lua') -Raw
+$codeVer = [regex]::Match($mainLua, 'local ADDON_VERSION = "([^"]+)"').Groups[1].Value
+if ($codeVer -ne $version) { throw "GlobalAltHelper.lua ADDON_VERSION is '$codeVer' but the TOC says '$version'" }
+$listLine = [regex]::Match($mainLua, 'local ADDON_FILES = \{([^}]*)\}').Groups[1].Value
+$codeFiles = [regex]::Matches($listLine, '"([^"]+)"') | ForEach-Object { $_.Groups[1].Value }
+if ((@($codeFiles) -join ',') -ne (@($tocFiles) -join ',')) { throw "GlobalAltHelper.lua ADDON_FILES ($($codeFiles -join ', ')) doesn't match the TOC ($($tocFiles -join ', '))" }
+if ($mainLua -notmatch ('\{ "' + [regex]::Escape($version) + '", \{')) { throw "No change notes for $version in GlobalAltHelper.lua CHANGES" }
 $addonZip = Join-Path $dist "GlobalAltHelper-$version.zip"
 # WHAT: The project LICENSE goes inside the addon folder too. WHY: MIT asks for the notice to travel with every copy.
 $addonEntries = @($addonFiles | ForEach-Object { @{ Src = (Join-Path $addonDir $_); Dst = "GlobalAltHelper/$_" } }) +

@@ -18,6 +18,10 @@ GearScoreUpgradeDelta compares against the live equipped items.
 ]]
 
 local _, ns = ...
+-- WHAT: Marks this file as loaded. WHY: GlobalAltHelper.lua compares against its file list to tell the user to restart
+--       the game when an update added a file that /reload doesn't load (see WhatsNew there).
+ns.loadedFiles = ns.loadedFiles or {}
+ns.loadedFiles["Upgrades.lua"] = true
 
 -- WHAT: Delay after login / gear change before scanning.
 -- WHY:  GearQuest builds its own lists just after login, and swapping several pieces fires many events; one scan

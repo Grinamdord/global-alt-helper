@@ -1641,6 +1641,137 @@ end
 -- Events
 -- ---------------------------------------------------------------------------------------------
 
+-- ---------------------------------------------------------------------------------------------
+-- What's new after an update (and "restart the game" when part of it didn't load)
+-- ---------------------------------------------------------------------------------------------
+-- WHY: User request: on upgrade, a window telling what changed and whether to restart the client.
+
+-- WHAT: This code's version. Keep equal to the .toc's "## Version" (tools/build-release.ps1 checks).
+-- WHY:  WoW reads .toc files only at client start: after an update and a /reload, the game's metadata still reports
+--       the old version while the new code runs, so the code carries its own.
+local ADDON_VERSION = "0.3.0"
+
+-- WHAT: Every Lua file the .toc lists; each marks itself in ns.loadedFiles.
+-- WHY:  A file added by an update loads only after a full client restart, not /reload. A file on this list that
+--       didn't mark itself = the update is only half loaded, so the window says to restart. Works for any future
+--       release without a per-release "restart needed" flag. Keep in step with the .toc (build-release.ps1 checks).
+local ADDON_FILES = { "GlobalAltHelper.lua", "Inventory.lua", "Crafting.lua", "Upgrades.lua", "ItemScan.lua", "MailTasks.lua" }
+ns.loadedFiles = ns.loadedFiles or {}
+ns.loadedFiles["GlobalAltHelper.lua"] = true
+
+-- WHAT: Change notes per version, newest first: { version, { line, ... } }.
+local CHANGES = {
+	{ "0.3.0", {
+		"Hunting lists: zones on the dashboard show how many looks are left from zone drops and rare mobs; click for the list with each mob's map.",
+		"Storage alts: set a character per material type on the dashboard's Storage page; it lists what to mail where.",
+		"Mail checklist: paste the plan in game (/gah import); at a mailbox a list shows each mail to send, with Prepare and tick boxes.",
+		"Alts button beside the mailbox's To: box: pick an alt instead of typing the name.",
+		"Dashboard counts collected items like ATT does (Completionist: per item; Unique: per look).",
+		"Forget deleted characters from the dashboard (Characters... button), or with /gah forget.",
+		"Fixes: the mail checklist reads the reagent/profession bag and closes with the mailbox.",
+	} },
+}
+
+-- WHAT: -1 / 0 / 1 comparing "a.b.c" version strings by number.
+local function CompareVersions(a, b)
+	local pa, pb = {}, {}
+	for n in tostring(a or "0"):gmatch("%d+") do pa[#pa + 1] = tonumber(n) end
+	for n in tostring(b or "0"):gmatch("%d+") do pb[#pb + 1] = tonumber(n) end
+	for i = 1, math.max(#pa, #pb) do
+		local x, y = pa[i] or 0, pb[i] or 0
+		if x ~= y then return x < y and -1 or 1 end
+	end
+	return 0
+end
+
+-- WHAT: The .toc's files that didn't load this session (empty when all did).
+local function MissingFiles()
+	local out = {}
+	for _, f in ipairs(ADDON_FILES) do if not ns.loadedFiles[f] then out[#out + 1] = f end end
+	return out
+end
+
+-- WHAT: The window's text: notes for versions after `from` up to this one (all of this version's when `from` is nil),
+--       with the restart warning first when files are missing.
+local function WhatsNewText(from, missing)
+	local parts = {}
+	if #missing > 0 then
+		parts[#parts + 1] = "|cffff5555Restart the game (quit fully, not /reload):|r part of this update hasn't loaded yet ("
+			.. table.concat(missing, ", ") .. "). Until then some features won't work."
+	end
+	for _, entry in ipairs(CHANGES) do
+		local v = entry[1]
+		if CompareVersions(v, ADDON_VERSION) <= 0 and (from == nil and v == ADDON_VERSION or from ~= nil and CompareVersions(v, from) > 0) then
+			local lines = {}
+			for _, l in ipairs(entry[2]) do lines[#lines + 1] = "- " .. l end
+			parts[#parts + 1] = "|cffffd200Version " .. v .. "|r\n" .. table.concat(lines, "\n")
+		end
+	end
+	if #parts == 0 then parts[1] = "No notes for this version." end
+	return table.concat(parts, "\n\n")
+end
+
+local newsWin
+-- WHAT: Shows the window. `from` = the version updated from (nil: just this version's notes); `manual` = opened with
+--       /gah news (the title says "What's new" instead of "updated").
+local function ShowWhatsNew(from, manual)
+	local missing = MissingFiles()
+	if not newsWin then
+		newsWin = CreateFrame("Frame", "GlobalAltHelperWhatsNew", UIParent, "BasicFrameTemplateWithInset")
+		newsWin:SetSize(400, 340)
+		newsWin:SetPoint("CENTER", 0, 80)
+		newsWin:SetFrameStrata("DIALOG")
+		newsWin:SetToplevel(true)
+		newsWin:SetMovable(true); newsWin:EnableMouse(true); newsWin:SetClampedToScreen(true)
+		newsWin:RegisterForDrag("LeftButton")
+		newsWin:SetScript("OnDragStart", newsWin.StartMoving)
+		newsWin:SetScript("OnDragStop", newsWin.StopMovingOrSizing)
+		newsWin.title = newsWin:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+		newsWin.title:SetPoint("TOP", 0, -5)
+		local scroll = CreateFrame("ScrollFrame", nil, newsWin, "UIPanelScrollFrameTemplate")
+		scroll:SetPoint("TOPLEFT", 12, -32)
+		scroll:SetPoint("BOTTOMRIGHT", -32, 44)
+		newsWin.content = CreateFrame("Frame", nil, scroll)
+		newsWin.content:SetSize(350, 1)
+		scroll:SetScrollChild(newsWin.content)
+		newsWin.text = newsWin.content:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+		newsWin.text:SetPoint("TOPLEFT")
+		newsWin.text:SetWidth(350)
+		newsWin.text:SetJustifyH("LEFT")
+		newsWin.text:SetSpacing(2)
+		local ok = CreateFrame("Button", nil, newsWin, "UIPanelButtonTemplate")
+		ok:SetSize(90, 22)
+		ok:SetPoint("BOTTOM", 0, 12)
+		ok:SetText("OK")
+		ok:SetScript("OnClick", function() newsWin:Hide() end)
+		-- WHAT: Escape closes it, like the addon's other windows.
+		if UISpecialFrames then table.insert(UISpecialFrames, "GlobalAltHelperWhatsNew") end
+	end
+	newsWin.title:SetText(#missing > 0 and "Global Alt Helper: restart needed"
+		or (manual or not from) and ("Global Alt Helper " .. ADDON_VERSION .. ": what's new")
+		or ("Global Alt Helper updated: " .. from .. " to " .. ADDON_VERSION))
+	newsWin.text:SetText(WhatsNewText(from, missing))
+	newsWin.content:SetHeight(math.max(1, newsWin.text:GetStringHeight() or 1))
+	newsWin:Show()
+	newsWin:Raise()
+end
+
+-- WHAT: At login: show the window once after an update (or every login while files are missing), and remember this
+--       version. Fresh installs get the welcome hint instead.
+-- WHY:  config.lastVersion is new in 0.3.0; an existing player without it (welcomed already) came from 0.2.0.
+local function CheckWhatsNew(db)
+	local last = db.config.lastVersion or (db.config.welcomed and "0.2.0") or nil
+	local missing = MissingFiles()
+	db.config.lastVersion = ADDON_VERSION
+	if #missing > 0 then
+		ShowWhatsNew(last ~= ADDON_VERSION and last or nil)
+	elseif last and CompareVersions(last, ADDON_VERSION) < 0 then
+		ShowWhatsNew(last)
+	end
+end
+ns._WhatsNew = { CompareVersions = CompareVersions, WhatsNewText = WhatsNewText, MissingFiles = MissingFiles,
+	CheckWhatsNew = CheckWhatsNew, VERSION = ADDON_VERSION, FILES = ADDON_FILES }
+
 -- WHAT: Helpers shared with this addon's other files (Crafting.lua) through the private namespace.
 -- WHY:  One definition of the saved-data layout, character key and chat prefix for every file.
 ns.InitDB = InitDB
@@ -1688,6 +1819,11 @@ frame:SetScript("OnEvent", function(_, event, arg1)
 		-- WHY:  The addon itself shows no tables; a new player might not know the dashboard is a separate program.
 		local db = InitDB()
 		savedAtLoad = db.characters[GetCharacterKey()] ~= nil
+		-- WHAT: The "what's new" / "restart needed" window, a moment after login so it opens over a settled UI.
+		--       Checked before the welcome below, which marks a fresh install as welcomed.
+		local fresh = not db.config.welcomed and not db.config.lastVersion
+		if fresh then db.config.lastVersion = ns._WhatsNew.VERSION end
+		C_Timer.After(2, function() pcall(CheckWhatsNew, db) end)
 		if not db.config.welcomed then
 			db.config.welcomed = true
 			Print("Saves every character's progress for the Global Alt Helper dashboard when you log out.")
@@ -1841,8 +1977,11 @@ SlashCmdList.GLOBALALTHELPER = function(msg)
 	elseif cmd == "import" then
 		-- WHAT: The box to paste the dashboard's mail plan into (MailTasks.lua).
 		if ns.ShowMailImport then ns.ShowMailImport() end
+	elseif cmd == "news" then
+		-- WHAT: Reopen the "what's new" window for this version (WhatsNew).
+		ShowWhatsNew(nil, true)
 
 	else
-		Print("Commands: /gah [scan] | options | save | auto [on|off] | minimap | ignore [name] | unignore [name] | ignored | forget [Name-Realm] | crafters | scanitems [stop|status|full] | mail | import")
+		Print("Commands: /gah [scan] | options | save | auto [on|off] | minimap | ignore [name] | unignore [name] | ignored | forget [Name-Realm] | crafters | scanitems [stop|status|full] | mail | import | news")
 	end
 end

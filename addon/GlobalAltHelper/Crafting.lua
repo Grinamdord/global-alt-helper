@@ -21,6 +21,10 @@ The classic GetTradeSkill* / GetCraft* functions don't exist on Forever, so only
 ]]
 
 local _, ns = ...
+-- WHAT: Marks this file as loaded. WHY: GlobalAltHelper.lua compares against its file list to tell the user to restart
+--       the game when an update added a file that /reload doesn't load (see WhatsNew there).
+ns.loadedFiles = ns.loadedFiles or {}
+ns.loadedFiles["Crafting.lua"] = true
 
 -- WHAT: How long to wait after the last recipe-list event before scanning.
 -- WHY:  Opening a window fires several list updates in a row; one scan after they settle is enough (a full pass over
