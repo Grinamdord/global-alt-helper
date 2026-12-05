@@ -15,16 +15,21 @@
 	const qColor = q => QCOLORS[q] || QCOLORS[1];
 	const H = () => root.AttHunting;
 
-	// WHAT: The zone rows of a model ({mapID, label}), for matching ATT's zone names to map numbers.
+	// WHAT: The zone and instance rows of a model ({mapID, label} / {instanceID, label}), for matching ATT's zone and
+	//       dungeon names to their numbers.
 	function zoneRows(model) {
 		const out = [];
 		for (const s of model.sections || []) {
 			for (const r of [].concat(s.rows || [], ...(s.groups || []).map(g => [g.header, ...(g.rows || [])]))) {
 				if (r && r.mapID != null) out.push({ mapID: r.mapID, label: r.label });
+				if (r && r.instanceID != null) out.push({ instanceID: r.instanceID, label: r.label });
 			}
 		}
 		return out;
 	}
+	// WHAT: A row's hunting-list key: its map number, or 'i:' + instance ID for a dungeon / raid row (hunting.js).
+	const rowKey = row => (row.mapID != null ? row.mapID : row.instanceID != null ? 'i:' + row.instanceID : null);
+	const isDungeon = key => typeof key === 'string' && key.startsWith('i:');
 
 	// WHAT: Hunting lists, rebuilt only when the item database changes (each file re-read makes a new object).
 	//       Also rebuilt when the counting mode changes (sets.js: per item keeps looks known through another item).
@@ -38,11 +43,13 @@
 
 	// WHAT: The marker after a zone's name, or '' when there's nothing to hunt there (or no item scan yet).
 	function markerHtml(row, model) {
-		if (!root.AttHunting || row.mapID == null || !(model && model.itemDB)) return '';
-		const n = H().lookCount(huntsOf(model).get(row.mapID));
+		const key = rowKey(row);
+		if (!root.AttHunting || key == null || !(model && model.itemDB)) return '';
+		const n = H().lookCount(huntsOf(model).get(key));
 		if (!n) return '';
-		return `<button class="hunt-mark" data-hunt="${esc(row.mapID)}" data-hunt-label="${esc(row.label)}" ` +
-			`title="${n} look${n === 1 ? '' : 's'} left to hunt here (zone drops and rare mobs). Click for the list.">🎯 ${n}</button>`;
+		const what = isDungeon(key) ? 'boss and trash drops' : 'zone drops and rare mobs';
+		return `<button class="hunt-mark" data-hunt="${esc(key)}" data-hunt-label="${esc(row.label)}" ` +
+			`title="${n} look${n === 1 ? '' : 's'} left to hunt here (${what}). Click for the list.">🎯 ${n}</button>`;
 	}
 
 	// ---------------------------------------------------------------------------------------------
@@ -67,11 +74,14 @@
 		}
 	}
 
-	function itemRow(x) {
+	// WHAT: One item row; `stats` = the group's kill counts (hunting.js killStats) for the drop-rate line under it.
+	function itemRow(x, stats) {
 		const slot = (root.AttSets && root.AttSets.SLOT_LABEL[x.e]) || x.e;
 		// WHAT: "look known" note: counting per item (ATT Completionist), the look came from another item already.
 		const known = x.known ? ' <span class="hp-known" title="You already have this look through another item; ATT (Completionist) still counts this item.">look known</span>' : '';
-		return `<li><span style="color:${qColor(x.q)}">${esc(x.n)}</span>${known}<span class="hp-slot">${esc(slot)}</span></li>`;
+		const rate = H().rateText(stats, x.id);
+		return `<li><span style="color:${qColor(x.q)}">${esc(x.n)}</span>${known}<span class="hp-slot">${esc(slot)}</span>` +
+			(rate ? `<span class="hp-rate">${esc(rate)}</span>` : '') + `</li>`;
 	}
 
 	// WHAT: The spawn point nearest the middle of all of them (a real spawn, not an average in empty space).
@@ -116,15 +126,23 @@
 			`<div class="hp-way"><code>${esc(way)}</code><button data-hunt-copy="${esc(way)}" title="Copy, then paste it into WoW chat (needs TomTom; works while you're in the zone)">Copy</button></div>`;
 	}
 
+	// WHAT: The date kill counting began, for hovers ("since 12/5/2026"); "the update" before any kill is saved.
+	const sinceText = kills => (kills && kills.since ? new Date(kills.since * 1000).toLocaleDateString() : 'the update');
+
 	function bodyHtml(list, loading, error) {
 		if (!list.length) return `<p class="hp-empty">Nothing to wear left to hunt here. 🎉 If the zone isn't at 100%, the rest ` +
 			`is quests, flight paths or other things.</p>`;
 		const groups = H().groupByMob(list, sources);
+		const kills = st.model && st.model.kills;
 		const html = groups.map(g => {
-			const name = g.mob == null ? 'Any mob in this zone' : esc(g.mob);
-			const tag = g.rare ? '<span class="hp-rare">Rare</span>' : '';
-			const hint = g.mob == null ? `<p class="hp-hint">${loading ? 'Looking up which mob drops these…' : 'No single mob is known for these; they drop from mobs across the zone.'}</p>` : '';
-			return `<div class="hp-group"><div class="hp-mob">${name}${tag}</div>${hint}<ul>${g.items.map(itemRow).join('')}</ul>${mapHtml(g, loading)}</div>`;
+			const dungeon = isDungeon(st.mapID);
+			const name = g.mob == null ? (dungeon ? 'Trash: any mob in the dungeon' : 'Any mob in this zone') : esc(g.mob);
+			const tag = g.rare ? '<span class="hp-rare">Rare</span>' : g.boss ? '<span class="hp-rare">Boss</span>' : '';
+			// WHAT: Your kills of this mob (or of every mob in the zone) since counting began, beside its name.
+			const stats = H().killStats(kills, g, st.mapID);
+			const count = stats ? `<span class="hp-kills" title="Counted by the addon since ${esc(sinceText(kills))}">${stats.k} kill${stats.k === 1 ? '' : 's'}${stats.scope === 'zone' ? ' in this zone' : ''}</span>` : '';
+			const hint = g.mob == null ? `<p class="hp-hint">${loading ? 'Looking up which mob drops these…' : `No single mob is known for these; they drop from mobs across the ${dungeon ? 'dungeon' : 'zone'}.`}</p>` : '';
+			return `<div class="hp-group"><div class="hp-mob">${name}${tag}${count}</div>${hint}<ul>${g.items.map(x => itemRow(x, stats)).join('')}</ul>${mapHtml(g, loading)}</div>`;
 		}).join('');
 		return (error ? `<p class="hp-hint">Couldn't look up the mobs (${esc(error)}); is the dashboard server running?</p>` : '') + html;
 	}
@@ -138,8 +156,9 @@
 		const list = huntsOf(st.model).get(st.mapID) || [];
 		const n = H().lookCount(list);
 		const head = `<div class="v3-head"><span class="v3-title">${esc(st.label)}</span><button class="v3-close" data-hunt-close title="Close">×</button></div>` +
-			`<p class="hp-sum">${n} look${n === 1 ? '' : 's'} left to hunt: zone drops and rare mobs. World drops, quest rewards and vendor ` +
-			`items aren't listed. Dots show where each mob spawns.</p>`;
+			`<p class="hp-sum">${n} look${n === 1 ? '' : 's'} left to hunt: ${isDungeon(st.mapID) ? 'boss and trash drops' : 'zone drops and rare mobs'}. ` +
+			`World drops, quest rewards and vendor items aren't listed. Dots show where each mob spawns. Kill counts are your ` +
+			`own, counted by the addon since ${esc(sinceText(st.model && st.model.kills))}.</p>`;
 		const render = (loading, error) => { const body = el.querySelector('.hp-body'); if (body) body.innerHTML = bodyHtml(list, loading, error); };
 		el.innerHTML = head + `<div class="hp-body"></div>`;
 		// WHAT: Mobs for every item without a known one (zone drops, and rares known only by name).
@@ -162,7 +181,8 @@
 	function open(mapID, label, model) {
 		const el = panel();
 		if (!el) return;
-		Object.assign(st, { open: true, mapID: Number(mapID), label: label || '', model });
+		// WHAT: Zone keys are map numbers; dungeon keys stay 'i:<instance ID>' (hunting.js).
+		Object.assign(st, { open: true, mapID: isDungeon(mapID) ? mapID : Number(mapID), label: label || '', model });
 		el.hidden = false;
 		document.body.classList.add('hunt-open');
 		place();

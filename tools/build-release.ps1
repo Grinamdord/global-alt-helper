@@ -1,4 +1,4 @@
-﻿<#
+<#
   WHAT: Builds the two release downloads into dist/:
         - GlobalAltHelper-<version>.zip            the addon (upload this to CurseForge)
         - GlobalAltHelper-Dashboard-<version>.zip  the local web dashboard (GitHub release / separate download)
@@ -52,7 +52,7 @@ function Assert-ZipClean([string]$zipPath, [string[]]$allowed) {
 }
 
 # ---- Addon zip: the GlobalAltHelper folder exactly as it goes into Interface\AddOns ----
-$addonFiles = @('GlobalAltHelper.toc', 'GlobalAltHelper.lua', 'Inventory.lua', 'Crafting.lua', 'Upgrades.lua', 'ItemScan.lua', 'MailTasks.lua', 'media\icon.tga')
+$addonFiles = @('GlobalAltHelper.toc', 'GlobalAltHelper.lua', 'Inventory.lua', 'Crafting.lua', 'Upgrades.lua', 'ItemScan.lua', 'MailTasks.lua', 'Kills.lua', 'media\icon.tga')
 # WHAT: Every code file the TOC loads must be in the list above.
 # WHY:  A file the TOC names but the zip lacks makes the released addon fail to load it (Crafting.lua nearly shipped
 #       that way); this catches the next new file automatically.
@@ -73,7 +73,7 @@ $addonZip = Join-Path $dist "GlobalAltHelper-$version.zip"
 $addonEntries = @($addonFiles | ForEach-Object { @{ Src = (Join-Path $addonDir $_); Dst = "GlobalAltHelper/$_" } }) +
 	@(@{ Src = (Join-Path $root 'LICENSE'); Dst = 'GlobalAltHelper/LICENSE' })
 New-Zip $addonZip $addonEntries
-Assert-ZipClean $addonZip @('GlobalAltHelper/GlobalAltHelper.toc', 'GlobalAltHelper/GlobalAltHelper.lua', 'GlobalAltHelper/Inventory.lua', 'GlobalAltHelper/Crafting.lua', 'GlobalAltHelper/Upgrades.lua', 'GlobalAltHelper/ItemScan.lua', 'GlobalAltHelper/MailTasks.lua', 'GlobalAltHelper/media/icon.tga', 'GlobalAltHelper/LICENSE')
+Assert-ZipClean $addonZip @('GlobalAltHelper/GlobalAltHelper.toc', 'GlobalAltHelper/GlobalAltHelper.lua', 'GlobalAltHelper/Inventory.lua', 'GlobalAltHelper/Crafting.lua', 'GlobalAltHelper/Upgrades.lua', 'GlobalAltHelper/ItemScan.lua', 'GlobalAltHelper/MailTasks.lua', 'GlobalAltHelper/Kills.lua', 'GlobalAltHelper/media/icon.tga', 'GlobalAltHelper/LICENSE')
 
 # ---- Dashboard zip: web/ (code, talent data), launcher, example configs, docs ----
 $webDir = Join-Path $root 'web'

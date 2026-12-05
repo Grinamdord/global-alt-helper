@@ -32,11 +32,31 @@
 		return out;
 	}
 
-	// WHAT: Per zone (map number), the missing looks to hunt: Map mapID -> [{id, n, q, e, ap, t, r, rn}].
-	//       zoneRows = [{mapID, label}] from the Table page, used to turn zone names into map numbers.
+	// WHAT: Dungeon placements from the source text: "Dungeons & Raids > The Deadmines > Rhahk'Zor" = a boss drop
+	//       (t 'b', rn boss name), "... > The Deadmines > Zone Drop" = a trash drop (t 'z'). [{inst name, t, rn}]
+	// WHY:  User request: hunting lists for dungeons too. Quest rewards and vendor goods under an instance aren't hunted.
+	const NOT_HUNTED = new Set(['Quests', 'Vendors', 'Rewards', 'Achievements', 'Treasures']);
+	function dungeonPlacements(from) {
+		const out = [];
+		for (const line of [].concat(from || [])) {
+			const parts = String(line).split(' > ').map(s => s.trim());
+			if (parts[0] !== 'Dungeons & Raids' || parts.length < 3 || parts.some(p => NOT_HUNTED.has(p))) continue;
+			const last = parts[parts.length - 1];
+			if (last === 'Zone Drop' || last === 'Zone Drops' || last === 'Common Boss Drops') out.push({ inst: parts[1], t: 'z' });
+			else out.push({ inst: parts[1], t: 'b', rn: last });
+		}
+		return out;
+	}
+
+	// WHAT: Per zone (map number) and per dungeon ('i:' + instance ID), the missing looks to hunt:
+	//       Map key -> [{id, n, q, e, ap, t, r, rn, known}]. zoneRows = [{mapID, label}] and [{instanceID, label}] from
+	//       the Table page, used to turn zone and instance names into their numbers.
 	function buildHunts(items, zoneRows) {
-		const byName = new Map();
-		for (const z of zoneRows || []) if (z.mapID != null && z.label) byName.set(String(z.label).toLowerCase(), z.mapID);
+		const byName = new Map(), byInst = new Map();
+		for (const z of zoneRows || []) {
+			if (z.mapID != null && z.label) byName.set(String(z.label).toLowerCase(), z.mapID);
+			if (z.instanceID != null && z.label) byInst.set(String(z.label).toLowerCase(), 'i:' + z.instanceID);
+		}
 		const out = new Map();
 		// WHAT: Looks the account has through some item (k = 2), like sets.js. WHY: Counting per look, an item whose
 		//       look came from another item has nothing new to show and is left off the list; counting per item (ATT
@@ -52,6 +72,8 @@
 			const places = Array.isArray(it.hunt) && it.hunt.length
 				? it.hunt.map(h => ({ m: h.m, t: h.t, r: h.r || null, rn: h.rn || null }))
 				: placementsFromText(it.from).map(p => ({ m: byName.get(String(p.zone).toLowerCase()), t: p.t, r: null, rn: p.rn || null }));
+			// WHAT: Dungeon boss and trash drops (always from the source text; the scan's `hunt` field covers zones only).
+			for (const p of dungeonPlacements(it.from)) places.push({ m: byInst.get(String(p.inst).toLowerCase()), t: p.t, r: null, rn: p.rn || null });
 			const seen = new Set();
 			for (const p of places) {
 				if (p.m == null) continue;
@@ -76,27 +98,52 @@
 	function groupByMob(list, sources) {
 		const groups = new Map();
 		for (const x of list || []) {
-			let mob, npc, rare = false;
-			if (x.t === 'r') {
-				// WHAT: A rare known only by name (old source text) takes its NPC number from Wowhead's main source.
+			let mob, npc, rare = false, boss = false;
+			if (x.t === 'r' || x.t === 'b') {
+				// WHAT: A rare (or dungeon boss, t 'b') known only by name takes its NPC number from Wowhead's main source.
 				const s = sources && sources[x.id];
-				npc = x.r || (s && s.npc) || null; mob = x.rn || (s && s.mob) || 'Rare mob'; rare = true;
+				npc = x.r || (s && s.npc) || null; mob = x.rn || (s && s.mob) || (x.t === 'b' ? 'Boss' : 'Rare mob');
+				rare = x.t === 'r'; boss = x.t === 'b';
 			} else {
 				const s = sources && sources[x.id];
 				if (s && s.npc) { npc = s.npc; mob = s.mob || ('Mob ' + s.npc); } else { npc = null; mob = null; }
 			}
 			const key = mob == null ? 'any' : 'mob:' + mob.toLowerCase();
-			if (!groups.has(key)) groups.set(key, { key, mob, npc, rare, items: [] });
+			if (!groups.has(key)) groups.set(key, { key, mob, npc, rare, boss, items: [] });
 			const g = groups.get(key);
 			g.rare = g.rare || rare;
+			g.boss = g.boss || boss;
 			g.npc = g.npc || npc;
 			if (!g.items.some(i => i.id === x.id)) g.items.push(x);
 		}
+		// WHAT: Bosses and rares first, then other mobs by name, "any mob" last.
 		return [...groups.values()].sort((a, b) =>
-			(a.mob == null) - (b.mob == null) || (b.rare - a.rare) || String(a.mob).localeCompare(String(b.mob)));
+			(a.mob == null) - (b.mob == null) || ((b.rare || b.boss) - (a.rare || a.boss)) || String(a.mob).localeCompare(String(b.mob)));
 	}
 
-	const api = { buildHunts, groupByMob, lookCount, placementsFromText };
+	// WHAT: Your kill counts for one mob group (Kills.lua's saved `kills`): { k kills, d {itemID: times dropped}, scope }
+	//       for the group's mob ('mob'), or for "Any mob in this zone", the zone's totals ('zone'); null when not counted.
+	// WHY:  User request: see how many kills it took to get a drop, as a rate. Zone drops come from any mob in the zone,
+	//       so their denominator is the zone's kills.
+	function killStats(kills, group, mapID) {
+		const e = group && group.npc && kills && kills.npc && kills.npc[group.npc];
+		if (e && e.k) return { k: e.k, d: e.d || {}, scope: 'mob' };
+		const z = group && group.mob == null && kills && kills.zone && kills.zone[mapID];
+		if (z && z.k) return { k: z.k, d: z.d || {}, scope: 'zone' };
+		return null;
+	}
+
+	// WHAT: "dropped 2× in 143 kills (1.4%)" / "not yet in 143 kills" for an item, '' without counts.
+	function rateText(stats, itemID) {
+		if (!stats || !stats.k) return '';
+		const n = stats.d[itemID] || 0;
+		const kills = `${stats.k} kill${stats.k === 1 ? '' : 's'}`;
+		if (!n) return `not yet in ${kills}`;
+		const pct = (100 * n) / stats.k;
+		return `dropped ${n}× in ${kills} (${pct >= 10 ? Math.round(pct) : pct.toFixed(1)}%)`;
+	}
+
+	const api = { buildHunts, groupByMob, lookCount, placementsFromText, dungeonPlacements, killStats, rateText };
 	root.AttHunting = api;
 	if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

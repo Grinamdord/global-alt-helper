@@ -35,3 +35,4 @@ Crafting.lua
 Upgrades.lua
 ItemScan.lua
 MailTasks.lua
+Kills.lua

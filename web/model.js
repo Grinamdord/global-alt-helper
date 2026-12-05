@@ -449,7 +449,8 @@
 						const r = meta.get(id);
 						// WHAT: Dungeon/Raid tag only when grouped by expansion (Retail).
 						// WHY:  When the groups themselves are "Dungeons" / "Raids", the tag repeats the group name.
-						return makeRow('inst:' + id, r.name, chars, byId(id), Object.assign({ tag: hasExpansions ? (r.type === 'raid' ? 'Raid' : 'Dungeon') : null, typeOrder: r.type === 'raid' ? 1 : 0, indent: 0 }, levelOf(r)));
+						// WHAT: instanceID: the dungeon hunting lists (hunt-view.js) find the row's instance by it.
+						return makeRow('inst:' + id, r.name, chars, byId(id), Object.assign({ tag: hasExpansions ? (r.type === 'raid' ? 'Raid' : 'Dungeon') : null, typeOrder: r.type === 'raid' ? 1 : 0, indent: 0, instanceID: Number(id) }, levelOf(r)));
 					})
 					.sort((x, y) => (x.typeOrder - y.typeOrder) || sorter(x, y));
 				return {
@@ -579,6 +580,8 @@
 			meta: data.meta || {},
 			// WHAT: The addon's item database (ItemScan.lua) for the Sets view (sets.js / sets-view.js), untouched.
 			itemDB: data.itemDB || null,
+			// WHAT: Kill counts and drops per mob and zone (Kills.lua), for the hunting lists' drop rates.
+			kills: data.kills || null,
 			// WHAT: Raw crafting data for the Crafting view (crafting-view.js), passed through untouched.
 			// WHY:  It covers ignored characters too (the bank alt holds the materials), unlike `chars`.
 			crafting: {

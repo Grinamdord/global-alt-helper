@@ -221,6 +221,11 @@
 				const idb = sv.itemDB;
 				const stamp = d => Math.max((d && d.collectedAt) || 0, (d && d.scannedAt) || 0);
 				if (idb && idb.items && (!merged.itemDB || stamp(idb) > stamp(merged.itemDB))) merged.itemDB = idb;
+				// WHAT: Kill counts and drops (Kills.lua): account-wide like the item database; with several files the one
+				//       counting the most kills wins. WHY: A new section must be copied here or the served dashboard never
+				//       sees it (incident-011). Kills aren't added across files: the same kills could be in two copies.
+				const killTotal = k => Object.values((k && k.npc) || {}).reduce((n, e) => n + ((e && e.k) || 0), 0);
+				if (sv.kills && sv.kills.npc && killTotal(sv.kills) >= killTotal(merged.kills)) merged.kills = sv.kills;
 				// WHAT: GearQuest upgrade lists (Upgrades.lua): the newest check of each character wins.
 				for (const [key, up] of Object.entries(sv.upgrades || {})) {
 					if (!merged.upgrades[key] || (up.scanned || 0) > (merged.upgrades[key].scanned || 0)) merged.upgrades[key] = up;

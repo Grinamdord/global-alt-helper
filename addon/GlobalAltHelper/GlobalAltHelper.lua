@@ -1655,7 +1655,7 @@ local ADDON_VERSION = "0.3.0"
 -- WHY:  A file added by an update loads only after a full client restart, not /reload. A file on this list that
 --       didn't mark itself = the update is only half loaded, so the window says to restart. Works for any future
 --       release without a per-release "restart needed" flag. Keep in step with the .toc (build-release.ps1 checks).
-local ADDON_FILES = { "GlobalAltHelper.lua", "Inventory.lua", "Crafting.lua", "Upgrades.lua", "ItemScan.lua", "MailTasks.lua" }
+local ADDON_FILES = { "GlobalAltHelper.lua", "Inventory.lua", "Crafting.lua", "Upgrades.lua", "ItemScan.lua", "MailTasks.lua", "Kills.lua" }
 ns.loadedFiles = ns.loadedFiles or {}
 ns.loadedFiles["GlobalAltHelper.lua"] = true
 
@@ -1663,6 +1663,7 @@ ns.loadedFiles["GlobalAltHelper.lua"] = true
 local CHANGES = {
 	{ "0.3.0", {
 		"Hunting lists: zones on the dashboard show how many looks are left from zone drops and rare mobs; click for the list with each mob's map.",
+		"Kill counts: the addon counts your kills and what dropped, so the hunting lists show kills and drop rates per mob.",
 		"Storage alts: set a character per material type on the dashboard's Storage page; it lists what to mail where.",
 		"Mail checklist: paste the plan in game (/gah import); at a mailbox a list shows each mail to send, with Prepare and tick boxes.",
 		"Alts button beside the mailbox's To: box: pick an alt instead of typing the name.",
