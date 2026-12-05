@@ -1666,7 +1666,7 @@ local CHANGES = {
 		"Kill counts: the addon counts your kills and what dropped, so the hunting lists show kills and drop rates per mob.",
 		"Storage alts: set a character per material type on the dashboard's Storage page; it lists what to mail where.",
 		"Mail checklist: paste the plan in game (/gah import); at a mailbox a list shows each mail to send, with Prepare and tick boxes.",
-		"Alts button beside the mailbox's To: box: pick an alt instead of typing the name.",
+		"Alts button in the Mail tasks window beside the mailbox: pick an alt instead of typing the name in To:.",
 		"Dashboard counts collected items like ATT does (Completionist: per item; Unique: per look).",
 		"Forget deleted characters from the dashboard (Characters... button), or with /gah forget.",
 		"Fixes: the mail checklist reads the reagent/profession bag and closes with the mailbox.",

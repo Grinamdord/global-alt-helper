@@ -410,8 +410,26 @@ local function CreateWindow()
 	win.title = win:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 	win.title:SetPoint("TOP", 0, -5)
 	win.title:SetText("Mail tasks")
+	-- WHAT: "Alts" button at the top of this window: opens the list of alts to mail; a click fills the mailbox's To:.
+	-- WHY:  User request: it was beside the Send Mail tab's To: box; it belongs with the addon's own mail window.
+	--       Called through ns because the list's code comes later in this file.
+	win.alts = CreateFrame("Button", "GlobalAltHelperMailToButton", win, "UIPanelButtonTemplate")
+	win.alts:SetSize(60, 20)
+	win.alts:SetText("Alts")
+	win.alts:SetPoint("TOPLEFT", 12, -28)
+	win.alts:SetScript("OnClick", function() if ns.ToggleMailPicker then ns.ToggleMailPicker() end end)
+	win.alts:SetScript("OnEnter", function(self)
+		if not GameTooltip then return end
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:SetText("Pick an alt to mail")
+		GameTooltip:AddLine("Storage alts first. Type a few letters in the mailbox's To: first to narrow the list.", 1, 1, 1, true)
+		GameTooltip:Show()
+	end)
+	win.alts:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	-- WHAT: Closing this window closes the alts list too. WHY: The list hangs off its button.
+	win:HookScript("OnHide", function() if ns.HideMailPicker then ns.HideMailPicker() end end)
 	local scroll = CreateFrame("ScrollFrame", nil, win, "UIPanelScrollFrameTemplate")
-	scroll:SetPoint("TOPLEFT", 10, -30)
+	scroll:SetPoint("TOPLEFT", 10, -54)
 	scroll:SetPoint("BOTTOMRIGHT", -30, 10)
 	win.content = CreateFrame("Frame", nil, scroll)
 	win.content:SetSize(270, 1)
@@ -561,7 +579,7 @@ if hooksecurefunc then
 end
 
 -- ---------------------------------------------------------------------------------------------
--- Recipient picker: an "Alts" button beside the Send Mail "To:" box
+-- Recipient picker: an "Alts" button in the Mail tasks window that fills the Send Mail "To:" box
 -- ---------------------------------------------------------------------------------------------
 -- WHY: User request: typing who a mail goes to is a pain when many alts start with the same letters; a list of alts to
 --      click in the mailbox. Lives in this file (not a new one) because WoW loads new addon files only after a full
@@ -634,6 +652,9 @@ local PICK_ROW_H, PICK_MAX_ROWS = 18, 16
 
 -- WHAT: Fills "To:" with a name and closes the list. WHY: Focus moves to the subject, the next thing to type.
 local function PickRecipient(name)
+	-- WHAT: Switch the mailbox to its Send Mail tab first. WHY: The button no longer sits on that tab, so the
+	--       mailbox may be showing the inbox when a name is picked.
+	if MailFrameTab2 and SendMailFrame and not SendMailFrame:IsShown() then MailFrameTab2:Click() end
 	if SendMailNameEditBox then
 		SendMailNameEditBox:SetText(name)
 		SendMailNameEditBox:ClearFocus()
@@ -682,7 +703,7 @@ local function PickRow(i)
 	return b
 end
 
--- WHAT: Opens (or closes) the list under the "To:" box, filtered by what's typed there.
+-- WHAT: Opens (or closes) the list under the window's Alts button, filtered by what's typed in the mailbox's To:.
 local function TogglePicker()
 	if picker and picker:IsShown() then picker:Hide(); return end
 	if not picker then CreatePicker() end
@@ -703,39 +724,19 @@ local function TogglePicker()
 	picker.empty:SetText(#list == 0 and (#all == 0 and "No alts known yet: log in once on each." or "No alt matches what's typed in To:.") or "")
 	picker:SetHeight(36 + math.max(1, math.min(#list, PICK_MAX_ROWS)) * PICK_ROW_H)
 	picker:ClearAllPoints()
-	if SendMailNameEditBox then picker:SetPoint("TOPLEFT", SendMailNameEditBox, "BOTTOMLEFT", -6, -2)
+	if win and win.alts then picker:SetPoint("TOPLEFT", win.alts, "BOTTOMLEFT", -4, -2)
 	else picker:SetPoint("CENTER") end
 	picker:Show()
 	picker:Raise()
 end
 ns.ToggleMailPicker = TogglePicker
+ns.HideMailPicker = function() if picker then picker:Hide() end end
 
--- WHAT: Adds the "Alts" button beside "To:" once (the Send Mail frame exists from login on this client; created on the
---       first mailbox visit to be safe). Hiding the Send Mail tab closes the list.
-local pickerButton
-local function EnsurePickerButton()
-	if pickerButton or not (SendMailNameEditBox and SendMailFrame) then return end
-	pickerButton = CreateFrame("Button", "GlobalAltHelperMailToButton", SendMailFrame, "UIPanelButtonTemplate")
-	pickerButton:SetSize(44, 20)
-	pickerButton:SetText("Alts")
-	pickerButton:SetPoint("LEFT", SendMailNameEditBox, "RIGHT", 4, 0)
-	pickerButton:SetScript("OnClick", TogglePicker)
-	pickerButton:SetScript("OnEnter", function(self)
-		if not GameTooltip then return end
-		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-		GameTooltip:SetText("Pick an alt to mail")
-		GameTooltip:AddLine("Storage alts first. Type a few letters in To: first to narrow the list.", 1, 1, 1, true)
-		GameTooltip:Show()
-	end)
-	pickerButton:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
-	if SendMailFrame.HookScript then SendMailFrame:HookScript("OnHide", function() if picker then picker:Hide() end end) end
-end
-
--- WHAT: Mailbox opened: show the list beside it when this character has something to mail.
+-- WHAT: Mailbox opened: show the Mail tasks window beside it every time.
+-- WHY:  It holds the Alts button now, so it must be there even when this character has nothing to mail (it then
+--       says so, or explains how to import a plan).
 local function OnMailboxOpened()
-	pcall(EnsurePickerButton)
-	local crafting, organize, bank = CurrentTasks()
-	if crafting and (#crafting + #organize + #bank) > 0 then ShowWindow() end
+	ShowWindow()
 end
 -- WHAT: Mailbox closed: hide the list and forget a half-prepared mail.
 local function OnMailboxClosed()

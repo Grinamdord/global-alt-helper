@@ -10,6 +10,8 @@ Ideas picked for upcoming releases (2026-12-05). Each one: what it is, and what 
 - [ ] Push the commits, build (`tools/build-release.ps1`), upload the addon zip to CurseForge, update the description.
 
 ## Done, not yet checked in game
+- [x] Alts button moved from the Send Mail tab to the Mail tasks window, which now opens at every mailbox visit
+      (picking a name switches to Send Mail and fills To:).
 - [x] Kill counts and drop rates (Kills.lua; hunting panel "N kills" and "dropped x in N kills (y%)").
 - [x] Dungeon hunting lists (🎯 on dungeon and raid rows; bosses and trash drops, with kill counts).
 
@@ -25,5 +27,5 @@ Ideas picked for upcoming releases (2026-12-05). Each one: what it is, and what 
       and which storage alt holds them. Builds on the crafters' known recipes (Crafting.lua) and the inventory counts.
 
 ## A nicer dashboard launcher (user idea, 2026-12-05)
-- [ ] Replace the black console window of "Start Dashboard.cmd": start the server without a window, open the browser,
+- [x] Replace the black console window of "Start Dashboard.cmd": start the server without a window, open the browser,
       and stop it from the dashboard (or a tray icon). Errors go to a log file instead of the console.
