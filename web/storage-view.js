@@ -45,7 +45,7 @@
 				const res = await fetch('/api/storage', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-AttSum': '1' }, body: JSON.stringify(settings) });
 				// WHAT: 404 = the running server predates this page: say to restart it (see forget.js).
 				saveError = res.ok ? null : res.status === 404
-					? 'The dashboard server is older than this page: close its window and start Start Dashboard.cmd again. Kept in this browser meanwhile.'
+					? 'The dashboard server is older than this page: press Stop on the toolbar and start Start Dashboard.cmd again. Kept in this browser meanwhile.'
 					: `Saving to the project folder failed (${res.status}); kept in this browser.`;
 			} catch (e) {
 				saveError = 'Saving to the project folder failed; kept in this browser.';

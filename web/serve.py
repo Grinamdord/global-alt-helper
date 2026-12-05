@@ -54,8 +54,10 @@ STORAGE_PATH = os.path.join(os.path.dirname(WEB_DIR), "data", "storage-rules.jso
 # WHAT: Every JSON file the dashboard may read and write, by route. WHY: One shared, guarded read/write path.
 # WHAT: Characters forgotten on the dashboard (forget.js). WHY: Same as above: survives clearing browser data.
 FORGOTTEN_PATH = os.path.join(os.path.dirname(WEB_DIR), "data", "forgotten-characters.json")
+# WHAT: Items ticked off as reported to ATT (reported.js). WHY: Same as above.
+REPORTED_PATH = os.path.join(os.path.dirname(WEB_DIR), "data", "reported-items.json")
 STORES = {"/api/plans": PLANS_PATH, "/api/crafts": CRAFTS_PATH, "/api/storage": STORAGE_PATH,
-          "/api/forgotten": FORGOTTEN_PATH}
+          "/api/forgotten": FORGOTTEN_PATH, "/api/reported": REPORTED_PATH}
 
 # WHAT: Battle.net API access for character renders: credentials file (you create it) and an answer cache.
 # WHY:  Blizzard's character-media endpoint returns the render/portrait images its armory shows (regenerated at every
@@ -383,7 +385,8 @@ ITEM_SOURCE_PATH = os.path.join(DATA_DIR, "item-source-forever.json")
 
 
 class ItemSources:
-    """WHAT: Item number -> {"npc": NPC number, "mob": its name} of the item's main drop source, from Wowhead's Forever
+    """WHAT: Item number -> {"npc": NPC number, "mob": its name, "price": vendor price in copper} of the item's main drop
+          source (and price), from Wowhead's Forever
           item XML (the "sourcemore" list in its JSON part), cached in data/item-source-forever.json. {"npc": None}
           when Wowhead names no single mob (e.g. drops from any mob of a zone).
     WHY:  The Table page's hunting list groups a zone's missing looks by the mob to kill. ATT files most of them only
@@ -410,16 +413,20 @@ class ItemSources:
                 xml = r.read().decode("utf-8", "replace")
         except (urllib.error.URLError, OSError):
             return None
+        # WHAT: Vendor price in copper ("buyprice":2270), 0 when Wowhead lists none.
+        # WHY:  The Shopping page shows what a missing look costs; the same XML is already fetched for the drop source.
+        p = re.search(r'"buyprice":\s*(\d+)', xml)
+        price = int(p.group(1)) if p else 0
         # WHAT: "sourcemore":[{"n":"Rockjaw Raider","t":1,"ti":1718,"z":1}, ...]; t 1 = NPC. First NPC entry wins.
         m = re.search(r'"sourcemore":(\[.*?\])', xml)
         if m:
             try:
                 for s in json.loads(m.group(1)):
                     if isinstance(s, dict) and s.get("t") == 1 and s.get("ti"):
-                        return {"npc": int(s["ti"]), "mob": str(s.get("n") or "")}
+                        return {"npc": int(s["ti"]), "mob": str(s.get("n") or ""), "price": price}
             except ValueError:
                 pass
-        return {"npc": None, "mob": None}
+        return {"npc": None, "mob": None, "price": price}
 
     def get(self, ids):
         """WHAT: {id: {"npc", "mob"} | None} for up to ITEM_DISPLAY_MAX_IDS ids; None = Wowhead unreachable.
@@ -430,8 +437,9 @@ class ItemSources:
             key = str(item_id)
             with self.lock:
                 hit = self.cache.get(key)
-            if hit and (hit.get("npc") or time.time() - hit.get("at", 0) < ITEM_DISPLAY_TTL_MISS):
-                out[key] = {"npc": hit.get("npc"), "mob": hit.get("mob")}
+            # WHAT: Entries saved before prices were kept (no "price" key) are fetched again once.
+            if hit and "price" in hit and (hit.get("npc") or time.time() - hit.get("at", 0) < ITEM_DISPLAY_TTL_MISS):
+                out[key] = {"npc": hit.get("npc"), "mob": hit.get("mob"), "price": hit.get("price", 0)}
                 continue
             found = self._lookup(item_id)
             if found is not None:
@@ -644,6 +652,21 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 return self.send_json({"error": f"could not read {os.path.basename(STORES[path])}: {e}"}, 500)
         return super().do_GET()
 
+    def do_POST(self):
+        """WHAT: POST /api/shutdown stops the server (the dashboard's "Stop" button).
+        WHY:  The server runs without a window (pythonw, see Start Dashboard.cmd), so there's no window to close. Same
+              guard as the save routes: the X-AttSum header and JSON content type can't be sent by another site without
+              a CORS preflight this server never approves, so only the dashboard page itself can stop it."""
+        path = self.path.split("?", 1)[0]
+        if path != "/api/shutdown":
+            return self.send_json({"error": "not found"}, 404)
+        if self.headers.get("X-AttSum") != "1" or not (self.headers.get("Content-Type") or "").startswith("application/json"):
+            return self.send_json({"error": "forbidden"}, 403)
+        self.send_json({"ok": True})
+        print("Stopped from the dashboard page.")
+        # WHAT: shutdown() waits for serve_forever to return, so it must run on another thread than this request's.
+        threading.Thread(target=self.server.shutdown, daemon=True).start()
+
     def do_PUT(self):
         """WHAT: Saves one of the dashboard's files (talent plans, crafting ticks): the only write routes (STORES).
         WHY:  Requires Content-Type application/json and an X-AttSum header: a page on another site can't send those
@@ -686,7 +709,20 @@ class Server(http.server.ThreadingHTTPServer):
     daemon_threads = True
 
 
+def log_to_file_if_windowless():
+    """WHAT: Without a console (started with pythonw), send prints and errors to data/dashboard.log.
+    WHY:  pythonw has no stdout/stderr (they're None), so a print would crash the server and an error would vanish.
+          The log keeps the last run only (overwritten at each start) so it never grows."""
+    if sys.stdout is not None and sys.stderr is not None:
+        return
+    log_dir = os.path.join(os.path.dirname(WEB_DIR), "data")
+    os.makedirs(log_dir, exist_ok=True)
+    log = open(os.path.join(log_dir, "dashboard.log"), "w", encoding="utf-8", buffering=1)
+    sys.stdout = sys.stderr = log
+
+
 def main():
+    log_to_file_if_windowless()
     # WHAT: Optional "--port N" (default 8765).
     # WHY:  Lets a test instance run beside the user's running dashboard without touching it.
     port = PORT
@@ -706,11 +742,10 @@ def main():
     for flavor in FLAVORS:
         found = find_exports(flavor)
         print(f"{flavor}: " + (", ".join(found) if found else "no export found yet"))
-    # WHAT: Say plainly that this window is the dashboard. WHY: A console window looks like leftover clutter; closing
-    #       it stops the dashboard (the page then shows "Server stopped"), so say so before it happens.
+    # WHAT: Say plainly what's running and how to stop it (in the console when there is one, else in the log).
     print()
     print(f"Global Alt Helper dashboard is running at {url}")
-    print("Keep this window open while you use the dashboard: closing it stops the dashboard.")
+    print("Stop it with the Stop button on the dashboard's toolbar" + (" or by closing this window." if sys.stdout is sys.__stdout__ else "."))
     # WHAT: Open the browser unless --no-browser was given.
     # WHY:  The flag allows headless testing without popping a window on the user's screen.
     if open_browser:

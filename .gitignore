@@ -19,6 +19,9 @@ data/talent-plans.json
 data/craft-picks.json
 data/storage-rules.json
 data/forgotten-characters.json
+data/reported-items.json
+# The windowless dashboard server's log (Start Dashboard.cmd / serve.py); local only.
+data/dashboard.log
 .claude/
 docs/incidents/
 # Local icon copies: the dashboard loads icons from Wowhead's server; Blizzard art isn't redistributed.

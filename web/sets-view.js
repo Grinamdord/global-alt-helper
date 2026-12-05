@@ -243,7 +243,9 @@
 			`<span class="st-note">Item database: ${Object.keys(idb.items).length.toLocaleString()} items, scanned ${esc(when)}; ` +
 			`collected state as of the last logout.` +
 			(perItem ? ' A dim ✓ = look already known through another item, this item not collected yet.' : '') +
-			(S().attMode(idb) ? '' : ' Log in once with the updated addon so this page learns how ATT counts.') + `</span></p>`;
+			(S().attMode(idb) ? '' : ' Log in once with the updated addon so this page learns how ATT counts.') + `</span>` +
+			// WHAT: "22 items not in ATT's sources, 22 not reported · Review…" (reported.js); nothing when there are none.
+			(root.AttReported ? root.AttReported.summaryHtml(idb.items) : '') + `</p>`;
 
 		return `<div class="st">` + controls + summary +
 			(shown.length ? `<div class="st-grid">${shown.map(s => setHtml(s, preview, openKey)).join('')}</div>`

@@ -13,7 +13,7 @@ tools/                    build-art.ps1 (icon → in-game TGA, logo PNG), build-
 
 ## Dashboard
 
-Double-click **`Start Dashboard.cmd`**. It starts a small local helper (`web/serve.py`, Python standard library only) and opens the dashboard in your browser. Keep that console window open while you use the dashboard; closing it stops the helper.
+Double-click **`Start Dashboard.cmd`**. It starts a small local helper (`web/serve.py`, Python standard library only) and opens the dashboard in your browser. It runs without a window: stop it with the **Stop** button on the dashboard's toolbar. Its messages and any errors go to `data\dashboard.log`.
 
 - The helper finds every `GlobalAltHelper.lua` under `C:\Program Files (x86)\World of Warcraft\<_forever_|_retail_>\WTF\Account\*\SavedVariables\` by itself, for all accounts.
   - WoW installed somewhere else? Copy `data/settings.example.json` to `data/settings.json` and put your WoW folder in `wowRoots`.
@@ -96,7 +96,7 @@ A character's Talents page can show Blizzard's own render of the character, the 
 4. In the project's `data` folder, copy `blizzard-api.example.json` to **`blizzard-api.json`** and paste both values in.
    - `region` is your WoW region (`us`, `eu`, `kr` or `tw`). Remove the line to have the helper try each one.
    - The file is git-ignored. The secret stays on your PC and is only used by the helper (`serve.py`); the page never sees it.
-5. Restart the dashboard (close the console window, then double-click **Start Dashboard.cmd**).
+5. Restart the dashboard (**Stop** on its toolbar, then double-click **Start Dashboard.cmd**).
 
 How it works:
 - Forever characters are looked up by name alone, e.g. "Example Name" → `example-name` in namespace `profile-forever-<region>` ([wowdb.dev's Forever API guide](https://wowdb.dev/forever-api)).

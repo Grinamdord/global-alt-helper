@@ -520,6 +520,27 @@ table.matrix { border-collapse: separate; border-spacing: 0; }
 .link-light.live .dot { background: #3fae4e; box-shadow: 0 0 4px #3fae4e; }
 .link-light.down { color: #ff8a80; border-color: #8a3a3a; }
 .link-light.down .dot { background: #e5534b; }
+/* WHAT: Shopping view (shopping-view.js): craft list with materials, foldable towns with vendors and prices. */
+.shop .shop-craft, .shop .shop-vendor ul, .shop .shop-mats { list-style: none; margin: 4px 0 10px; padding-left: 0; }
+.shop .shop-craft > li { margin-bottom: 10px; }
+.shop .shop-mats li { font-size: 12px; padding-left: 14px; }
+.shop .shop-mats li.short { color: #ff8a80; }
+.shop-controls { display: flex; gap: 10px; align-items: center; margin: 4px 0 10px; }
+.shop-zone { border-top: 1px solid var(--line, #2a3140); }
+.shop-head { cursor: pointer; padding: 6px 2px; user-select: none; }
+.shop-head:hover { background: rgba(255, 255, 255, 0.04); }
+.shop-vendor { padding: 0 0 4px 22px; }
+.shop-vendor h4 { margin: 6px 0 2px; font-size: 13px; }
+.shop-vendor li { display: flex; gap: 8px; align-items: baseline; font-size: 13px; }
+.shop-price { margin-left: auto; color: #d8b84a; font-variant-numeric: tabular-nums; }
+/* WHAT: Sets page "not in ATT's sources" line and its dialog's action row (reported.js). */
+.rp-line { display: block; margin-top: 4px; font-size: 12px; color: var(--muted); }
+.rp-line .rp-left { color: #d8b84a; }
+.rp-line button { margin-left: 6px; font-size: 11px; padding: 1px 8px; }
+.rp-actions { display: flex; gap: 8px; align-items: center; margin: 6px 0 10px; }
+.rp-copied { color: #3fae4e; font-size: 12px; }
+/* WHAT: Small "Stop" button beside the connection light (stops the windowless dashboard server). */
+.srv-stop { margin-left: 6px; padding: 1px 8px; font-size: 11px; }
 /* WHAT: Banner under the toolbar, above every view. */
 .link-banner { padding: 8px 14px; font-size: 13px; border-bottom: 1px solid var(--line); }
 .link-banner.down { background: #3a1d1d; color: #ffd6d3; }

@@ -43,7 +43,7 @@ AllTheThings shows the character you're logged in on. Global Alt Helper saves ea
 ## How it works
 
 1. The addon recalculates each character's numbers at logout and saves them with WoW's normal SavedVariables. There's no extra load while you play.
-2. The dashboard is a small local program. It reads those saved files and shows them in your browser. Nothing is uploaded anywhere; it only listens on your own PC (127.0.0.1). A light in its toolbar shows whether it's running; if you close its window, the page says so and reconnects by itself when you start it again. In game, the minimap button's tooltip shows how up to date the dashboard's copy of your character is.
+2. The dashboard is a small local program. It reads those saved files and shows them in your browser. Nothing is uploaded anywhere; it only listens on your own PC (127.0.0.1). A light in its toolbar shows whether it's running; it runs without a window and has a Stop button; when it's stopped, the page says so and reconnects by itself when you start it again. In game, the minimap button's tooltip shows how up to date the dashboard's copy of your character is.
 3. For the Sets and Weapons pages, press **Scan items** once in the addon's window (minimap button). It reads every item AllTheThings knows, takes a few minutes, and only needs repeating after big game patches; collected looks update at every logout.
 4. The 3D preview uses Wowhead's model viewer and needs an internet connection. The dashboard fetches the models for you and keeps a copy, so a look you've viewed opens instantly next time. Only item numbers are sent, nothing about you or your characters.
 
@@ -54,7 +54,7 @@ AllTheThings shows the character you're logged in on. Global Alt Helper saves ea
 **Dashboard (Windows):**
 1. Install [Python 3](https://www.python.org/downloads/) and tick *Add python.exe to PATH*.
 2. Download the dashboard zip: [latest release on GitHub](https://github.com/Grinamdord/global-alt-helper/releases/latest) (the *GlobalAltHelper-Dashboard* zip). Unzip it anywhere.
-3. Double-click **Start Dashboard.cmd**. Your browser opens the dashboard. Keep the console window open while you use it.
+3. Double-click **Start Dashboard.cmd**. Your browser opens the dashboard. No window stays open; stop it with the Stop button on the dashboard's toolbar.
 4. Log out of each character once, so the addon saves its numbers.
 
 If WoW isn't in `C:\Program Files (x86)\World of Warcraft`, copy `data\settings.example.json` to `data\settings.json` and enter your WoW folder.

@@ -284,7 +284,10 @@
 	function linkLightHtml() {
 		if (state.link === 'preview') return '';
 		const label = { live: 'Live', down: 'Server stopped', file: 'Not connected' }[state.link];
-		return `<span class="link-light ${state.link}" title="${esc(linkTitle())}"><span class="dot"></span>${label}</span>`;
+		// WHAT: "Stop" beside the light while live. WHY: The server now runs without a window (Start Dashboard.cmd uses
+		//       pythonw), so this is how it's stopped.
+		const stop = state.link === 'live' ? `<button id="srv-stop" class="srv-stop" title="Stop the dashboard server (start it again with Start Dashboard.cmd)">Stop</button>` : '';
+		return `<span class="link-light ${state.link}" title="${esc(linkTitle())}"><span class="dot"></span>${label}</span>${stop}`;
 	}
 	function linkTitle() {
 		const t = state.tabs[state.active];
@@ -303,7 +306,7 @@
 	// WHAT: The banner under the toolbar when the server is stopped or was never used; empty when live.
 	function linkBannerHtml() {
 		if (state.link === 'down') return `<div class="link-banner down"><b>⚠ The dashboard server stopped</b>, so this page isn't ` +
-			`updating. Double-click <b>Start Dashboard.cmd</b> (or reopen its window); this page reconnects by itself.</div>`;
+			`updating. Double-click <b>Start Dashboard.cmd</b> to start it again; this page reconnects by itself.</div>`;
 		if (state.link === 'file') return `<div class="link-banner file">This page was opened directly, so it can't update by itself, ` +
 			`save talent plans or crafting ticks, or show 3D previews. Double-click <b>Start Dashboard.cmd</b> instead.</div>`;
 		return '';
@@ -731,7 +734,7 @@
 		const hasItems = !!(model && model.itemDB);
 		const views = [['table', 'Table'], ['history', 'History']].concat(tabId === 'forever' ? [['talents', 'Talents']] : [])
 			.concat(tabId === 'forever' || hasCrafters ? [['crafting', 'Crafting'], ['storage', 'Storage']] : [])
-			.concat(tabId === 'forever' || hasItems ? [['sets', 'Sets'], ['weapons', 'Weapons']] : []);
+			.concat(tabId === 'forever' || hasItems ? [['sets', 'Sets'], ['weapons', 'Weapons'], ['shopping', 'Shopping']] : []);
 		const savedView = localStorage.getItem('attsum.view.' + tabId);
 		const view = views.some(([v]) => v === savedView) ? savedView : 'table';
 		const viewSwitch = model ? `<span class="seg view">` + views.map(([v, l]) =>
@@ -754,6 +757,9 @@
 		// WHAT: The Characters dialog (forget.js); '' when closed.
 		const dlg = document.getElementById('chardialog');
 		if (dlg && window.AttForget) dlg.innerHTML = AttForget.dialogHtml(t.data);
+		// WHAT: "Not in ATT's sources" dialog (reported.js), opened from the Sets page's line.
+		const rdlg = document.getElementById('reportdialog');
+		if (rdlg && window.AttReported) rdlg.innerHTML = AttReported.dialogHtml(model && model.itemDB ? model.itemDB.items : null);
 
 		// WHAT: Connection banner (server stopped / page opened without it), on every view.
 		const linkbar = document.getElementById('linkbar');
@@ -782,6 +788,12 @@
 			content.innerHTML = AttSetsView.html(model, tabId);
 			AttSetsView.afterRender(content);
 			content.model = null;
+		} else if (model && view === 'shopping' && window.AttShoppingView) {
+			// WHAT: Shopping view (shopping-view.js): missing looks to craft from known patterns and to buy from vendors.
+			content.innerHTML = AttShoppingView.html(model);
+			content.model = null;
+			// WHAT: Kept for the town headers' clicks (they look up that town's prices).
+			content.shopModel = model;
 		} else if (model && view === 'weapons') {
 			// WHAT: Weapons view (weapons-view.js): weapon / shield / off-hand looks with the 3D preview.
 			content.innerHTML = AttWeaponsView.html(model, tabId);
@@ -843,7 +855,20 @@
 		// WHAT: Characters dialog (forget.js): open, close, forget, undo. It reads the unfiltered data so forgotten
 		//       characters still appear in its list (with Undo).
 		if (window.AttForget && AttForget.handleClick(ev.target, state.tabs[state.active].data)) { render(); return; }
+		// WHAT: "Not in ATT's sources" dialog: open, mark reported, undo, copy (reported.js).
+		{
+			const d = state.tabs[state.active].data;
+			if (window.AttReported && AttReported.handleClick(ev.target, d && d.itemDB ? d.itemDB.items : null)) { render(); return; }
+		}
 		if (window.AttHuntView && AttHuntView.handleClick(ev.target, document.getElementById('content').model)) return;
+		// WHAT: Toolbar "Stop": asks, then tells the server to stop (serve.py /api/shutdown); the page shows the
+		//       "server stopped" banner and reconnects by itself if it's started again.
+		if (ev.target.closest('#srv-stop')) {
+			if (!confirm('Stop the dashboard server? Start it again with Start Dashboard.cmd.')) return;
+			fetch('/api/shutdown', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-AttSum': '1' }, body: '{}' })
+				.catch(() => {}).finally(() => { state.link = 'down'; render(); });
+			return;
+		}
 		const tabBtn = ev.target.closest('[data-tab]');
 		if (tabBtn) {
 			state.active = tabBtn.dataset.tab;
@@ -873,6 +898,8 @@
 		if (AttTalentView.handleClick(ev.target, ev)) { render(); return; }
 		if (AttCraftView.handleClick(ev.target)) { render(); return; }
 		if (window.AttStorageView && AttStorageView.handleClick(ev.target, document.getElementById('content').storageModel)) { render(); return; }
+		// WHAT: Shopping view: fold / unfold a town (unfolding fetches its prices).
+		if (window.AttShoppingView && AttShoppingView.handleClick(ev.target, document.getElementById('content').shopModel)) { render(); return; }
 		if (AttSetsView.handleClick(ev.target, state.active)) { render(); return; }
 		if (AttWeaponsView.handleClick(ev.target, state.active)) { render(); return; }
 		// WHAT: Corner sort switch (Name | Level).
@@ -910,6 +937,8 @@
 		if (AttTalentView.handleChange(ev.target)) { render(); return; }
 		if (AttCraftView.handleChange(ev.target)) { render(); return; }
 		if (window.AttStorageView && AttStorageView.handleChange(ev.target)) { render(); return; }
+		// WHAT: Shopping view's faction menu.
+		if (window.AttShoppingView && AttShoppingView.handleChange(ev.target)) { render(); return; }
 		if (AttSetsView.handleChange(ev.target, state.active)) { render(); return; }
 		if (AttWeaponsView.handleChange(ev.target, state.active)) { render(); return; }
 		if (ev.target.id === 'grouping') {
@@ -939,7 +968,11 @@
 	});
 
 	// WHAT: Escape closes the Characters dialog.
-	document.addEventListener('keydown', ev => { if (window.AttForget && AttForget.handleKey(ev)) render(); });
+	document.addEventListener('keydown', ev => {
+		if (window.AttForget && AttForget.handleKey(ev)) render();
+		// WHAT: Escape closes the "Not in ATT's sources" dialog too.
+		if (window.AttReported && AttReported.handleKey(ev)) render();
+	});
 
 	// WHAT: Redraw the History chart after the window is resized (debounced).
 	// WHY:  The SVG is drawn at the window's pixel width; the table view needs nothing.
@@ -989,6 +1022,8 @@
 			await AttCraftView.init(render, false);
 				if (window.AttStorageView) await AttStorageView.init(render, false);
 				if (window.AttForget) await AttForget.init(render, false);
+				if (window.AttReported) await AttReported.init(render, false);
+				if (window.AttShoppingView) AttShoppingView.init(render);
 			render();
 			return;
 		}
@@ -1007,6 +1042,8 @@
 					await AttCraftView.init(render, true);
 				if (window.AttStorageView) await AttStorageView.init(render, true);
 				if (window.AttForget) await AttForget.init(render, true);
+				if (window.AttReported) await AttReported.init(render, true);
+				if (window.AttShoppingView) AttShoppingView.init(render);
 					await pollServer();
 					render();
 					setInterval(pollServer, 5000);
@@ -1029,6 +1066,8 @@
 		await AttCraftView.init(render, false);
 				if (window.AttStorageView) await AttStorageView.init(render, false);
 				if (window.AttForget) await AttForget.init(render, false);
+				if (window.AttReported) await AttReported.init(render, false);
+				if (window.AttShoppingView) AttShoppingView.init(render);
 		render();
 	})();
 })();
