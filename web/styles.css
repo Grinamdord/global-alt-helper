@@ -500,6 +500,9 @@ table.matrix { border-collapse: separate; border-spacing: 0; }
 .st-piece.nolook { opacity: .55; }
 .st-mark { color: var(--muted); text-align: center; }
 .st-mark.got { color: #3fae4e; font-weight: 700; }
+/* WHAT: Dim ✓: look known through another item, this item not collected (counting per item, like ATT Completionist). */
+.st-mark.via { color: #3fae4e; opacity: .45; }
+.hp-known { color: var(--muted); font-size: 11px; margin-left: 6px; }
 .st-slot { color: var(--muted); font-size: 12px; }
 .st-from { color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
 /* WHAT: A row for several versions of one piece: ◐ when only some versions are collected; "· 1 of 3 versions" muted. */

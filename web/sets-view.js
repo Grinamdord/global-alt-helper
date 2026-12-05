@@ -63,11 +63,12 @@
 
 	// WHAT: Sets are rebuilt only when the item database object changes (each file re-read makes a new one).
 	// WHY:  Grouping ~10,000 items takes a moment; filters and sorting shouldn't redo it.
-	let cache = { items: null, sets: [] };
+	//       Also rebuilt when the counting mode changes (per item keeps items sharing a look; per look merges them).
+	let cache = { items: null, mode: null, sets: [] };
 	function setsOf(model) {
 		const items = model.itemDB && model.itemDB.items;
-		if (items !== cache.items) {
-			cache = { items, sets: items ? S().buildSets(items) : [] };
+		if (items !== cache.items || S().getMode() !== cache.mode) {
+			cache = { items, mode: S().getMode(), sets: items ? S().buildSets(items) : [] };
 			// WHAT: A key per set that survives a rebuild (name + first piece). WHY: The 3D preview re-finds its set after
 			//       the saved file is re-read; style splits share names but not first pieces, so keys stay unique.
 			for (const s of cache.sets) s.key = s.name + '|' + (s.pieces[0] ? s.pieces[0].id : '');
@@ -82,6 +83,18 @@
 	// ---------------------------------------------------------------------------------------------
 	// Rendering
 	// ---------------------------------------------------------------------------------------------
+
+	// WHAT: "Count:" menu: like ATT (names the mode ATT is set to, when the addon has saved it), per item, per look.
+	// WHY:  ATT counts per item in Completionist mode and per look in Unique mode; the page matches it by default.
+	function countSelect(idb) {
+		const att = S().attMode(idb);
+		const attLabel = att === 'items' ? 'Count like ATT (Completionist: per item)' : att === 'looks' ? 'Count like ATT (Unique: per look)'
+			: 'Count like ATT (mode not known yet: per look)';
+		const cur = S().choice();
+		return `<select id="sets-count" title="ATT's Completionist mode counts every item; Unique mode counts each look once, whichever item gave it.">` +
+			[['att', attLabel], ['items', 'Count per item'], ['looks', 'Count per look']]
+				.map(([v, l]) => `<option value="${v}"${v === cur ? ' selected' : ''}>${esc(l)}</option>`).join('') + `</select>`;
+	}
 
 	// WHAT: The sets passing the current filters, sorted.
 	function visibleSets(sets, opts, ch) {
@@ -121,8 +134,13 @@
 	function pieceHtml(p) {
 		const s = S();
 		const look = s.hasLook(p);
+		// WHAT: A dim ✓ (st-mark via) = the look is known through another item, but counting per item (ATT's
+		//       Completionist) this item still counts as missing. WHY: User request: tell "nothing new to see" apart from
+		//       a look not yet seen; learning it only raises ATT's count.
+		const via = p.via ? esc(p.via) : 'another item';
 		const mark = !look ? '<span class="st-mark none" title="No look: can\'t be transmogged">–</span>'
-			: s.isCollected(p) ? `<span class="st-mark got" title="${p.k === 1 ? 'Look collected through another item' : 'Look collected'}">✓</span>`
+			: s.lookOnly(p) ? `<span class="st-mark via" title="Look known through ${via}. Counting per item (like ATT Completionist), this item isn't collected yet: equip or bind it to count it.">✓</span>`
+			: s.isCollected(p) ? `<span class="st-mark got" title="${p.k === 1 ? `Look collected through ${via}` : 'Look collected'}">✓</span>`
 				: '<span class="st-mark" title="Look not collected">○</span>';
 		const tip = [p.n, (s.SLOT_LABEL[p.e] || p.e) + (p.rl ? ` · requires level ${p.rl}` : ` · no required level (item level ${p.il || '?'})`),
 			...(p.from && p.from.length ? ['Where: ' + [].concat(p.from).join('\n       ')] : ['Where: not in ATT\'s sources'])].join('\n');
@@ -154,7 +172,7 @@
 		const mark = got === group.length ? '<span class="st-mark got">✓</span>'
 			: got ? '<span class="st-mark part">◐</span>' : '<span class="st-mark">○</span>';
 		const tip = [`${p.n}: ${group.length} versions with different looks`, (s.SLOT_LABEL[p.e] || p.e)]
-			.concat(group.map((v, i) => `Version ${i + 1}: ${s.isCollected(v) ? 'collected' : 'not collected'} · item ${v.id}` +
+			.concat(group.map((v, i) => `Version ${i + 1}: ${s.isCollected(v) ? 'collected' : s.lookOnly(v) ? `look known through ${v.via || 'another item'}, item not collected` : 'not collected'} · item ${v.id}` +
 				(v.from && v.from.length ? ` · ${[].concat(v.from)[0]}` : ''))).join('\n');
 		return `<li class="st-piece st-versions" title="${esc(tip)}">${mark}` +
 			`<span class="st-slot">${esc(s.SLOT_LABEL[p.e] || p.e)}</span>` +
@@ -175,7 +193,7 @@
 			`<span class="st-tags">${tags.filter(Boolean).map(esc).join(' · ')}</span>` +
 			(preview ? `<button class="st-3d" data-sets-preview="${esc(s.key)}" title="See it on a character in 3D">3D</button>` : '') + `</div>` +
 			`<div class="st-progress"><span class="st-bar"><span style="width:${pct}%"></span></span>` +
-			`<span class="st-count">${s.collected} / ${s.total} looks</span></div>` +
+			`<span class="st-count">${s.collected} / ${s.total} ${S().getMode() === 'items' ? 'items' : 'looks'}</span></div>` +
 			`<ul class="st-pieces">${groupVersions(s.pieces).map(g => (g.length > 1 ? versionsHtml(g) : pieceHtml(g[0]))).join('')}</ul></div>`;
 	}
 
@@ -210,6 +228,7 @@
 				.map(l => `<option value="${l[0]}"${l[0] === opts.level ? ' selected' : ''}>${esc(l[1])}</option>`).join('')}</select>` +
 			`<select id="sets-sort">${SORTS.map(s => `<option value="${s[0]}"${s[0] === opts.sort ? ' selected' : ''}>Sort: ${esc(s[1])}</option>`).join('')}</select>` +
 			`<select id="sets-complete">${COMPLETE.map(c => `<option value="${c[0]}"${c[0] === opts.complete ? ' selected' : ''}>${esc(c[1])}</option>`).join('')}</select>` +
+			countSelect(idb) +
 			`<input type="search" id="sets-find" placeholder="Find a set…" value="${esc(opts.find)}">` +
 			`</div>`;
 
@@ -217,11 +236,14 @@
 		const complete = shown.filter(s => s.total && s.collected === s.total).length;
 		const started = shown.filter(s => s.collected && s.collected < s.total).length;
 		const looks = shown.reduce((n, s) => n + s.collected, 0), allLooks = shown.reduce((n, s) => n + s.total, 0);
+		const perItem = S().getMode() === 'items';
 		const when = idb.scannedAt ? new Date(idb.scannedAt * 1000).toLocaleString() : 'not finished';
 		const summary = `<p class="st-summary"><b>${shown.length}</b> sets shown<span class="st-found"></span> · <b>${complete}</b> complete · <b>${started}</b> started · ` +
-			`<b>${looks}</b> / ${allLooks} looks collected` +
+			`<b>${looks}</b> / ${allLooks} ${perItem ? 'items' : 'looks'} collected` +
 			`<span class="st-note">Item database: ${Object.keys(idb.items).length.toLocaleString()} items, scanned ${esc(when)}; ` +
-			`collected state as of the last logout.</span></p>`;
+			`collected state as of the last logout.` +
+			(perItem ? ' A dim ✓ = look already known through another item, this item not collected yet.' : '') +
+			(S().attMode(idb) ? '' : ' Log in once with the updated addon so this page learns how ATT counts.') + `</span></p>`;
 
 		return `<div class="st">` + controls + summary +
 			(shown.length ? `<div class="st-grid">${shown.map(s => setHtml(s, preview, openKey)).join('')}</div>`
@@ -275,6 +297,8 @@
 		return true;
 	}
 	function handleChange(target, tabId) {
+		// WHAT: Counting choice: saved for every page (not per tab); app.js applies it on the re-render.
+		if (target.id === 'sets-count') { S().setChoice(target.value); return true; }
 		const map = { 'sets-char': 'char', 'sets-level': 'level', 'sets-sort': 'sort', 'sets-complete': 'complete' };
 		const key = map[target.id];
 		if (!key) return false;

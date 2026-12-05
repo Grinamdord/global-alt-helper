@@ -37,8 +37,34 @@
 	const slotRank = e => { const i = SLOT_ORDER.indexOf(e); return i < 0 ? 99 : i; };
 	// WHAT: Body armour = cloth/leather/mail/plate worn on the body (not a cloak, which is "cloth" to the game).
 	const isBody = it => it.c === 4 && it.sc >= 1 && it.sc <= 4 && it.e !== 'CLOAK';
-	// WHAT: A piece counts as collected when the account has its look (2 = this item, 1 = another item's same look).
-	const isCollected = it => it.k === 1 || it.k === 2;
+	// WHAT: How collecting is counted, like ATT's two modes: 'items' (Completionist: each item on its own, so k = 1
+	//       "same look via another item" is NOT collected) or 'looks' (Unique: a look counts once, whichever item gave it).
+	// WHY:  User report: ATT (set to Completionist) said Infantry Leggings were not collected, while this page counted
+	//       them through the Hogger reward sharing the look. Pages call setMode() with the mode ATT is set to (saved by
+	//       the addon as itemDB.attCompletionist) or the user's choice on the Sets page.
+	let mode = 'looks';
+	const setMode = m => { mode = m === 'items' ? 'items' : 'looks'; };
+	const getMode = () => mode;
+	// WHAT: The mode ATT is set to, from the item database: 'items', 'looks', or null (addon hasn't saved it yet).
+	const attMode = idb => (idb && idb.attCompletionist != null ? (idb.attCompletionist ? 'items' : 'looks') : null);
+	// WHAT: The user's counting choice on the Sets page: 'att' (as ATT is set; the default), 'items' or 'looks'.
+	const CHOICE_KEY = 'attsum.count';
+	function choice() {
+		try { const c = localStorage.getItem(CHOICE_KEY); return c === 'items' || c === 'looks' ? c : 'att'; } catch (e) { return 'att'; }
+	}
+	const setChoice = c => { try { localStorage.setItem(CHOICE_KEY, c); } catch (e) { /* not saved */ } };
+	// WHAT: Sets the mode from the choice and the item database; returns it. WHY: Called once per render (app.js),
+	//       before any page builds, so Sets, the hunting lists and the 3D viewer all count the same way.
+	//       ATT's mode unknown (addon not updated yet / no login since) = count looks, as before.
+	function useMode(idb) {
+		const c = choice();
+		setMode(c === 'att' ? (attMode(idb) || 'looks') : c);
+		return mode;
+	}
+	// WHAT: Collected = this item's own look (k = 2), or, counting looks, the same look via another item (k = 1).
+	const isCollected = it => it.k === 2 || (mode === 'looks' && it.k === 1);
+	// WHAT: The look is known through another item but this item isn't collected (Completionist's in-between case).
+	const lookOnly = it => it.k === 1 && mode === 'items';
 	// WHAT: Whether a piece has a look at all (rings, necks and trinkets don't, so they can't be collected).
 	// WHY:  "Collected" means "can transmog to it"; a set with a ring must still be able to reach 100%.
 	const hasLook = it => it.ap != null;
@@ -139,9 +165,10 @@
 		//       are all kept.
 		// WHY:  110 item names exist twice with the same look (the same item added again under a new number); counted
 		//       separately they inflated totals with a "missing" piece the account already has.
+		//       Counting items (Completionist), every item stays: ATT counts each one, and the totals must match its own.
 		const byLook = new Map(), out = [];
 		for (const p of set.pieces) {
-			if (p.ap == null) { out.push(p); continue; }
+			if (p.ap == null || mode === 'items') { out.push(p); continue; }
 			const prev = byLook.get(p.ap);
 			if (!prev) { byLook.set(p.ap, p); out.push(p); }
 			else if (p.k > prev.k) { out[out.indexOf(prev)] = p; byLook.set(p.ap, p); }
@@ -187,8 +214,10 @@
 		// WHY:  The addon's own "same look via another item" check never fires on Forever (0 such items on the real
 		//       scan, while 143 looks were collected through one item and shown as missing on another, e.g. Knitted
 		//       Sandals ✓ but Tattered Sandals ○ with the same appearance). Matching appearance IDs here needs no API.
-		const haveLooks = new Set(list.filter(it => it.ap != null && it.k === 2).map(it => it.ap));
-		for (const it of list) if (it.k === 0 && haveLooks.has(it.ap)) it.k = 1;
+		//       `via` = the name of an item that gave the look, for the "known through …" hover.
+		const haveLooks = new Map();
+		for (const it of list) if (it.ap != null && it.k === 2 && !haveLooks.has(it.ap)) haveLooks.set(it.ap, it.n);
+		for (const it of list) if ((it.k === 0 || it.k === 1) && haveLooks.has(it.ap)) { it.k = 1; it.via = haveLooks.get(it.ap); }
 		const sets = [];
 		const bonus = new Map(), rest = [];
 		for (const it of list) {
@@ -257,7 +286,8 @@
 	// WHAT: Whether a set is meant for a class: no armour type (jewellery, weapons), or the class's own armour type.
 	const forClass = (set, classFile) => set.armor == null || set.armor === CLASS_ARMOR[classFile];
 
-	const api = { buildSets, stemOf, commonWords, commonTail, pieceLevel, forClass, isCollected, hasLook, SLOT_LABEL, ARMOR, CLASS_ARMOR };
+	const api = { buildSets, stemOf, commonWords, commonTail, pieceLevel, forClass, isCollected, lookOnly, hasLook,
+		setMode, getMode, attMode, useMode, choice, setChoice, SLOT_LABEL, ARMOR, CLASS_ARMOR };
 	root.AttSets = api;
 	if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

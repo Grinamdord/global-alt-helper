@@ -707,6 +707,8 @@
 		const sortBy = getSort(tabId);
 		// WHAT: Characters forgotten on the dashboard (forget.js) are removed before anything is built from the data.
 		const model = t.data ? AttModel.buildModel(window.AttForget ? AttForget.filter(t.data) : t.data, grouping, sortBy) : null;
+		// WHAT: Collected counting (per item like ATT's Completionist, or per look) for every page. See sets.js useMode.
+		if (model && window.AttSets) AttSets.useMode(model.itemDB);
 
 		// WHAT: Toolbar: tabs, file info + controls, view switches.
 		const tabs = TABS.map(x => `<button class="tab${x.id === tabId ? ' active' : ''}" data-tab="${x.id}">${esc(x.label)}</button>`).join('');

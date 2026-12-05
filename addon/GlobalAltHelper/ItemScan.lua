@@ -27,6 +27,10 @@ Not yet verified on Forever: the setID return, and how fast the server answers i
 ]]
 
 local _, ns = ...
+-- WHAT: Marks this file as loaded. WHY: GlobalAltHelper.lua compares against its file list to tell the user to restart
+--       the game when an update added a file that /reload doesn't load (see WhatsNew there).
+ns.loadedFiles = ns.loadedFiles or {}
+ns.loadedFiles["ItemScan.lua"] = true
 
 -- ---------------------------------------------------------------------------------------------
 -- Settings
@@ -220,12 +224,26 @@ local function Record(id)
 	return true
 end
 
+-- WHAT: Saves ATT's collection mode in the item database: attCompletionist = true (each item counts on its own),
+--       false (Unique: a look counts once, whichever item gave it), nil when ATT or its settings aren't reachable.
+-- WHY:  User report: ATT (Completionist) said Infantry Leggings were not collected while the dashboard (counting
+--       looks) showed them known through the Hogger reward that shares the look. The dashboard counts the way ATT is
+--       set. ATT's setting lives behind its own Settings:Get (src/Settings.lua), so it's read here, in game.
+local function SaveATTMode(idb)
+	local app = _G.AllTheThings
+	if not (app and app.Settings and app.Settings.Get) then return end
+	-- WHAT: pcall: a changed ATT must not break the logout save.
+	local ok, v = pcall(app.Settings.Get, app.Settings, "Completionist")
+	if ok and v ~= nil then idb.attCompletionist = v and true or false end
+end
+
 -- WHAT: Re-checks the collected state of every saved item that isn't fully collected yet.
 -- WHY:  Collecting a look while playing must show on the dashboard without a new full scan. It only asks the
 --       client's own collection (no server requests), so it is cheap enough to run at every logout.
 local function RefreshCollected()
 	local idb = GlobalAltHelper and GlobalAltHelper.itemDB
 	if not (idb and idb.items) then return 0 end
+	SaveATTMode(idb)
 	local changed = 0
 	for id, it in pairs(idb.items) do
 		if it.ap and it.k ~= 2 then
@@ -251,6 +269,7 @@ local function Finish(stopped, quiet)
 		idb.scannedAt = time()
 		idb.attVersion = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata("AllTheThings", "Version")) or nil
 		idb.gameVersion = (GetBuildInfo())
+		SaveATTMode(idb)
 	end
 	local n = 0
 	for _ in pairs(idb.items) do n = n + 1 end

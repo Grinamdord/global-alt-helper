@@ -14,7 +14,8 @@
 (function (root) {
 	'use strict';
 
-	const isCollected = it => it.k === 1 || it.k === 2;
+	// WHAT: Counting mode from sets.js (per item like ATT's Completionist, or per look); per look when it isn't loaded.
+	const perItem = () => !!(root.AttSets && root.AttSets.getMode() === 'items');
 
 	// WHAT: Placements from the source text, for items scanned before the `hunt` field: [{zone name, t, rn}].
 	// WHY:  Works on today's data straight away; the next item-scan Update replaces it with exact map numbers.
@@ -37,8 +38,16 @@
 		const byName = new Map();
 		for (const z of zoneRows || []) if (z.mapID != null && z.label) byName.set(String(z.label).toLowerCase(), z.mapID);
 		const out = new Map();
+		// WHAT: Looks the account has through some item (k = 2), like sets.js. WHY: Counting per look, an item whose
+		//       look came from another item has nothing new to show and is left off the list; counting per item (ATT
+		//       Completionist) it stays, marked "look known", since ATT still counts it as missing.
+		const haveLooks = new Set();
+		for (const it of Object.values(items || {})) if (it && it.ap != null && it.k === 2) haveLooks.add(it.ap);
+		const items1 = perItem();
 		for (const [rawId, it] of Object.entries(items || {})) {
-			if (it.ap == null || isCollected(it)) continue;
+			if (it.ap == null || it.k === 2) continue;
+			const known = it.k === 1 || haveLooks.has(it.ap);
+			if (known && !items1) continue;
 			const id = Number(rawId);
 			const places = Array.isArray(it.hunt) && it.hunt.length
 				? it.hunt.map(h => ({ m: h.m, t: h.t, r: h.r || null, rn: h.rn || null }))
@@ -50,14 +59,14 @@
 				if (seen.has(key)) continue;
 				seen.add(key);
 				if (!out.has(p.m)) out.set(p.m, []);
-				out.get(p.m).push({ id, n: it.n, q: it.q, e: it.e, ap: it.ap, t: p.t, r: p.r, rn: p.rn });
+				out.get(p.m).push({ id, n: it.n, q: it.q, e: it.e, ap: it.ap, t: p.t, r: p.r, rn: p.rn, known });
 			}
 		}
 		return out;
 	}
 
-	// WHAT: Looks still missing in one zone's list (items sharing a look count once).
-	const lookCount = list => new Set((list || []).map(x => x.ap)).size;
+	// WHAT: Still missing in one zone's list: per look, items sharing a look count once; per item, each item counts.
+	const lookCount = list => new Set((list || []).map(x => (perItem() ? x.id : x.ap))).size;
 
 	// WHAT: One zone's items grouped by the mob to kill: [{key, mob, npc, rare, items}], rares first, then by name,
 	//       "Any mob in this zone" (mob null) last. sources = {itemID: {npc, mob}} from /api/item-source.

@@ -27,10 +27,12 @@
 	}
 
 	// WHAT: Hunting lists, rebuilt only when the item database changes (each file re-read makes a new object).
-	let cache = { items: null, hunts: new Map() };
+	//       Also rebuilt when the counting mode changes (sets.js: per item keeps looks known through another item).
+	let cache = { items: null, mode: null, hunts: new Map() };
 	function huntsOf(model) {
 		const items = model && model.itemDB && model.itemDB.items;
-		if (items !== cache.items) cache = { items, hunts: items ? H().buildHunts(items, zoneRows(model)) : new Map() };
+		const mode = root.AttSets ? root.AttSets.getMode() : null;
+		if (items !== cache.items || mode !== cache.mode) cache = { items, mode, hunts: items ? H().buildHunts(items, zoneRows(model)) : new Map() };
 		return cache.hunts;
 	}
 
@@ -67,7 +69,9 @@
 
 	function itemRow(x) {
 		const slot = (root.AttSets && root.AttSets.SLOT_LABEL[x.e]) || x.e;
-		return `<li><span style="color:${qColor(x.q)}">${esc(x.n)}</span><span class="hp-slot">${esc(slot)}</span></li>`;
+		// WHAT: "look known" note: counting per item (ATT Completionist), the look came from another item already.
+		const known = x.known ? ' <span class="hp-known" title="You already have this look through another item; ATT (Completionist) still counts this item.">look known</span>' : '';
+		return `<li><span style="color:${qColor(x.q)}">${esc(x.n)}</span>${known}<span class="hp-slot">${esc(slot)}</span></li>`;
 	}
 
 	// WHAT: The spawn point nearest the middle of all of them (a real spawn, not an average in empty space).
