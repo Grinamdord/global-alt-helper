@@ -3,13 +3,22 @@
 Ideas picked for upcoming releases (2026-12-05). Each one: what it is, and what it builds on.
 
 ## Before releasing 0.3.0
-- [ ] Check in game: the checklist's Prepare button (items attached, the To: name), the Alts button's position and the
-      name it fills in, the update window's wording.
-- [ ] Check in game after a full restart (Kills.lua is a new file): kills and drops are counted (`kills` in the saved
-      file after a logout), and the hunting panel shows them.
-- [ ] Push the commits, build (`tools/build-release.ps1`), upload the addon zip to CurseForge, update the description.
+- [x] Check in game: the checklist's Prepare button (items attached, the To: name), the Alts button's position and the
+      name it fills in, the update window's wording (user, 2026-12-05).
+- [x] Check in game after a full restart (Kills.lua is a new file): kills and drops are counted, and the hunting panel
+      shows them (user, 2026-12-05).
+- [x] Missing-things lists (click a box on the Table page): zones, dungeons and professions match ATT's counts.
+- [x] Update notice (VersionCheck.lua + the dashboard banner).
+- [x] Test suite with `tests/run-all.js` (`--real` for the passes on your own saved file).
+- [x] README and CurseForge text (`docs/curseforge-description.md`) cover the 0.3.0 features.
+- [ ] Push the commits, build (`tools/build-release.ps1`), publish the GitHub release `v0.3.0` (both zips), upload the
+      addon zip to CurseForge, and paste the new description.
 
-## Done, not yet checked in game
+## After 0.3.0
+- [ ] Check the update notice in game with a guild or group member on another version (needs a second player).
+- [ ] 0.4 ideas: an in-game collections window for sets; guild-only, opt-in community features.
+
+## Done and checked in game (0.3.0)
 - [x] Alts button moved from the Send Mail tab to the Mail tasks window, which now opens at every mailbox visit
       (picking a name switches to Send Mail and fills To:).
 - [x] Kill counts and drop rates (Kills.lua; hunting panel "N kills" and "dropped x in N kills (y%)").

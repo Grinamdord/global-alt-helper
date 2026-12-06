@@ -52,6 +52,12 @@ What it shows:
   - Characters saved before staleness tracking show "not checked yet".
 
   Log in and out with the character to refresh.
+- **What's still missing (click a box):** click any single character box (a zone, sub-zone, dungeon/raid or profession) to open a side panel listing what ATT still counts as missing there, under ATT's own headings (Quests, Zone Drop, Rare › mob, All Recipes › Classic…), with a search box and foldable headings.
+  - The list matches the box's numbers: its length is the total minus what's collected. A zone's list holds its own things; each sub-zone's are on the sub-zone's row.
+  - Saved at each logout, so it's as current as the character's last logout. Group-summary boxes don't open a list.
+  - Names that the game hadn't loaded at logout (ATT shows "Retrieving data") are fetched slowly in the background while you play.
+- **Hunting lists (🎯):** a marker next to a zone counts the looks still to collect there from zone drops and rare mobs. Click it for the list grouped by mob, with a spawn map, a TomTom `/way` line, and your kill count and drop rate for each mob (the addon counts the mobs you loot).
+- **Update notice:** a green banner when a newer Global Alt Helper is out, for the addon (you update it in the CurseForge app) or the dashboard (download from the GitHub release). The helper asks GitHub's public "latest release" page at most every 6 hours and sends nothing about you. In game, the addon also hears about newer versions from guildmates and group members who use it (see *Update notice in game* below). **Hide** hides the banner until an even newer version comes out.
 - **Trend chart:** the hover card ends with a small chart of the character's overall % over time, with its lowest and highest % and the first and latest save dates on the axes.
 - **History view:** the **Table | History** switch in the toolbar opens a chart with one line per character, drawn in class colours. Characters of the same class get dashed lines.
   - Choose the range (24 hours, 7 / 30 / 90 days, all) and the measure (overall %, or items collected).
@@ -60,6 +66,14 @@ What it shows:
   - Hover the chart: it snaps to the nearest save and shows every character's value at that moment, with "+N" for that save's gains.
 
   History starts with the first save after installing this version. The addon records a snapshot at every save (logout, **Save now**, `/reload`), even when nothing changed, so each save shows as a dot on the chart.
+
+### Sets and Weapons: counting like ATT
+
+The Sets and Weapons pages (and the hunting lists) count collected items the way your ATT is set up. The **Count** menu says which:
+- **ATT Unique mode** (ATT's default): per look. Items that share an appearance count once, so collecting any of them collects them all.
+- **ATT Completionist mode** ("+Sources" in ATT's settings): per item. A piece whose look you have only through another item shows a dim ✓ and still counts as missing until you equip or bind it.
+
+The addon saves ATT's mode at logout. You can also force **Count per item** or **Count per look**.
 
 ### Talents (Forever only)
 
@@ -158,9 +172,25 @@ Third-party content, not covered by the MIT license:
 | `/gah ignored` | List ignored characters |
 | `/gah forget [Name-Realm]` | Delete a character's saved data |
 | `/gah import` | Paste the mail plan from the dashboard's Storage page ("Copy for game") |
-| `/gah mail` | Show or hide this character's mail checklist (it also opens by itself at a mailbox) |
+| `/gah mail` | Show or hide this character's mail checklist (it also opens by itself at a mailbox, with an **Alts** button to fill in the recipient) |
+| `/gah scanitems [stop\|status\|full]` | Scan every item ATT knows for the Sets and Weapons pages (`full` redoes everything) |
+| `/gah crafters` | List your saved crafters: each one's professions, skill and number of known recipes |
+| `/gah news` | Show this version's "what's new" window again |
 
 Don't use `/attexport`: that's ATT's own Export window.
+
+### Update notice in game
+
+The addon sends one tiny addon message with its version number:
+- to your guild when you log in;
+- to your party or raid when you join a group.
+
+If a guildmate or group member has a newer version, you get one chat line saying so, repeated at each login until you update. If theirs is older, your copy whispers its version back once, so they hear about it too.
+
+Rules it follows:
+- It never sends in combat or inside instances.
+- It sends at most once per channel every 5 minutes.
+- It sends nothing but the version number.
 
 WoW writes SavedVariables only on logout, exit, character switch, or `/reload`. The addon recalculates at exactly that moment, so a normal log-out always saves current numbers. WoW has no way to save without one of those, so the button does a UI reload.
 
@@ -171,7 +201,7 @@ The scan writes to `WTF/Account/<ACCOUNT>/SavedVariables/GlobalAltHelper.lua`. R
 ```lua
 GlobalAltHelper = {
   schemaVersion = 2,
-  config = { autoScan = true },
+  config = { autoScan = true, lastVersion = "0.3.0", newestSeen = "0.4.0" },  -- newestSeen: newer version heard of in game
   meta = { attVersion = "5.4.19", gameVersion = "...", projectID = 1 },
   characters = {
     ["Name-Realm"] = {
@@ -188,8 +218,13 @@ GlobalAltHelper = {
       attVersion, accountWide,   -- staleness signals: ATT version at the scan, account-wide collection count at the scan
       classID, raceID, factionID, filters,   -- ATT's class/race/faction IDs and the ATT item-type filter IDs this character shows
       talents     = { active, numGroups, unspent, groups = { [1] = { [talentName] = rank }, [2] = {...} } },  -- spent points per spec
+      missing     = { z = { [uiMapID] = list }, i = { [instanceID] = list }, p = { [skillLineID] = list } },
+                    -- list = "h,k;h,k": h indexes attHeads (0 = no heading), k = thing key like "q:123" (quest 123)
     },
   },
+  attThings  = { ["q:123"] = "Quest name", ... },   -- names of the things in the missing lists, shared by every character
+  attHeads   = { "Quests", "Rare > Mob name", ... }, -- the lists' headings, shared
+  attPending = { ["i:456"] = true, ... },           -- names still to fetch in the background
   -- Account-wide things collected per session (written at logout). Trimmed once every character has saved past them.
   awLog = {
     start = firstLogTime,

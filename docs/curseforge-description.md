@@ -9,9 +9,11 @@ AllTheThings shows the character you're logged in on. Global Alt Helper saves ea
 ## What you get
 
 - **One table for all your alts.** Completion % for every zone, dungeon/raid and profession, with characters grouped by race and coloured by class. Hover a name for level, gold, location, item level, deaths and recent gains.
+- **What's still missing, like ATT's list.** Click any character's box (a zone, dungeon, raid or profession) to see everything ATT still counts as missing there, under ATT's own headings (Quests, Zone Drop, Rare mobs, Recipes...), with a search box. The list always matches the box's numbers.
 - **"Needs a login" hints.** When one character collects something account-wide that another can use (armour type, class, race, faction and profession all count), the other character is flagged, so you know whose numbers are out of date.
 - **History chart.** Progress over time for every character, from the last 24 hours to all time.
 - **Gold total** across the account, including hidden bank alts.
+- **Update notice.** The dashboard tells you when a new version is out, and in game you get a chat line when a guildmate or group member has a newer version.
 - **Rested XP** at a glance, estimated up to the present, including when it will be full.
 - **Talent planner (WoW: Forever).** Choose a levelling build per character, primary and secondary. The dashboard highlights the next talent to take, with full trees and an editor for your own builds.
 - **Optional character renders.** Your character's armory image on its talent page, using your own free Battle.net API key.
@@ -21,7 +23,8 @@ AllTheThings shows the character you're logged in on. Global Alt Helper saves ea
 - **Every item set**, with or without a set bonus: white, green, blue and purple sets, Tier 0.5 styles included. Each set shows which looks your account has collected (looks are account-wide, so one scan covers everyone), its level range and armour type. Hover a piece to see where it drops.
 - **Every weapon, shield and off-hand look**, collected or not, with a filter for what each class can use. Items that share a look are grouped, since you only need one of them.
 - **Filters** for character, quality, level, set bonus, completed / not completed, and a search box.
-- **Hunting lists per zone.** A 🎯 marker next to a zone in the main table shows how many looks are still to collect there from zone drops and rare mobs. Click it for the list grouped by the mob to kill, each with a map of where it spawns and a TomTom `/way` line to copy.
+- **Counts like your ATT.** In ATT's Unique mode (the default), items that share a look count once; in Completionist mode ("+Sources"), each item counts. The dashboard follows whichever your ATT uses.
+- **Hunting lists per zone and dungeon.** A 🎯 marker next to a zone or dungeon in the main table shows how many looks are still to collect there from drops and rare mobs. Click it for the list grouped by the mob to kill, each with a map of where it spawns, a TomTom `/way` line to copy, and how many of that mob you've killed and how often it dropped what you need (the addon counts the mobs you loot).
 
 ### 3D preview (WoW: Forever)
 
@@ -38,12 +41,13 @@ AllTheThings shows the character you're logged in on. Global Alt Helper saves ea
 ### Storage alts and a mail checklist
 
 - **Rules for storage alts.** Give storage roles (mining, herbalism, skinning, cloth, general) to characters per faction, and choose where each kind of material belongs: ore and bars to the miner, herbs to the herbalist, and so on. The dashboard lists what every character should mail where, after what crafting needs.
-- **A checklist at the mailbox.** Copy the plan from the dashboard and paste it into the game once. At a mailbox, each character gets its list of mails to tick off, and a **Prepare** button fills in the recipient and attaches the items; you press Send.
+- **A checklist at the mailbox.** Copy the plan from the dashboard and paste it into the game once. At a mailbox, each character gets its list of mails to tick off, and a **Prepare** button fills in the recipient and attaches the items; you press Send. An **Alts** button fills in any of your characters' names.
+- **Vendor materials stay put.** Flux, thread, vials and dyes are bought by the crafter instead of being mailed around; the checklist says what to buy.
 
 ## How it works
 
 1. The addon recalculates each character's numbers at logout and saves them with WoW's normal SavedVariables. There's no extra load while you play.
-2. The dashboard is a small local program. It reads those saved files and shows them in your browser. Nothing is uploaded anywhere; it only listens on your own PC (127.0.0.1). A light in its toolbar shows whether it's running; it runs without a window and has a Stop button; when it's stopped, the page says so and reconnects by itself when you start it again. In game, the minimap button's tooltip shows how up to date the dashboard's copy of your character is.
+2. The dashboard is a small local program. It reads those saved files and shows them in your browser. Nothing is uploaded anywhere; it only listens on your own PC (127.0.0.1). The only thing it asks the internet on its own is GitHub's "latest release" page, for the update notice. A light in its toolbar shows whether it's running; it runs without a window and has a Stop button; when it's stopped, the page says so and reconnects by itself when you start it again. In game, the minimap button's tooltip shows how up to date the dashboard's copy of your character is.
 3. For the Sets and Weapons pages, press **Scan items** once in the addon's window (minimap button). It reads every item AllTheThings knows, takes a few minutes, and only needs repeating after big game patches; collected looks update at every logout.
 4. The 3D preview uses Wowhead's model viewer and needs an internet connection. The dashboard fetches the models for you and keeps a copy, so a look you've viewed opens instantly next time. Only item numbers are sent, nothing about you or your characters.
 
@@ -65,9 +69,10 @@ If WoW isn't in `C:\Program Files (x86)\World of Warcraft`, copy `data\settings.
 - `/gah options`: the same window, even when the minimap button is hidden.
 - `/gah save`: save now.
 - `/gah ignore [name]` and `/gah unignore [name]`: hide or show a character. A hidden character's gold still counts in the total.
-- `/gah forget Name-Realm`: delete a character's saved data.
+- `/gah forget Name-Realm`: delete a character's saved data (or use **Characters...** on the dashboard).
 - `/gah scanitems`: the item scan (`stop`, `status`, `full` to redo everything).
 - `/gah import` and `/gah mail`: paste the dashboard's mail plan, and show the mail checklist.
+- `/gah news`: what's new in this version.
 
 ## Supported versions
 

@@ -12,14 +12,13 @@ WHAT: The dashboard's Storage page copies a "mail plan" as text (storage roles p
 WHY:  User request: storage alts per material type replace the bank alt, "a list of mailing tasks that I can click
       off as I do it", for crafting and for organizing. The game can't read the dashboard's files, but text can be
       pasted into it, so the plan travels by copy and paste.
-Exception to "visuals on the website": this window is used at the mailbox itself (user request, 2026-12-04).
 
 APIs (Classic-style mail frame, also on Forever):
   C_Container.GetContainerNumSlots / GetContainerItemInfo (itemID, stackCount, isBound, isLocked) / PickupContainerItem
   ClickSendMailItemButton(i) attaches the cursor's item to send slot i; GetSendMailItem(i) reads a send slot
   SendMailNameEditBox / SendMailSubjectEditBox, MailFrameTab2 (the Send Mail tab)
-Not yet verified on Forever: attaching from addon code (Postal-style addons do it on Classic), and whether the "To:"
-box takes Forever's two-part character names as saved.
+Checked in game on Forever (2026-12-05): Prepare attaches items from addon code and the "To:" box takes the names as
+saved (the Alts button fills them in the same way).
 ]]
 
 local _, ns = ...
