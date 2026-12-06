@@ -554,10 +554,14 @@
 		// WHY:  Whole gold only showed "0g" while the alts are low level and hold silver/copper; the full amount is useful.
 		// WHAT: Ignored characters' gold is added too and listed in the tooltip. WHY: A hidden bank alt's money still counts.
 		const golds = model.chars.map(ch => ch.stats && ch.stats.gold).filter(g => typeof g === 'number');
-		const hidden = model.hiddenGold || [];
+		// WHAT: Hidden characters split into those with a known amount and those with none saved yet.
+		// WHY:  A hidden alt with no gold saved used to vanish from the tooltip; naming it tells the user to log it in once.
+		const hidden = (model.hiddenGold || []).filter(h => typeof h.gold === 'number');
+		const unknown = (model.hiddenGold || []).filter(h => typeof h.gold !== 'number');
 		const goldSum = golds.reduce((a, b) => a + b, 0) + hidden.reduce((a, h) => a + h.gold, 0);
 		const goldTip = `On ${golds.length} character${golds.length === 1 ? '' : 's'}` +
-			hidden.map(h => `\nincl. hidden ${h.name}: ${fmtGold(h.gold)}`).join('');
+			hidden.map(h => `\nincl. hidden ${h.name}: ${fmtGold(h.gold)}`).join('') +
+			(unknown.length ? `\nno gold saved yet (log in once): ${unknown.map(h => h.name).join(', ')}` : '');
 		const goldTotal = golds.length || hidden.length
 			? `<div class="gold-total" title="${esc(goldTip)}">${esc(fmtGold(goldSum))}</div>`
 			: '';

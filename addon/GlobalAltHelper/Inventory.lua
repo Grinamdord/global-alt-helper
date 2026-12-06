@@ -2,7 +2,7 @@
 Inventory.lua — remembers what each character carries (bags) and stores (bank), and the names of crafting materials.
 
 WHAT: Saves item counts into GlobalAltHelper.inventory[charKey] = { name, classColor, bags = {[itemID] = n},
-      bank = {[itemID] = n}, bagsAt, bankAt, bagsBound / bankBound = {[itemID] = true} (soulbound), mail = {[itemID] = n},
+      bank = {[itemID] = n}, money (copper, with each bag read), bagsAt, bankAt, bagsBound / bankBound = {[itemID] = true} (soulbound), mail = {[itemID] = n},
       mailAt, incoming = { {from, at, items} } }, plus material names into GlobalAltHelper.itemNames[itemID] and item
       types into GlobalAltHelper.itemInfo[itemID] = { c, sc }. `mail` is the mailbox as last read; `incoming` is what
       the user's other characters mailed to this one since then.
@@ -117,6 +117,12 @@ local function ScanBags()
 	if slots == 0 then return end
 	local r = Record()
 	r.bags, r.bagsAt, r.bagsBound = counts, time(), next(bound) and bound or nil
+	-- WHAT: The character's gold (in copper) with each bag read.
+	-- WHY:  Hidden (ignored) characters get no dashboard save, so their gold was never recorded and the dashboard's gold
+	--       total left out bank alts hidden before their first save (user report). The inventory record is kept for
+	--       every character, hidden ones included.
+	local okM, money = pcall(GetMoney)
+	if okM and type(money) == "number" then r.money = money end
 end
 
 local bankOpen = false
@@ -310,9 +316,11 @@ end
 
 local frame = CreateFrame("Frame")
 -- NOTE: Registering an event the client lacks raises an error, so each is guarded.
+-- WHY (PLAYER_MONEY): Gold changes without a bag change (vendor sale, mail money); it triggers the same bag read,
+--       which saves the new amount.
 for _, ev in ipairs({ "PLAYER_ENTERING_WORLD", "BAG_UPDATE_DELAYED", "BANKFRAME_OPENED", "BANKFRAME_CLOSED",
 	"PLAYERBANKSLOTS_CHANGED", "GET_ITEM_INFO_RECEIVED", "MAIL_SHOW", "MAIL_CLOSED", "MAIL_INBOX_UPDATE",
-	"MAIL_SEND_INFO_UPDATE", "MAIL_SEND_SUCCESS", "MAIL_FAILED" }) do
+	"MAIL_SEND_INFO_UPDATE", "MAIL_SEND_SUCCESS", "MAIL_FAILED", "PLAYER_MONEY" }) do
 	pcall(frame.RegisterEvent, frame, ev)
 end
 local scanPending = false

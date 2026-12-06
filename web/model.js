@@ -547,6 +547,24 @@
 	// Entry point
 	// ------------------------------------------------------------------------------------------------
 
+	// WHAT: Each hidden character's gold: the newer of the inventory record's (Inventory.lua, saved with every bag read)
+	//       and the old dashboard save's; null when neither has any.
+	// WHY:  Hidden characters get no dashboard save, so their gold was either missing (hidden before the first save) or
+	//       frozen at the last save before hiding (user report: "includes only 2 of the 4 bankers"). The inventory record
+	//       is kept for hidden characters too.
+	function hiddenGold(data) {
+		return Object.keys(data.ignored || {}).map(k => {
+			const c = (data.characters || {})[k];
+			const inv = (data.inventory || {})[k];
+			const saved = c && c.stats && typeof c.stats.gold === 'number' ? { gold: c.stats.gold, at: c.lastUpdated || 0 } : null;
+			const live = inv && typeof inv.money === 'number' ? { gold: inv.money, at: inv.bagsAt || 0 } : null;
+			// WHAT: Prefer the newer reading; the inventory one wins a tie since it's taken during play.
+			const best = saved && live ? (live.at >= saved.at ? live : saved) : (live || saved);
+			const ignoredName = typeof data.ignored[k] === 'string' ? data.ignored[k] : null;
+			return { name: (c && c.name) || (inv && inv.name) || ignoredName || k, gold: best ? best.gold : null };
+		});
+	}
+
 	// WHAT: Builds the full view model for one SavedVariables file.
 	// WHY:  zoneGrouping = "continent" | "expansion" switches the Zones section's grouping;
 	//       sortBy = "name" | "level" orders rows within each group.
@@ -562,11 +580,9 @@
 		return {
 			canGroupByExpansion: zoneExpansions.size > 1,
 			chars,
-			// WHAT: Gold held by ignored (hidden) characters: [{ name, gold }].
+			// WHAT: Gold held by ignored (hidden) characters: [{ name, gold }], gold null when none is saved yet.
 			// WHY:  User: a bank alt is hidden from the table but its money still belongs in the gold total.
-			hiddenGold: Object.keys(data.ignored || {}).map(k => data.characters && data.characters[k])
-				.filter(c => c && c.stats && typeof c.stats.gold === 'number')
-				.map(c => ({ name: c.name || '?', gold: c.stats.gold })),
+			hiddenGold: hiddenGold(data),
 			raceGroups: groups,
 			totalRow: makeRow('total', 'Total', chars, ch => ch.global),
 			sections: [

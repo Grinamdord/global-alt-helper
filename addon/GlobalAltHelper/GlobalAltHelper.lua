@@ -1670,7 +1670,7 @@ local CHANGES = {
 		"Alts button in the Mail tasks window beside the mailbox: pick an alt instead of typing the name in To:.",
 		"Dashboard counts collected items like ATT does (Completionist: per item; Unique: per look).",
 		"Forget deleted characters from the dashboard (Characters... button), or with /gah forget.",
-		"Fixes: the mail checklist reads the reagent/profession bag and closes with the mailbox.",
+		"Fixes: the mail checklist reads the reagent/profession bag and closes with the mailbox; hidden bank alts' gold counts in the dashboard's gold total.",
 	} },
 }
 
