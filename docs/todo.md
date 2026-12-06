@@ -14,7 +14,15 @@ Ideas picked for upcoming releases (2026-12-05). Each one: what it is, and what 
 - [ ] Push the commits, build (`tools/build-release.ps1`), publish the GitHub release `v0.3.0` (both zips), upload the
       addon zip to CurseForge, and paste the new description.
 
+## 0.3.1
+- [x] Fix: looks collected under Forever's own appearance source numbers count as collected on the 🎯 lists and Sets
+      page (ItemScan.lua checks ATT's sources too).
+- [ ] Build, publish the GitHub release `v0.3.1` (both zips), upload the addon zip to CurseForge.
+
 ## After 0.3.0
+- [ ] "Look known through another item" (k = 1) is never set on Forever (0 of 10,265 items); look into
+      GetAllAppearanceSources there.
+- [ ] Items newer than the last item scan aren't on the 🎯 lists until `/gah scanitems` runs; consider a hint.
 - [ ] Check the update notice in game with a guild or group member on another version (needs a second player).
 - [ ] 0.4 ideas: an in-game collections window for sets; guild-only, opt-in community features.
 

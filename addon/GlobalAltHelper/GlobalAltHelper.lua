@@ -1677,7 +1677,7 @@ end
 -- WHAT: This code's version. Keep equal to the .toc's "## Version" (tools/build-release.ps1 checks).
 -- WHY:  WoW reads .toc files only at client start: after an update and a /reload, the game's metadata still reports
 --       the old version while the new code runs, so the code carries its own.
-local ADDON_VERSION = "0.3.0"
+local ADDON_VERSION = "0.3.1"
 
 -- WHAT: Every Lua file the .toc lists; each marks itself in ns.loadedFiles.
 -- WHY:  A file added by an update loads only after a full client restart, not /reload. A file on this list that
@@ -1689,6 +1689,9 @@ ns.loadedFiles["GlobalAltHelper.lua"] = true
 
 -- WHAT: Change notes per version, newest first: { version, { line, ... } }.
 local CHANGES = {
+	{ "0.3.1", {
+		"Fix: looks collected under WoW: Forever's own appearance numbers now count as collected on the dashboard's hunting lists and Sets page (some stayed \"missing\" while ATT showed them collected).",
+	} },
 	{ "0.3.0", {
 		"Click a character's box on the dashboard's Table page to see what ATT still lists as missing there (zones, dungeons, professions). Saved at each logout.",
 		"Update notice: a chat line when a guild or group member has a newer Global Alt Helper; the dashboard checks for new releases too.",
@@ -1700,7 +1703,7 @@ local CHANGES = {
 		"Alts button in the Mail tasks window beside the mailbox: pick an alt instead of typing the name in To:.",
 		"Dashboard counts collected items like ATT does (Completionist: per item; Unique: per look).",
 		"Forget deleted characters from the dashboard (Characters... button), or with /gah forget.",
-		"Fixes: the mail checklist reads the reagent/profession bag and closes with the mailbox; hidden bank alts' gold counts in the dashboard's gold total; looks collected under WoW: Forever's own appearance numbers now count as collected on the hunting lists and Sets page.",
+		"Fixes: the mail checklist reads the reagent/profession bag and closes with the mailbox; hidden bank alts' gold counts in the dashboard's gold total.",
 	} },
 }
 
