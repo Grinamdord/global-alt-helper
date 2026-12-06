@@ -28,3 +28,5 @@ docs/incidents/
 web/icons/
 # Python bytecode cache.
 __pycache__/
+# Test dependencies (npm install in tests/).
+tests/node_modules/

@@ -1,0 +1,196 @@
+-- Tests for ItemScan.lua against stand-in game/ATT APIs. Run via run.js with ADDON_FILE = ItemScan.lua.
+local fails, passes = 0, 0
+local function check(name, cond, detail)
+	if cond then passes = passes + 1 else fails = fails + 1; print("FAIL " .. name .. (detail ~= nil and (": " .. tostring(detail)) or "")) end
+end
+
+-- ---- WoW stand-ins ----
+GlobalAltHelper = {}
+local printed = {}
+local ns = {
+	InitDB = function() return GlobalAltHelper end,
+	Print = function(m) printed[#printed + 1] = m end,
+}
+local now = 100
+function GetTime() return now end
+function time() return 5000 end
+function date() return "2026-12-01 10:00" end
+function GetBuildInfo() return "1.60.1" end
+C_AddOns = { GetAddOnMetadata = function() return "5.4.19" end }
+local ticker
+C_Timer = { NewTicker = function(_, fn) ticker = { fn = fn, Cancel = function(self) self.cancelled = true end }; return ticker end }
+local handler
+function CreateFrame() return { RegisterEvent = function() end, SetScript = function(_, _, fn) handler = fn end } end
+local function fire(event, ...) handler(nil, event, ...) end
+local function tick(n) for _ = 1, (n or 1) do if ticker and not ticker.cancelled then ticker.fn() end end end
+
+-- WHAT: Item data. instant = {equipLoc, icon, classID, subClassID}; full = cached GetItemInfo data (nil = uncached).
+local instant, full, requested = {}, {}, {}
+local function item(id, equipLoc, classID, name, opts)
+	opts = opts or {}
+	instant[id] = { equipLoc, 1000 + id, classID, opts.sc or 1 }
+	if name then
+		full[id] = { name, "link", opts.q or 2, opts.il or 10, opts.rl or 5, "Armor", "Cloth", 1, equipLoc, 1000 + id, 1, classID, opts.sc or 1, 2, 0, opts.set or 0 }
+	end
+end
+C_Item = {
+	GetItemInfoInstant = function(id) local i = instant[id]; if i then return id, "t", "s", i[1], i[2], i[3], i[4] end end,
+	GetItemInfo = function(id) local f = full[id]; if f then return (table.unpack or unpack)(f) end end,
+	RequestLoadItemDataByID = function(id) requested[#requested + 1] = id end,
+}
+-- WHAT: Transmog: item -> appearance/source; owned sources.
+local looks, owned, shared = {}, {}, {}
+C_TransmogCollection = {
+	GetItemInfo = function(id) local l = looks[id]; if l then return l[1], l[2] end end,
+	PlayerHasTransmogItemModifiedAppearance = function(s) return owned[s] == true end,
+	GetAllAppearanceSources = function(ap) return shared[ap] or {} end,
+}
+
+-- ---- Stand-in ATT: root > category > zone > header > npc > item ----
+local root = { name = "ROOT" }
+local cat = { name = "Zones", parent = root }
+local zone = { text = "|cffffd200Elwynn Forest|r", parent = cat }
+local vendors = { name = "Vendors", parent = zone }
+local npc = { name = "Some Vendor", parent = vendors }
+local container = {}
+local function att(id) container[id] = { { itemID = id, parent = npc } } end
+AllTheThings = { SearchForFieldContainer = function(field) return field == "itemID" and container or nil end }
+
+-- Items:
+item(101, "INVTYPE_HAND", 4, "Disciple's Gloves", { q = 1, set = 0 });       att(101); looks[101] = { 11, 201 }; owned[201] = true
+item(102, "INVTYPE_CHEST", 4, "Disciple's Vest", { q = 2 });                att(102); looks[102] = { 12, 202 }; shared[12] = { 202, 299 }; owned[299] = true
+item(103, "INVTYPE_FEET", 4, "Valor Boots", { q = 3, set = 187 });          att(103); looks[103] = { 13, 203 }
+item(104, "INVTYPE_FINGER", 4, "Plain Ring", {});                            att(104)   -- no look
+item(105, "INVTYPE_BAG", 1, "Linen Bag", {});                                att(105)   -- bag: skipped
+item(106, "", 15, "Junk", {});                                               att(106)   -- not equippable: skipped
+item(107, "INVTYPE_WEAPON", 2, nil, {});                                     att(107); looks[107] = { 17, 207 }  -- uncached
+container[101.01] = container[101]                                                      -- same item, modded ID
+item(108, "INVTYPE_WAIST", 4, "Zone Belt", {}); container[108] = { { itemID = 108, parent = vendors } }  -- shallow path
+item(109, "INVTYPE_SHOULDER", 4, "Zone Pads", {}); container[109] = { { itemID = 109, parent = zone } }  -- under a zone: top category kept, root dropped
+
+local chunk = assert(loadfile(ADDON_FILE))
+chunk("GlobalAltHelper", ns)
+
+-- 1. ATT not ready: clear message, no scan.
+local realATT = AllTheThings; AllTheThings = nil
+ns.ScanItemsCommand("")
+check("no ATT: message", printed[#printed]:find("isn't available") ~= nil, printed[#printed])
+check("no ATT: no ticker", ticker == nil)
+AllTheThings = realATT
+
+-- 2. Start: wearable items queued; cached ones saved on the first tick, uncached one requested.
+ns.ScanItemsCommand("")
+check("started", printed[#printed]:find("7 wearable items to fetch") ~= nil, printed[#printed])
+tick()
+local items = GlobalAltHelper.itemDB.items
+check("gloves saved", items[101] and items[101].n == "Disciple's Gloves" and items[101].q == 1 and items[101].e == "HAND", items[101] and items[101].e)
+check("no set 0", items[101].set == nil)
+check("set ID kept", items[103] and items[103].set == 187)
+check("bag skipped", items[105] == nil)
+check("non-gear skipped", items[106] == nil)
+check("ring kept, no look", items[104] and items[104].ap == nil and items[104].k == nil)
+check("own look collected = 2", items[101].k == 2 and items[101].ap == 11)
+check("shared look collected = 1", items[102].k == 1)
+check("not collected = 0", items[103].k == 0)
+check("source path, no root/category, no colours", items[101].from and items[101].from[1] == "Elwynn Forest > Vendors > Some Vendor", items[101].from and items[101].from[1])
+check("top category kept", items[108] and items[108].from and items[108].from[1] == "Zones > Elwynn Forest > Vendors", items[108] and items[108].from and items[108].from[1])
+check("root dropped", items[109] and items[109].from and items[109].from[1] == "Zones > Elwynn Forest", items[109] and items[109].from and items[109].from[1])
+check("uncached requested once", #requested == 1 and requested[1] == 107, #requested)
+check("modded ID merged", (function() local n = 0; for _ in pairs(items) do n = n + 1 end; return n == 6 end)())
+
+-- 3. The server answers: saved, scan finishes.
+full[107] = { "Rusty Sword", "link", 0, 3, 1, "Weapon", "Swords", 1, "INVTYPE_WEAPON", 1107, 1, 2, 7, 1, 0, 0 }
+fire("GET_ITEM_INFO_RECEIVED", 107, true)
+check("answer saved", items[107] and items[107].n == "Rusty Sword" and items[107].sc == 7)
+tick()
+check("finished", printed[#printed]:find("finished: 7 items saved") ~= nil, printed[#printed])
+check("ticker stopped", ticker.cancelled == true)
+check("meta saved", GlobalAltHelper.itemDB.scannedAt == 5000 and GlobalAltHelper.itemDB.total == 7 and GlobalAltHelper.itemDB.gameVersion == "1.60.1")
+
+-- 4. Re-run: everything saved, nothing fetched; collected state refreshed.
+owned[203] = true
+requested = {}
+ns.ScanItemsCommand("")
+check("resume: nothing to fetch", printed[#printed]:find("already saved") ~= nil, printed[#printed])
+check("resume: refreshed collected", items[103].k == 2)
+check("resume: no requests", #requested == 0)
+
+-- 5. Request window: 30 uncached items -> 20 requests at once; timeouts retry, then give up.
+for id = 300, 329 do item(id, "INVTYPE_HEAD", 4, nil, {}); att(id) end
+ns.ScanItemsCommand("")
+tick()
+check("window of 20", #requested == 20, #requested)
+tick()
+check("still 20 while waiting", #requested == 20, #requested)
+now = now + 9; tick()                      -- 20 time out: re-requested (try 2); no room for more
+check("timed out re-requested", #requested == 40, #requested)
+now = now + 9; tick()                      -- try 3
+now = now + 9; tick()                      -- give up on the 20; the last 10 requested
+check("rest requested after giving up", #requested == 70, #requested)
+now = now + 9; tick(); now = now + 9; tick(); now = now + 9; tick()
+check("finished with misses", printed[#printed]:find("30 the server didn't answer") ~= nil, printed[#printed])
+check("missing count saved", GlobalAltHelper.itemDB.missing == 30)
+
+-- 6. Server says an item doesn't exist: dropped straight away.
+container = {}; for k in pairs(container) do container[k] = nil end
+AllTheThings.SearchForFieldContainer = function() return container end
+item(400, "INVTYPE_LEGS", 4, nil, {}); att(400)
+requested = {}
+ns.ScanItemsCommand("")
+tick()
+fire("GET_ITEM_INFO_RECEIVED", 400, false)
+tick()
+check("non-existent item finishes the scan", printed[#printed]:find("finished") ~= nil and printed[#printed]:find("1 the server") ~= nil, printed[#printed])
+
+-- 7. Stop mid-scan, then full rescan clears.
+item(401, "INVTYPE_LEGS", 4, nil, {}); att(401)
+ns.ScanItemsCommand("")
+ns.ScanItemsCommand("stop")
+check("stopped", printed[#printed]:find("stopped") ~= nil and printed[#printed]:find("didn't answer") == nil, printed[#printed])
+ns.ScanItemsCommand("stop")
+check("stop when idle", printed[#printed]:find("No item scan") ~= nil)
+GlobalAltHelper.itemDB.items[999] = { n = "Old" }
+ns.ScanItemsCommand("full")
+check("full clears", GlobalAltHelper.itemDB.items[999] == nil)
+ns.ScanItemsCommand("")
+check("already running", printed[#printed]:find("already running") ~= nil, printed[#printed])
+ns.ScanItemsCommand("stop")
+
+-- 8. Logout refreshes collected state; errors there are swallowed.
+container = {}; att(102); AllTheThings.SearchForFieldContainer = function() return container end
+GlobalAltHelper.itemDB.items[102] = { n = "Disciple's Vest", ap = 12, k = 0 }
+fire("PLAYER_LOGOUT")
+check("logout refresh", GlobalAltHelper.itemDB.items[102].k == 1)
+local realT = C_TransmogCollection.GetItemInfo
+C_TransmogCollection.GetItemInfo = function() error("boom") end
+local ok = pcall(fire, "PLAYER_LOGOUT")
+check("logout never errors", ok)
+C_TransmogCollection.GetItemInfo = realT
+
+-- 9. Status.
+ns.ScanItemsCommand("status")
+check("status", printed[#printed]:find("Item database: %d+ items saved") ~= nil, printed[#printed])
+
+-- 10. Progress for the options window: live while running (saved before + this run), totals when idle; the window
+--     is told on start, every step and at the end.
+local notified = 0
+ns.OnItemScanProgress = function() notified = notified + 1 end
+container = {}; att(102); item(500, "INVTYPE_CHEST", 4, nil, {}); att(500)
+AllTheThings.SearchForFieldContainer = function() return container end
+ns.ScanItemsCommand("")
+local p = ns.ItemScanProgress()
+check("progress running", p.running == true and p.done == 1 and p.total == 2, p.done .. "/" .. tostring(p.total))
+check("notified on start", notified == 1, notified)
+tick()
+check("notified on step", notified == 2, notified)
+full[500] = { "New Chest", "link", 2, 10, 5, "Armor", "Cloth", 1, "INVTYPE_CHEST", 1500, 1, 4, 1, 2, 0, 0 }
+fire("GET_ITEM_INFO_RECEIVED", 500, true)
+tick()
+p = ns.ItemScanProgress()
+check("progress idle", p.running == false and p.done >= 2 and p.looks >= 1 and p.scannedAt == 5000, p.done)
+check("notified on finish", notified == 3, notified)
+ns.OnItemScanProgress = function() error("ui broke") end
+local ok2 = pcall(ns.ScanItemsCommand, "")
+check("UI error never breaks the scan", ok2)
+print(passes .. " passed, " .. fails .. " failed")
+

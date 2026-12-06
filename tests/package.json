@@ -1,0 +1,11 @@
+{
+  "name": "globalalthelper-tests",
+  "private": true,
+  "description": "Tests for Global Alt Helper. Run: npm install (once, here), then node run-all.js. JSON has no comments: fengari is the Lua 5.x engine tests/lua/run.js uses to run the addon's Lua files under Node.",
+  "scripts": {
+    "test": "node run-all.js"
+  },
+  "devDependencies": {
+    "fengari": "0.1.5"
+  }
+}
