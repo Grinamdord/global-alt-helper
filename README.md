@@ -132,7 +132,8 @@ Third-party content, not covered by the MIT license:
 
 ## Releasing
 
-1. Bump `## Version:` in `addon/GlobalAltHelper/GlobalAltHelper.toc`.
+1. Bump `## Version:` in `addon/GlobalAltHelper/GlobalAltHelper.toc`, `ADDON_VERSION` in `GlobalAltHelper.lua` (add its change notes to `CHANGES`) and `DASHBOARD_VERSION` in `web/serve.py`. The build checks that all three match.
+   - Publish the GitHub release with the tag `v<version>` at the same time as the CurseForge upload. The dashboard's update banner reads GitHub's latest release.
 2. If `art/icon.svg` changed: `powershell -ExecutionPolicy Bypass -File tools\build-art.ps1`. This writes `addon/GlobalAltHelper/media/icon.tga`, `art/curseforge-logo.png` and `web/icon.svg`.
 3. Run `node tools\check-builds.js`. It fails if a class in the tree data has no builds, or if a build has an unknown talent, the wrong number of points, or points out of legal order.
 4. Run `powershell -ExecutionPolicy Bypass -File tools\build-release.ps1`. It writes two zips into `dist/`:

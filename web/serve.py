@@ -529,6 +529,57 @@ class NpcMaps:
 NPC_MAPS = NpcMaps()
 
 
+# WHAT: This dashboard's version. Keep equal to the addon .toc's "## Version" (tools/build-release.ps1 checks).
+# WHY:  The update banner compares it with the latest release; both programs are released together.
+DASHBOARD_VERSION = "0.3.0"
+# WHAT: GitHub's "latest release" answer for the project (public, no key). Every release is published there and on
+#       CurseForge at the same time, so its tag is the current version.
+# WHY:  User request: a notice when the addon is out of date. CurseForge's own API needs a private key, which can't
+#       ship in a public download. Nothing about the player is sent; the answer is kept for 6 hours (1 hour after a
+#       failure) so the page's checks never reach GitHub's limit for anonymous requests (60 an hour).
+RELEASE_URL = "https://api.github.com/repos/Grinamdord/global-alt-helper/releases/latest"
+RELEASE_TTL_OK, RELEASE_TTL_FAIL = 6 * 3600, 3600
+RELEASE_TAG_RE = re.compile(r"v?(\d+\.\d+\.\d+)")
+
+
+class LatestRelease:
+    """WHAT: {"latest": "0.4.0" | None, "url": release page | None, "dashboard": DASHBOARD_VERSION}, cached in memory."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.answer, self.at = None, 0
+
+    @staticmethod
+    def _fetch():
+        """WHAT: (version, page url) of the latest release, or (None, None) when GitHub can't be reached or answers oddly."""
+        import urllib.error
+        import urllib.request
+        req = urllib.request.Request(RELEASE_URL, headers={"User-Agent": UA["User-Agent"], "Accept": "application/vnd.github+json"})
+        try:
+            with urllib.request.urlopen(req, timeout=15) as r:
+                data = json.loads(r.read().decode("utf-8", "replace"))
+        except (urllib.error.URLError, OSError, ValueError):
+            return None, None
+        m = RELEASE_TAG_RE.fullmatch(str(data.get("tag_name") or "")) if isinstance(data, dict) else None
+        if not m:
+            return None, None
+        url = data.get("html_url")
+        # WHAT: Only a link on GitHub's own site is passed on. WHY: The page shows it as a link.
+        return m.group(1), url if isinstance(url, str) and url.startswith("https://github.com/") else None
+
+    def get(self):
+        import time
+        with self.lock:
+            ttl = RELEASE_TTL_OK if self.answer and self.answer.get("latest") else RELEASE_TTL_FAIL
+            if self.answer is None or time.time() - self.at > ttl:
+                latest, url = self._fetch()
+                self.answer, self.at = {"latest": latest, "url": url, "dashboard": DASHBOARD_VERSION}, time.time()
+            return self.answer
+
+
+LATEST_RELEASE = LatestRelease()
+
+
 class Handler(http.server.SimpleHTTPRequestHandler):
     """WHAT: Static files from WEB_DIR plus two read-only API routes.
     WHY:  SimpleHTTPRequestHandler already confines static paths to `directory`; the API only ever opens paths that
@@ -629,6 +680,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             raw = (query.get("ids") or [""])[0]
             ids = [int(x) for x in raw.split(",") if x.isdigit() and 0 < int(x) < 10_000_000]
             return self.send_json(ITEM_SOURCES.get(ids))
+        if path == "/api/latest-release":
+            # WHAT: The latest released version and this dashboard's version (see LatestRelease).
+            return self.send_json(LATEST_RELEASE.get())
         if path == "/api/character-media":
             # WHAT: Render/portrait image links for ?name=<in-game name> (see BlizzardMedia).
             import urllib.parse

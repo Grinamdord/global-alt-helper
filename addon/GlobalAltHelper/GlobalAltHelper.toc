@@ -36,3 +36,5 @@ Upgrades.lua
 ItemScan.lua
 MailTasks.lua
 Kills.lua
+MissingList.lua
+VersionCheck.lua

@@ -174,6 +174,13 @@
 				const sv = LuaSV.parseSavedVariables(f.text).GlobalAltHelper;
 				if (!sv) continue;
 				merged.meta = merged.meta || sv.meta;
+				// WHAT: Addon versions for the update banner: the installed one (config.lastVersion, set at each login) and
+				//       the newest other players' copies announced in game (config.newestSeen, VersionCheck.lua); newest wins.
+				// WHY:  incident-011 / incident-026: a field not copied here never reaches the served dashboard.
+				const cfg = sv.config || {};
+				const newer = (a, b) => (!a ? b : !b ? a : AttModel.compareVersions(a, b) >= 0 ? a : b);
+				merged.addonVersion = newer(merged.addonVersion, cfg.lastVersion);
+				merged.newestSeen = newer(merged.newestSeen, cfg.newestSeen);
 				// WHAT: Union of every account's ignore list.
 				Object.assign(merged.ignored, sv.ignored || {});
 				// WHAT: Each account's log of account-wide collections, keyed like ch._src.
@@ -183,6 +190,10 @@
 					// WHAT: Remember which file (= WoW account) the entry came from.
 					// WHY:  Account-wide collection counts are per account; staleness only compares within one account.
 					ch._src = f.path;
+					// WHAT: The headings of this file's missing lists (MissingList.lua), kept with the character.
+					// WHY:  A list's heading numbers index its own file's attHeads; with several account files the lists
+					//       can't share one pooled heading list (missing-view.js reads raw._heads first).
+					if (sv.attHeads) ch._heads = sv.attHeads;
 					const prev = merged.characters[key];
 					if (!prev || (ch.lastUpdated || 0) > (prev.lastUpdated || 0)) merged.characters[key] = ch;
 				}
@@ -203,6 +214,10 @@
 					// WHAT: Mailbox: the newest read wins; sent-mail records from every file are kept (each file's
 					//       sender wrote its own), once each. WHY: crafting-view.js drops those older than the read.
 					if ((inv.mailAt || 0) >= (into.mailAt || 0) && inv.mail) { into.mail = inv.mail; into.mailAt = inv.mailAt; }
+					// WHAT: Gold, saved with each bag read (Inventory.lua): goes with the newest bag read.
+					// WHY:  The gold total's hidden characters (model.js hiddenGold). incident-026: a field left out here never
+					//       reaches the served dashboard, even though the file has it.
+					if (typeof inv.money === 'number' && (inv.bagsAt || 0) >= (into.moneyAt || 0)) { into.money = inv.money; into.moneyAt = inv.bagsAt || 0; }
 					const inc = Array.isArray(inv.incoming) ? inv.incoming : Object.values(inv.incoming || {});
 					if (inc.length) {
 						// WHAT: Skip only records an earlier file already gave. WHY: Two mails within one second in the
@@ -212,6 +227,9 @@
 					}
 				}
 				Object.assign(merged.itemNames, sv.itemNames || {});
+				// WHAT: Names of the things in the missing lists (MissingList.lua), pooled: a key names the same thing in
+				//       every file. WHY: incident-011 / incident-026: a section not copied here never reaches the dashboard.
+				merged.attThings = Object.assign(merged.attThings || {}, sv.attThings || {});
 				// WHAT: Item types (Inventory.lua, for the Storage view's rules). WHY: A new top-level section must be copied
 				//       here or the served dashboard never sees it (incident-011).
 				Object.assign(merged.itemInfo, sv.itemInfo || {});
@@ -312,6 +330,33 @@
 		return '';
 	}
 
+	// WHAT: The "new version" banner (model.js updateNotice), on every view; '' when current or dismissed for this version.
+	// WHY:  User request: a notice when Global Alt Helper is out of date. The addon updates through CurseForge; the
+	//       dashboard is a download from the GitHub release. Dismissing hides it until an even newer version comes out.
+	const CURSEFORGE_URL = 'https://www.curseforge.com/wow/addons/global-alt-helper';
+	function updateBannerHtml() {
+		const datas = Object.values(state.tabs).map(t => t.data).filter(Boolean);
+		const pick = f => datas.map(f).filter(Boolean).reduce((a, b) => (!a || AttModel.compareVersions(b, a) > 0 ? b : a), null);
+		const n = AttModel.updateNotice(state.release, pick(d => d.addonVersion), pick(d => d.newestSeen));
+		if (!n || localStorage.getItem('gah.updateDismissed') === n.latest) return '';
+		const parts = [];
+		if (n.addon) parts.push(`the addon (you have ${esc(n.addonVersion)}): update it in the CurseForge app or from ` +
+			`<a href="${CURSEFORGE_URL}" target="_blank" rel="noopener">its CurseForge page</a>, then restart the game`);
+		if (n.dashboard) parts.push(`this dashboard (you have ${esc(n.dashboardVersion)}): download it from ` +
+			(n.url ? `<a href="${esc(n.url)}" target="_blank" rel="noopener">the release page</a>` : 'the GitHub release page'));
+		return `<div class="link-banner update"><b>⬆ Global Alt Helper ${esc(n.latest)} is out.</b> Update ${parts.join('; and ')}. ` +
+			`<button class="update-dismiss" data-update-dismiss="${esc(n.latest)}">Hide</button></div>`;
+	}
+
+	// WHAT: Asks serve.py for the latest release (it asks GitHub at most every 6 hours), then redraws the banner.
+	async function checkRelease() {
+		try {
+			state.release = await (await fetch('/api/latest-release', { cache: 'no-store' })).json();
+			const linkbar = document.getElementById('linkbar');
+			if (linkbar) linkbar.innerHTML = linkBannerHtml() + updateBannerHtml();
+		} catch (e) { /* offline or old server: no banner */ }
+	}
+
 	// WHAT: Reads the tab's remembered file handle (asking for permission only if `interactive`).
 	// WHY:  Browsers require a click before re-granting file access after a restart; on silent refreshes we just
 	//       mark the tab as needing a "Reconnect" click instead.
@@ -377,19 +422,22 @@
 	// ------------------------------------------------------------------------------------------------
 
 	// WHAT: Renders one percentage cell (heat-mapped), or "—" when nothing is collectible.
-	function pctCell(c, extraClass, extraHtml) {
-		const cls = extraClass ? ' ' + extraClass : '';
+	// WHAT: `attrs` = extra attributes, e.g. missing-view.js's click target (data-miss...) on single-character boxes.
+	function pctCell(c, extraClass, extraHtml, attrs) {
+		const cls = (extraClass ? ' ' + extraClass : '') + (attrs ? ' miss-click' : '');
+		attrs = attrs || '';
 		// WHAT: Nothing collectible for this character (0/0): green cell with "—" and a 0/0 tooltip.
 		// WHY:  User preference: "nothing to collect" reads as done, not as missing data (e.g. Blackrock Mountain for a
 		//       Mage/Warlock, Undercity for Alliance). Profession cells don't use this (empty there = no profession).
-		if (!c || c.percent == null) return `<td class="pct none${cls}" style="background:${heat(100)}" title="0 / 0 — nothing to collect">—</td>`;
-		return `<td class="pct${cls}" style="background:${heat(c.percent)}" title="${c.progress} / ${c.total}">${fmtPct(c.percent)}${extraHtml || ''}</td>`;
+		if (!c || c.percent == null) return `<td class="pct none${(extraClass ? ' ' + extraClass : '')}" style="background:${heat(100)}" title="0 / 0 — nothing to collect">—</td>`;
+		return `<td class="pct${cls}" style="background:${heat(c.percent)}" title="${c.progress} / ${c.total}${attrs ? ' — click for the list' : ''}"${attrs}>${fmtPct(c.percent)}${extraHtml || ''}</td>`;
 	}
 
 	// WHAT: Renders a profession cell: icon, name, rank, percentage.
 	// WHY:  Primary rows differ per character, so each cell names its profession.
-	function profCell(c, extraClass) {
-		const cls = extraClass ? ' ' + extraClass : '';
+	function profCell(c, extraClass, attrs) {
+		const cls = (extraClass ? ' ' + extraClass : '') + (c && attrs ? ' miss-click' : '');
+		attrs = attrs || '';
 		// WHAT: Profession not known in this slot: green "—", like 0/0 zones.
 		// WHY:  User wants it consistent: nothing to collect reads as done, whether it's a zone or a profession.
 		if (!c) return `<td class="pct none${cls}" style="background:${heat(100)}" title="No profession here — nothing to collect">—</td>`;
@@ -407,11 +455,12 @@
 		// WHY:  User wants the recipe count on hover; the cell itself shows level + % to stay compact.
 		const tip = `${c.name}` +
 			(rankText ? `\nSkill: ${rankText}` : '') +
-			`\nCollected (recipes etc.): ${c.progress} / ${c.total}` + (c.percent != null ? ` (${fmtPct(c.percent)})` : '');
+			`\nCollected (recipes etc.): ${c.progress} / ${c.total}` + (c.percent != null ? ` (${fmtPct(c.percent)})` : '') +
+			(attrs ? '\nClick for the list' : '');
 		// WHAT: Compact grid inside the cell: icon | level/cap | %. The profession name is in the hover text.
 		// WHY:  Columns must stay narrow for many characters (user request); the icon identifies the profession, and
 		//       fixed slots keep level/cap and % aligned across rows.
-		return `<td class="prof${cls}"${style} title="${esc(tip)}"><div class="prof-grid">` +
+		return `<td class="prof${cls}"${style} title="${esc(tip)}"${attrs}><div class="prof-grid">` +
 			(PROF_ICONS[c.skillID] ? `<img src="https://wow.zamimg.com/images/wow/icons/medium/${PROF_ICONS[c.skillID]}.jpg" alt="${esc(c.name)}" onerror="this.style.visibility='hidden'">` : '<img alt="" style="visibility:hidden">') +
 			`${rank}${pct || '<span class="p"></span>'}</div></td>`;
 	}
@@ -490,10 +539,15 @@
 				return pctCell(sumCells(col.idxs.map(i => row.cells[i])), cls);
 			}
 			const c = row.cells[col.idx];
-			if (row.profession) return profCell(c, cls);
+			// WHAT: Click target for the missing-things panel (missing-view.js): single boxes only (zone, sub-zone,
+			//       dungeon / raid, profession), not group headers (continent / expansion sums) or collapsed races.
+			const miss = (kind, id, label) => (window.AttMissView && c ? AttMissView.cellAttrs(col.idx, kind, id, label) : '');
+			if (row.profession) return profCell(c, cls, c && c.skillID != null ? miss('p', c.skillID, c.name) : '');
 			// WHAT: Pin marker on the zone the character was in at the last scan.
 			const here = row.mapID != null && model.chars[col.idx].currentZone === row.mapID ? '<span class="here" title="Here at last scan">◉</span>' : '';
-			return pctCell(c, cls, here);
+			const single = opts.cls !== 'group';
+			const attrs = !single ? '' : row.mapID != null ? miss('z', row.mapID, row.label) : row.instanceID != null ? miss('i', row.instanceID, row.label) : '';
+			return pctCell(c, cls, here, attrs);
 		}).join('');
 		const tag = row.tag ? `<span class="tag">${esc(row.tag)}</span>` : '';
 		// WHAT: Recommended level badge ("10–20", or "60" when min = max).
@@ -767,7 +821,7 @@
 
 		// WHAT: Connection banner (server stopped / page opened without it), on every view.
 		const linkbar = document.getElementById('linkbar');
-		if (linkbar) linkbar.innerHTML = linkBannerHtml();
+		if (linkbar) linkbar.innerHTML = linkBannerHtml() + updateBannerHtml();
 
 		// WHAT: Content: table, or instructions / error.
 		const content = document.getElementById('content');
@@ -775,6 +829,8 @@
 		if (window.AttViewer && !(model && (view === 'sets' || view === 'weapons'))) AttViewer.close();
 		// WHAT: The hunting panel belongs to the Table view; it follows new data there and closes elsewhere.
 		if (window.AttHuntView) AttHuntView.sync(model, !!(model && model.chars.length && view === 'table'));
+		// WHAT: Same for the missing-things panel (missing-view.js).
+		if (window.AttMissView) AttMissView.sync(model, !!(model && model.chars.length && view === 'table'));
 		if (model && view === 'storage' && window.AttStorageView) {
 			// WHAT: Storage view (storage-view.js): storage roles and rules, the organizing mail, "Copy for game".
 			content.innerHTML = AttStorageView.html(model, tabId);
@@ -859,8 +915,13 @@
 			if (window.AttReported && AttReported.handleClick(ev.target, d && d.itemDB ? d.itemDB.items : null)) { render(); return; }
 		}
 		if (window.AttHuntView && AttHuntView.handleClick(ev.target, document.getElementById('content').model)) return;
+		// WHAT: A single box on the Table page opens what's missing there (missing-view.js); its panel's close button too.
+		if (window.AttMissView && AttMissView.handleClick(ev.target, document.getElementById('content').model)) return;
 		// WHAT: Toolbar "Stop": asks, then tells the server to stop (serve.py /api/shutdown); the page shows the
 		//       "server stopped" banner and reconnects by itself if it's started again.
+		// WHAT: "Hide" on the update banner: remember the version so the banner stays hidden until a newer one.
+		const hide = ev.target.closest('[data-update-dismiss]');
+		if (hide) { localStorage.setItem('gah.updateDismissed', hide.dataset.updateDismiss); render(); return; }
 		if (ev.target.closest('#srv-stop')) {
 			if (!confirm('Stop the dashboard server? Start it again with Start Dashboard.cmd.')) return;
 			fetch('/api/shutdown', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-AttSum': '1' }, body: '{}' })
@@ -948,6 +1009,8 @@
 	// WHAT: Talents editor: typing a build name, and right-click to remove a talent's last point.
 	document.addEventListener('input', ev => {
 		AttTalentView.handleInput(ev.target); AttCraftView.handleInput(ev.target); AttSetsView.handleInput(ev.target, state.active);
+		// WHAT: Search box in the missing-things panel (missing-view.js).
+		if (window.AttMissView) AttMissView.handleInput(ev.target);
 		// WHAT: The Weapons search's first keystroke re-renders (the page shows one batch until a search needs them all);
 		//       focus and caret go back into the box so typing carries on.
 		if (AttWeaponsView.handleInput(ev.target, state.active) === 'render') {
@@ -960,6 +1023,9 @@
 	document.addEventListener('contextmenu', ev => {
 		if (AttTalentView.handleContextMenu(ev.target)) { ev.preventDefault(); render(); }
 	});
+	// WHAT: A heading folded or unfolded in the missing-things panel. WHY: 'toggle' doesn't bubble, so it's caught on the
+	//       way down; the panel remembers it so a data refresh doesn't reopen it.
+	document.addEventListener('toggle', ev => { if (window.AttMissView) AttMissView.handleToggle(ev.target); }, true);
 
 	// WHAT: Escape closes the Characters dialog.
 	document.addEventListener('keydown', ev => {
@@ -1039,6 +1105,9 @@
 					await pollServer();
 					render();
 					setInterval(pollServer, 5000);
+					// WHAT: Release check now and every hour (the server itself asks GitHub at most every 6 hours).
+					checkRelease();
+					setInterval(checkRelease, 3600 * 1000);
 					return;
 				}
 			} catch (e) { /* not serve.py — fall through to file picking */ }

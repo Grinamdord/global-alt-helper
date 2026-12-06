@@ -598,6 +598,8 @@
 			itemDB: data.itemDB || null,
 			// WHAT: Kill counts and drops per mob and zone (Kills.lua), for the hunting lists' drop rates.
 			kills: data.kills || null,
+			// WHAT: Shared names and headings of the per-character missing lists (MissingList.lua; missing-view.js).
+			missing: { names: data.attThings || {}, heads: data.attHeads || [] },
 			// WHAT: Raw crafting data for the Crafting view (crafting-view.js), passed through untouched.
 			// WHY:  It covers ignored characters too (the bank alt holds the materials), unlike `chars`.
 			crafting: {
@@ -610,7 +612,25 @@
 	}
 
 	// NOTE: raceRank / FACTION_ORDER are shared so the Crafting view groups races in the same order as the table.
-	const api = { buildModel, percent, restedOf, CLASS_COLORS, raceRank, FACTION_ORDER };
+	// WHAT: What the update banner should say. release = serve.py's /api/latest-release answer ({latest, url, dashboard});
+	//       addon = the newest addon version in the saved files (config.lastVersion); seen = the newest version other
+	//       players' copies announced in game (config.newestSeen, VersionCheck.lua). Returns null when all is current,
+	//       else { latest, addon: true if the addon is older, dashboard: true if the dashboard is older, url }.
+	// WHY:  User request: a notice when Global Alt Helper is out of date. The newest of the online release and the
+	//       in-game hint wins, so the notice works offline too. Pure, so tests cover it without a browser.
+	function updateNotice(release, addon, seen) {
+		const r = release || {};
+		const known = [r.latest, seen].filter(v => typeof v === 'string' && /^\d+\.\d+\.\d+$/.test(v));
+		if (!known.length) return null;
+		const latest = known.reduce((a, b) => compareVersions(a, b) >= 0 ? a : b);
+		const addonOld = !!addon && compareVersions(addon, latest) < 0;
+		const dashOld = !!r.dashboard && compareVersions(r.dashboard, latest) < 0;
+		if (!addonOld && !dashOld) return null;
+		return { latest, addon: addonOld, dashboard: dashOld, addonVersion: addon || null, dashboardVersion: r.dashboard || null,
+			url: latest === r.latest ? (r.url || null) : null };
+	}
+
+	const api = { buildModel, percent, restedOf, CLASS_COLORS, raceRank, FACTION_ORDER, updateNotice, compareVersions };
 	if (typeof module !== 'undefined' && module.exports) module.exports = api;
 	else root.AttModel = api;
 })(typeof window !== 'undefined' ? window : globalThis);

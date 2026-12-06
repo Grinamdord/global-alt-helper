@@ -399,6 +399,15 @@ local function ScanDatabase(app)
 	for _, e in ipairs(zoneEntries) do e.group.progress, e.group.total = 0, 0 end
 	for _, e in ipairs(instanceEntries) do e.group.progress, e.group.total = 0, 0 end
 	for _, g in ipairs(professionGroups) do g.progress, g.total = 0, 0 end
+	-- WHAT: Also zero everything below them when the missing lists are collected (MissingList.lua).
+	-- WHY:  The lists read the numbers of every group, not just the rows; a group this character's filters skip would
+	--       otherwise keep numbers from an earlier pass and be listed as missing. Skipped when the file isn't loaded
+	--       (an update adds it; new files load only after a full game restart).
+	if ns.MissingReset then
+		local tops = { zonesCat, instancesCat }
+		for _, g in ipairs(professionGroups) do tops[#tops + 1] = g end
+		ns.MissingReset(tops)
+	end
 
 	local ok, err = pcall(app.TopLevelUpdateGroup, root)
 	if not ok then return nil, "Database update failed: " .. tostring(err) end
@@ -464,11 +473,28 @@ local function ScanDatabase(app)
 		professions[skillID] = record
 	end
 
+	-- WHAT: What's still missing in each zone, instance and profession, read from this same update pass.
+	-- WHY:  The dashboard's Table page lists them when a box is clicked (user request: "a list like what ATT shows me
+	--       in game"). Every zone group is passed, so a zone's list stops at its sub-zones (each has its own list).
+	--       pcall: the lists are extra; a failure must never lose the percentages.
+	local missing
+	if ns.MissingCollect then
+		local containers = {}
+		for _, e in ipairs(zoneEntries) do containers[#containers + 1] = { kind = "z", id = e.group.mapID, group = e.group } end
+		for _, e in ipairs(instanceEntries) do
+			if instances[e.group.instanceID] then containers[#containers + 1] = { kind = "i", id = e.group.instanceID, group = e.group } end
+		end
+		for _, g in ipairs(professionGroups) do containers[#containers + 1] = { kind = "p", id = g.professionID, group = g } end
+		local okM, m = pcall(ns.MissingCollect, InitDB(), containers)
+		missing = okM and m or nil
+	end
+
 	return {
 		global = MakeRecord(nil, root),
 		zones = zones,
 		instances = instances,
 		professions = professions,
+		missing = missing,
 	}
 end
 
@@ -1092,6 +1118,8 @@ local function WriteCharacter(app, result, reason)
 		zones = result.zones,
 		instances = result.instances,
 		professions = result.professions,
+		-- WHAT: Missing things per zone / instance / profession (MissingList.lua); nil until that file is loaded.
+		missing = result.missing,
 		-- WHAT: Staleness signals (see CountAccountWide / GetATTVersion). pcall: a failure only loses the signal.
 		attVersion = GetATTVersion(),
 		accountWide = (function() local ok, n = pcall(CountAccountWide, app); return ok and n or nil end)(),
@@ -1655,13 +1683,15 @@ local ADDON_VERSION = "0.3.0"
 -- WHY:  A file added by an update loads only after a full client restart, not /reload. A file on this list that
 --       didn't mark itself = the update is only half loaded, so the window says to restart. Works for any future
 --       release without a per-release "restart needed" flag. Keep in step with the .toc (build-release.ps1 checks).
-local ADDON_FILES = { "GlobalAltHelper.lua", "Inventory.lua", "Crafting.lua", "Upgrades.lua", "ItemScan.lua", "MailTasks.lua", "Kills.lua" }
+local ADDON_FILES = { "GlobalAltHelper.lua", "Inventory.lua", "Crafting.lua", "Upgrades.lua", "ItemScan.lua", "MailTasks.lua", "Kills.lua", "MissingList.lua", "VersionCheck.lua" }
 ns.loadedFiles = ns.loadedFiles or {}
 ns.loadedFiles["GlobalAltHelper.lua"] = true
 
 -- WHAT: Change notes per version, newest first: { version, { line, ... } }.
 local CHANGES = {
 	{ "0.3.0", {
+		"Click a character's box on the dashboard's Table page to see what ATT still lists as missing there (zones, dungeons, professions). Saved at each logout.",
+		"Update notice: a chat line when a guild or group member has a newer Global Alt Helper; the dashboard checks for new releases too.",
 		"Hunting lists: zones on the dashboard show how many looks are left from zone drops and rare mobs; click for the list with each mob's map.",
 		"Kill counts: the addon counts the mobs you loot and what dropped, so the hunting lists show kills and drop rates per mob.",
 		"Storage alts: set a character per material type on the dashboard's Storage page; it lists what to mail where.",

@@ -30,6 +30,8 @@
 	<aside class="v3" id="viewer3d" hidden></aside>
 	<!-- WHAT: Table view's hunting panel (hunt-view.js). WHY: Outside #content so data polling doesn't reset it. -->
 	<aside class="v3 hunt" id="huntpanel" hidden></aside>
+	<!-- WHAT: Table view's "what's missing" panel (missing-view.js), opened by clicking a box. Same space as the hunting panel. -->
+	<aside class="v3 hunt miss" id="misspanel" hidden></aside>
 	<!-- WHAT: Fallback file input for browsers without the File System Access API (e.g. Firefox).
 	     WHY:  Still lets the dashboard work there, though the file must be picked again on each visit. -->
 	<input type="file" id="fallback-input" accept=".lua" hidden>
@@ -55,6 +57,8 @@
 	<!-- WHAT: Table view's hunting lists: missing looks per zone from zone drops and rare mobs. -->
 	<script src="hunting.js"></script>
 	<script src="hunt-view.js"></script>
+	<!-- WHAT: Table view's "what's missing" panel: click a box for ATT's missing list there (addon MissingList.lua). -->
+	<script src="missing-view.js"></script>
 	<!-- WHAT: Weapons view: weapon / shield / off-hand looks grouped from the same item scan. -->
 	<script src="weapons.js"></script>
 	<script src="weapons-view.js"></script>

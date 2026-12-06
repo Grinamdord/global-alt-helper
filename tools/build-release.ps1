@@ -52,7 +52,7 @@ function Assert-ZipClean([string]$zipPath, [string[]]$allowed) {
 }
 
 # ---- Addon zip: the GlobalAltHelper folder exactly as it goes into Interface\AddOns ----
-$addonFiles = @('GlobalAltHelper.toc', 'GlobalAltHelper.lua', 'Inventory.lua', 'Crafting.lua', 'Upgrades.lua', 'ItemScan.lua', 'MailTasks.lua', 'Kills.lua', 'media\icon.tga')
+$addonFiles = @('GlobalAltHelper.toc', 'GlobalAltHelper.lua', 'Inventory.lua', 'Crafting.lua', 'Upgrades.lua', 'ItemScan.lua', 'MailTasks.lua', 'Kills.lua', 'MissingList.lua', 'VersionCheck.lua', 'media\icon.tga')
 # WHAT: Every code file the TOC loads must be in the list above.
 # WHY:  A file the TOC names but the zip lacks makes the released addon fail to load it (Crafting.lua nearly shipped
 #       that way); this catches the next new file automatically.
@@ -64,7 +64,10 @@ foreach ($f in $tocFiles) { if ($addonFiles -notcontains $f) { throw "The TOC lo
 $mainLua = Get-Content (Join-Path $addonDir 'GlobalAltHelper.lua') -Raw
 $codeVer = [regex]::Match($mainLua, 'local ADDON_VERSION = "([^"]+)"').Groups[1].Value
 if ($codeVer -ne $version) { throw "GlobalAltHelper.lua ADDON_VERSION is '$codeVer' but the TOC says '$version'" }
-$listLine = [regex]::Match($mainLua, 'local ADDON_FILES = \{([^}]*)\}').Groups[1].Value
+# WHAT: The dashboard's own version (serve.py) must match too. WHY: Its update banner compares it with the latest release.
+$serveVer = [regex]::Match((Get-Content (Join-Path $root 'web\serve.py') -Raw), 'DASHBOARD_VERSION = "([^"]+)"').Groups[1].Value
+if ($serveVer -ne $version) { throw "web/serve.py DASHBOARD_VERSION is '$serveVer' but the TOC says '$version'" }
+$listLine =[regex]::Match($mainLua, 'local ADDON_FILES = \{([^}]*)\}').Groups[1].Value
 $codeFiles = [regex]::Matches($listLine, '"([^"]+)"') | ForEach-Object { $_.Groups[1].Value }
 if ((@($codeFiles) -join ',') -ne (@($tocFiles) -join ',')) { throw "GlobalAltHelper.lua ADDON_FILES ($($codeFiles -join ', ')) doesn't match the TOC ($($tocFiles -join ', '))" }
 if ($mainLua -notmatch ('\{ "' + [regex]::Escape($version) + '", \{')) { throw "No change notes for $version in GlobalAltHelper.lua CHANGES" }
@@ -73,7 +76,7 @@ $addonZip = Join-Path $dist "GlobalAltHelper-$version.zip"
 $addonEntries = @($addonFiles | ForEach-Object { @{ Src = (Join-Path $addonDir $_); Dst = "GlobalAltHelper/$_" } }) +
 	@(@{ Src = (Join-Path $root 'LICENSE'); Dst = 'GlobalAltHelper/LICENSE' })
 New-Zip $addonZip $addonEntries
-Assert-ZipClean $addonZip @('GlobalAltHelper/GlobalAltHelper.toc', 'GlobalAltHelper/GlobalAltHelper.lua', 'GlobalAltHelper/Inventory.lua', 'GlobalAltHelper/Crafting.lua', 'GlobalAltHelper/Upgrades.lua', 'GlobalAltHelper/ItemScan.lua', 'GlobalAltHelper/MailTasks.lua', 'GlobalAltHelper/Kills.lua', 'GlobalAltHelper/media/icon.tga', 'GlobalAltHelper/LICENSE')
+Assert-ZipClean $addonZip @('GlobalAltHelper/GlobalAltHelper.toc', 'GlobalAltHelper/GlobalAltHelper.lua', 'GlobalAltHelper/Inventory.lua', 'GlobalAltHelper/Crafting.lua', 'GlobalAltHelper/Upgrades.lua', 'GlobalAltHelper/ItemScan.lua', 'GlobalAltHelper/MailTasks.lua', 'GlobalAltHelper/Kills.lua', 'GlobalAltHelper/MissingList.lua', 'GlobalAltHelper/VersionCheck.lua','GlobalAltHelper/media/icon.tga', 'GlobalAltHelper/LICENSE')
 
 # ---- Dashboard zip: web/ (code, talent data), launcher, example configs, docs ----
 $webDir = Join-Path $root 'web'

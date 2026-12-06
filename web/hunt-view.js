@@ -181,6 +181,8 @@
 	function open(mapID, label, model) {
 		const el = panel();
 		if (!el) return;
+		// WHAT: Close the missing-things panel (missing-view.js). WHY: Both use the same space on the right.
+		if (root.AttMissView) root.AttMissView.close();
 		// WHAT: Zone keys are map numbers; dungeon keys stay 'i:<instance ID>' (hunting.js).
 		Object.assign(st, { open: true, mapID: isDungeon(mapID) ? mapID : Number(mapID), label: label || '', model });
 		el.hidden = false;
@@ -192,7 +194,8 @@
 		const el = panel();
 		st.open = false;
 		if (el) { el.hidden = true; el.innerHTML = ''; }
-		document.body.classList.remove('hunt-open');
+		// WHAT: Keep the page's right margin while the missing-things panel is open (they share the space).
+		if (!(root.AttMissView && root.AttMissView.isOpen())) document.body.classList.remove('hunt-open');
 	}
 	// WHAT: Keeps the panel under the sticky toolbar (its height varies).
 	function place() {
@@ -235,5 +238,6 @@
 	}
 
 	if (typeof window !== 'undefined') window.addEventListener('resize', place);
-	root.AttHuntView = { markerHtml, open, close, sync, handleClick, zoneRows };
+	const isOpen = () => st.open;
+	root.AttHuntView = { markerHtml, open, close, isOpen, sync, handleClick, zoneRows };
 })(typeof window !== 'undefined' ? window : globalThis);

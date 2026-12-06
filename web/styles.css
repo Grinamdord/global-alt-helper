@@ -538,6 +538,12 @@ table.matrix { border-collapse: separate; border-spacing: 0; }
 .link-banner { padding: 8px 14px; font-size: 13px; border-bottom: 1px solid var(--line); }
 .link-banner.down { background: #3a1d1d; color: #ffd6d3; }
 .link-banner.file { background: #2a2616; color: #f1e3b0; }
+/* WHAT: "New version" banner (app.js updateBannerHtml): calm green, links readable on it, a small Hide button. */
+.link-banner.update { background: #18301f; color: #cfeed6; }
+.link-banner.update a { color: #8fe0a4; }
+.update-dismiss { margin-left: 8px; font-size: 12px; padding: 1px 8px; background: transparent; color: inherit;
+	border: 1px solid #4f7a5a; border-radius: 4px; cursor: pointer; }
+.update-dismiss:hover { background: #23412c; }
 
 /* ---------- Characters dialog (forget.js) ---------- */
 /* WHAT: A dimmed overlay with a centred box; click outside or press Escape to close. */
@@ -602,6 +608,26 @@ body.hunt-open #content { margin-right: 380px; }
 .hp-way button { font-size: 11px; padding: 2px 8px; cursor: pointer; }
 .hp-slot { color: var(--muted); font-size: 12px; white-space: nowrap; }
 .hp-hint, .hp-empty { color: var(--muted); font-size: 12px; margin: 2px 0 6px; }
+
+/* ---------- Missing-things panel (missing-view.js) ---------- */
+/* WHAT: Single-character boxes are clickable (pointer + outline on hover); the panel reuses the hunting panel's frame. */
+td.miss-click { cursor: pointer; }
+td.miss-click:hover { outline: 2px solid var(--accent); outline-offset: -2px; }
+.v3.miss { overflow-y: auto; }
+.ms-find { width: 100%; box-sizing: border-box; margin: 0 0 10px; }
+.ms-group { margin-bottom: 8px; border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+.ms-group:last-child { border-bottom: 0; }
+.ms-group > summary { cursor: pointer; font-weight: 600; line-height: 1.8; }
+.ms-n { color: var(--muted); font-weight: 400; font-size: 12px; margin-left: 4px; }
+.ms-group ul { list-style: none; margin: 2px 0 0; padding: 0 0 0 14px; }
+.ms-group li { display: flex; align-items: baseline; gap: 8px; line-height: 1.7; }
+/* WHAT: Type badge before each name (Q quest, I item, R recipe ...), fixed width so the names line up. */
+.ms-badge { flex: 0 0 auto; min-width: 26px; text-align: center; font-size: 10px; font-weight: 700; padding: 0 4px;
+	border-radius: 3px; background: var(--header); color: var(--muted); border: 1px solid var(--line); }
+.ms-q { color: #f1c96b; border-color: #6b5420; }
+.ms-i { color: #8fc7ff; border-color: #2b4f73; }
+.ms-r, .ms-s { color: #b9f0a3; border-color: #3f6b2f; }
+.ms-name { min-width: 0; overflow-wrap: anywhere; }
 
 /* ---------- Weapons view (weapons-view.js; shares the Sets view's card styles) ---------- */
 /* WHAT: Mark before the name; the items giving the look listed under it, source cut with an ellipsis. */
