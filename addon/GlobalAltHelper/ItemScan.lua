@@ -99,6 +99,36 @@ local function Collected(id)
 end
 ns.ItemCollected = Collected
 
+-- WHAT: Reads one field of an ATT group. WHY: pcall target without a new closure per call (runs for ~10,000 items
+--       at logout); ATT fields can resolve lazily and error on odd groups.
+local function GetField(t, k) return t[k] end
+
+-- WHAT: True when ATT's own data says the account has one of the item's appearance sources: ATT lists the item
+--       with a `sourceID` (e.g. 158365 for the Thuggish Shield on Forever), and that source is in ATT's saved
+--       account collection (ATTAccountWideData.Sources) or the game says it's collected.
+-- WHY:  On Forever, ATT tracks looks under Forever's own source numbers. The item-number lookup in Collected()
+--       missed looks collected that way: the Thuggish Shield (158365) and the Frostmane Scepter (157185) stayed
+--       "not collected" on the 🎯 lists while ATT and the per-character lists showed them collected (2026-12-06).
+local function CollectedByATT(groups)
+	if type(groups) ~= "table" then return false end
+	local wide = _G.ATTAccountWideData
+	local sources = type(wide) == "table" and type(wide.Sources) == "table" and wide.Sources or nil
+	local T = C_TransmogCollection
+	local has = T and T.PlayerHasTransmogItemModifiedAppearance
+	for _, g in ipairs(groups) do
+		if type(g) == "table" then
+			local ok, sid = pcall(GetField, g, "sourceID")
+			if ok and type(sid) == "number" and sid > 0 then
+				-- WHAT: == 1, exactly as ATT tests it (src/Classes/Transmog.lua). WHY: In Lua a stored 0 would count as true.
+				if sources and sources[sid] == 1 then return true end
+				if has and select(2, pcall(has, sid)) == true then return true end
+			end
+		end
+	end
+	return false
+end
+ns.ItemCollectedByATT = CollectedByATT
+
 -- ---------------------------------------------------------------------------------------------
 -- ATT lookups
 -- ---------------------------------------------------------------------------------------------
@@ -244,10 +274,19 @@ local function RefreshCollected()
 	local idb = GlobalAltHelper and GlobalAltHelper.itemDB
 	if not (idb and idb.items) then return 0 end
 	SaveATTMode(idb)
+	-- WHAT: ATT's item list, read once, for the second check below (CollectedByATT). nil when ATT isn't ready.
+	local app = _G.AllTheThings
+	local container
+	if app and app.SearchForFieldContainer then
+		local ok, c = pcall(app.SearchForFieldContainer, "itemID")
+		if ok and type(c) == "table" then container = c end
+	end
 	local changed = 0
 	for id, it in pairs(idb.items) do
 		if it.ap and it.k ~= 2 then
 			local k = Collected(id)
+			-- WHAT: The game's item-number answer isn't "own look collected": ask ATT's sources too (see CollectedByATT).
+			if k ~= 2 and container and CollectedByATT(container[id]) then k = 2 end
 			if k and k ~= it.k then it.k = k; changed = changed + 1 end
 		end
 	end

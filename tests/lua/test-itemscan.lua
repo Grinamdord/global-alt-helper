@@ -192,5 +192,32 @@ check("notified on finish", notified == 3, notified)
 ns.OnItemScanProgress = function() error("ui broke") end
 local ok2 = pcall(ns.ScanItemsCommand, "")
 check("UI error never breaks the scan", ok2)
+
+-- WHAT: Looks collected under Forever's own source numbers, which only ATT knows (the 2026-12-06 Thuggish Shield and
+--       Frostmane Scepter case): the game's item-number answer says "not collected", ATT's sources say collected.
+local db = GlobalAltHelper.itemDB
+db.items[601] = { n = "Thuggish Shield", ap = 61, k = 0 }      -- ATT source in ATT's saved collection
+db.items[602] = { n = "Frostmane Scepter", ap = 62, k = 0 }    -- ATT source the game says is collected
+db.items[603] = { n = "Fingerless Gloves", ap = 63, k = 0 }    -- ATT source not collected
+db.items[604] = { n = "Stored Zero", ap = 64, k = 0 }          -- ATT stores 0: must not count (0 is true in Lua)
+db.items[605] = { n = "No ATT Entry", ap = 65, k = 0 }         -- ATT doesn't list it
+looks[601] = { 61, 2296 }; looks[602] = { 62, 3001 }; looks[603] = { 63, 2295 }; looks[604] = { 64, 3002 }
+container[601] = { { itemID = 601, sourceID = 158365 } }
+container[602] = { { itemID = 602, key = "itemID" }, { itemID = 602, sourceID = 157185 } }  -- second listing has it
+container[603] = { { itemID = 603, sourceID = 158364 } }
+container[604] = { { itemID = 604, sourceID = 158399 } }
+ATTAccountWideData = { Sources = { [158365] = 1, [158399] = 0 } }
+owned[157185] = true
+ns.RefreshItemCollected()
+check("ATT source in ATT's collection: collected", db.items[601].k == 2, db.items[601].k)
+check("ATT source the game has: collected", db.items[602].k == 2, db.items[602].k)
+check("ATT source not collected: still missing", db.items[603].k == 0, db.items[603].k)
+check("ATT's stored 0 doesn't count", db.items[604].k == 0, db.items[604].k)
+check("item ATT doesn't list: unchanged", db.items[605].k == 0, db.items[605].k)
+-- WHAT: ATT not loaded (or its saved data missing): the game's own answer still works, nothing errors.
+db.items[603].k = 0; ATTAccountWideData = nil
+local realFind = AllTheThings.SearchForFieldContainer; AllTheThings.SearchForFieldContainer = function() error("not ready") end
+check("refresh survives ATT not ready", pcall(ns.RefreshItemCollected))
+AllTheThings.SearchForFieldContainer = realFind
 print(passes .. " passed, " .. fails .. " failed")
 
