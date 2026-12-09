@@ -50,21 +50,36 @@ button.tab.active { background: var(--accent); color: #0b1220; border-color: var
 /* WHAT: Scroll container for the table.
    WHY:  Sticky positioning of header/first column works relative to this box. */
 .matrix-wrap { overflow: auto; max-height: calc(100vh - 58px); }
-.matrix-wrap.with-banner { max-height: calc(100vh - 58px - 30px); }
 
-/* ---------- "Needs a login" banner ---------- */
-/* WHAT: One 30px line above the table listing characters whose columns are probably out of date.
-   WHY:  Tells the user which alts to log into instead of all of them. Single line (cut with "…") so the table's
-         height stays predictable; each name has the full reasons as a tooltip. */
-.stale-banner {
-	height: 30px; line-height: 30px; padding: 0 14px; box-sizing: border-box;
-	background: #2a2617; border-bottom: 1px solid #5a4d22; color: #e8dcb0; font-size: 12px;
-	white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+/* ---------- "Needs a login" chip ---------- */
+/* WHAT: Small amber pill in the toolbar ("↻ 3 need a login"); hovering or focusing it opens a popover listing the
+         characters whose columns are probably out of date, one per line.
+   WHY:  Tells the user which alts to log into instead of all of them, without the full-width bar that used to sit
+         above the table and eat a line of its height. Each name keeps its full reasons as a tooltip. */
+/* WHAT: inline-flex + centred items + the buttons' 5px vertical padding and line-height.
+   WHY:  Makes the chip the same height as the toolbar buttons with its text vertically centred, so it lines up with
+         the Collapse/Sort controls beside it instead of sitting a few pixels off. */
+.stale-chip {
+	position: relative; display: inline-flex; align-items: center; padding: 5px 10px; line-height: normal;
+	border-radius: 999px; cursor: help;
+	background: #2a2617; border: 1px solid #5a4d22; color: #ffcc55; font-size: 12px; font-weight: 600; white-space: nowrap;
 }
-.stale-banner b { color: #ffcc55; margin-right: 4px; }
-.stale-banner .who { font-weight: 600; cursor: help; }
-.stale-banner .why { color: #b8ad88; }
-.stale-banner .hint { color: var(--muted); margin-left: 10px; }
+.stale-chip:hover, .stale-chip:focus-within, .stale-chip:focus { border-color: #ffcc55; outline: none; }
+/* WHAT: The popover, hidden until the chip is hovered/focused; right-aligned under the chip so it stays on screen. */
+.stale-pop {
+	display: none; position: absolute; top: calc(100% + 6px); right: 0; z-index: 40; min-width: 220px;
+	padding: 8px 12px; background: #2a2617; border: 1px solid #5a4d22; border-radius: 6px;
+	box-shadow: 0 6px 18px rgba(0, 0, 0, .5); color: #e8dcb0; font-weight: 400; line-height: 1.6; text-align: left;
+}
+/* WHAT: Two-column grid when open: names in the first column, reasons left-aligned in the second.
+   WHY:  Names differ in length, so plain inline text left the reasons ragged; a grid lines them all up. */
+.stale-chip:hover .stale-pop, .stale-chip:focus .stale-pop { display: grid; grid-template-columns: max-content auto; column-gap: 14px; }
+/* WHAT: Invisible bridge over the 6px gap so moving the mouse from chip to popover doesn't close it. */
+.stale-pop::before { content: ''; position: absolute; left: 0; right: 0; top: -7px; height: 7px; }
+/* WHAT: The heading spans both columns. */
+.stale-pop b { grid-column: 1 / -1; color: #ffcc55; margin-bottom: 2px; }
+.stale-pop .who { font-weight: 600; cursor: help; }
+.stale-pop .why { color: #b8ad88; }
 /* WHAT: "↻" marker before a stale character's name. */
 .matrix tr.names th.char .stale { color: #ffcc55; margin-right: 4px; font-weight: 700; }
 table.matrix { border-collapse: separate; border-spacing: 0; }
@@ -215,19 +230,26 @@ table.matrix { border-collapse: separate; border-spacing: 0; }
 .hist-controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .hist-controls .hint { color: var(--muted); font-size: 12px; margin-left: 6px; }
 .hist-title { font-size: 15px; font-weight: 600; margin: 16px 0 6px; }
-/* WHAT: Legend = Select all/none, then one row per race: race name in a fixed-width column, its characters beside it.
-   WHY:  A row per race lines the races up so each race's shared line style is easy to compare. */
-.hist-legend { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
-.hist-all { margin-bottom: 4px; }
-.hist-race { display: flex; align-items: flex-start; gap: 14px; }
-.hist-race .chips { display: flex; flex-wrap: wrap; gap: 4px 14px; flex: 1; min-width: 0; }
-.hist-legend .race { display: inline-flex; align-items: center; gap: 6px; min-width: 130px; cursor: pointer; padding: 2px 4px;
+/* WHAT: Legend = Select all/none, then one row per race: race name in the first column, its characters beside it.
+         A grid: column 1 is as wide as the longest race name; .hist-race uses display: contents so each race's label
+         and chips become cells of that one grid.
+   WHY:  A row per race lines the races up so each race's shared line style is easy to compare. The old fixed
+         130px label width let long names ("High Order Skyborne") push their row's chips out of line. */
+.hist-legend { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; align-items: start; margin-bottom: 8px; }
+.hist-all { grid-column: 1 / -1; margin-bottom: 4px; }
+.hist-race { display: contents; }
+/* WHAT: Each race's chips in fixed-width columns (--chip-w = widest chip, measured by history.js bind).
+   WHY:  Same column width in every race row, so the 1st, 2nd, 3rd... characters line up vertically down the legend. */
+.hist-race .chips { display: grid; grid-template-columns: repeat(auto-fill, var(--chip-w, 170px)); gap: 4px 14px; min-width: 0; }
+.hist-legend .race { justify-self: start; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; padding: 2px 4px; white-space: nowrap;
 	border-radius: 3px; user-select: none; color: var(--muted); font-weight: 600; text-transform: uppercase; font-size: 12px; }
 .hist-legend .race:hover { background: var(--header); color: var(--text); }
 /* WHAT: All of a race hidden = dimmed and struck; some hidden = italic. WHY: Shows the race's state at a glance. */
 .hist-legend .race.off { opacity: .4; text-decoration: line-through; }
 .hist-legend .race.part { font-style: italic; }
-.hist-legend .chip { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; padding: 2px 4px; border-radius: 3px; user-select: none; }
+/* WHAT: justify-self start + nowrap: a chip keeps its natural one-line width inside its column.
+   WHY:  bind() measures those natural widths to size the columns; the hover highlight also hugs the text. */
+.hist-legend .chip { justify-self: start; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; padding: 2px 4px; border-radius: 3px; user-select: none; }
 .hist-legend .chip:hover { background: var(--header); }
 .hist-legend .chip .v { color: var(--muted); font-variant-numeric: tabular-nums; }
 /* WHAT: A hidden character's chip is dimmed and struck through. WHY: Still clickable to bring it back. */

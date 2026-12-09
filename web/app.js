@@ -744,10 +744,13 @@
 			sparkline(ch.history, ch.color);
 	}
 
-	// WHAT: One-line banner above the table: which characters need a login (log in → log out refreshes them).
-	// WHY:  So the user only logs into the characters that matter instead of every alt. Characters that need it because
-	//       of account-wide collections come first, most-affected first; "not checked yet" ones are listed last.
-	function staleBanner(model) {
+	// WHAT: Small toolbar chip ("↻ 3 need a login") whose hover popover lists which characters need a login
+	//       (log in → log out refreshes them).
+	// WHY:  So the user only logs into the characters that matter instead of every alt. It used to be a full-width
+	//       30px bar above the table; user request: that took too much room, so it now lives in the toolbar and the
+	//       table gets the full height. Characters that need it because of account-wide collections come first,
+	//       most-affected first; "not checked yet" ones are listed last.
+	function staleChipHtml(model) {
 		const list = model.chars.filter(ch => ch.stale);
 		if (!list.length) return '';
 		const weight = ch => {
@@ -758,10 +761,14 @@
 		const items = list.map(ch => {
 			const r = ch.stale.reasons;
 			const short = r.map(x => x.kind === 'account' ? `+${x.gain}` : x.kind === 'version' ? 'ATT updated' : 'not checked yet').join(', ');
-			return `<span class="who" style="color:${esc(ch.color)}" title="${esc(r.map(x => x.text).join('\n'))}">${esc(ch.name)}</span> <span class="why">(${esc(short)})</span>`;
-		}).join(' · ');
-		return `<div class="stale-banner"><b>↻ Needs a login (${list.length}):</b> ${items} ` +
-			`<span class="hint">Log in and out to refresh. Hover a name in the table for details.</span></div>`;
+			// WHAT: One popover row per character: coloured name cell, then the short reason(s); full reasons on hover.
+			// WHY:  Two sibling cells (no wrapper) so the popover's CSS grid lines every reason up in one column.
+			return `<span class="who" style="color:${esc(ch.color)}" title="${esc(r.map(x => x.text).join('\n'))}">${esc(ch.name)}</span><span class="why">${esc(short)}</span>`;
+		}).join('');
+		// WHAT: The popover is a child of the chip and shown by CSS :hover / :focus-within (no JS needed).
+		// WHY:  tabindex lets keyboard users open it too; the toolbar's 5-second redraws can't leave it stuck open.
+		return `<span class="stale-chip" tabindex="0">↻ ${list.length} need${list.length === 1 ? 's' : ''} a login` +
+			`<span class="stale-pop"><b>Log in and out to refresh:</b>${items}</span></span>`;
 	}
 
 	// WHAT: Top-level render of toolbar + content for the active tab.
@@ -803,7 +810,9 @@
 			(t.data && window.AttForget ? `<button id="fg-open" title="Forget deleted characters">Characters…</button>` : '') +
 			(model && view === 'table' ? `<button id="collapse-all">Collapse all</button><button id="expand-all">Expand all</button>${grpSwitch}` +
 				// WHAT: Row sort switch (within each group).
-				`<select id="sort"><option value="name"${sortBy === 'name' ? ' selected' : ''}>Sort: Name</option><option value="level"${sortBy === 'level' ? ' selected' : ''}>Sort: Level</option></select>` : '') +
+				`<select id="sort"><option value="name"${sortBy === 'name' ? ' selected' : ''}>Sort: Name</option><option value="level"${sortBy === 'level' ? ' selected' : ''}>Sort: Level</option></select>` +
+				// WHAT: "Needs a login" chip (staleChipHtml), on the Table view where the ↻ column markers are.
+				(model.chars.length ? staleChipHtml(model) : '') : '') +
 			linkLightHtml() +
 			`<span class="fileinfo">${fileInfo}${state.link === 'live' && t.fileName ? ' · updates automatically' : ''}</span>` +
 			// WHAT: File controls only when the page was opened directly from disk (no serve.py).
@@ -864,9 +873,8 @@
 			AttHistory.bind(content, model, tabId);
 			content.model = null;
 		} else if (model && model.chars.length) {
-			// WHAT: The banner is one fixed-height line; the table's scroll box shrinks by that much when it's shown.
-			const banner = staleBanner(model);
-			content.innerHTML = banner + `<div class="matrix-wrap${banner ? ' with-banner' : ''}">${tableHtml(model, tabId)}</div>`;
+			// WHAT: The table alone fills the content area (the "needs a login" list is a toolbar chip now).
+			content.innerHTML = `<div class="matrix-wrap">${tableHtml(model, tabId)}</div>`;
 			// WHAT: Tell CSS how wide the label column rendered, so the sticky "All characters" column sits flush beside it.
 			// WHY:  The label width depends on the longest zone name (230–320px), so a fixed offset would gap or overlap.
 			const tbl = content.querySelector('.matrix'), lab = tbl && tbl.querySelector('thead .label');

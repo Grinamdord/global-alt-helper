@@ -271,6 +271,15 @@
 	//       character's value at that moment.
 	// WHY:  Snapping to real points means the tooltip always shows an actual save, with that save's gain.
 	function bind(container, model, tabId) {
+		// WHAT: Size the legend's chip columns to the widest chip (its natural one-line width), via --chip-w.
+		// WHY:  Every race row then uses the same column width, so characters line up down the legend. Measured here
+		//       rather than guessed from text length because names, values (% vs counts) and fonts vary. bind runs
+		//       after every History render, so toggling a measure or character re-measures.
+		const legend = container.querySelector('.hist-legend');
+		if (legend) {
+			const widest = Math.max(0, ...[...legend.querySelectorAll('.chip')].map(c => c.getBoundingClientRect().width));
+			if (widest) legend.style.setProperty('--chip-w', Math.ceil(widest) + 'px');
+		}
 		const plot = container.querySelector('.hist-plot');
 		if (!plot) return;
 		const geo = JSON.parse(plot.dataset.geo);
