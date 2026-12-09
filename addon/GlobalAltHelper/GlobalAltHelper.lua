@@ -1383,7 +1383,19 @@ local function CharacterList()
 		list[#list + 1] = { key = key, name = name or key, color = color, ignored = db.ignored[key] and true or false }
 	end
 	for key, entry in pairs(db.characters) do add(key, entry.name, entry.classColor) end
-	for key, name in pairs(db.ignored) do add(key, type(name) == "string" and name or key) end
+	-- WHAT: An ignored character usually has no db.characters entry (ignored characters are never scanned at logout),
+	--       so its class colour comes from any other record that character saved: bags (Inventory.lua), GearQuest
+	--       upgrades (Upgrades.lua) or recipes (Crafting.lua) — all written during play, ignored or not.
+	-- WHY:  User report: 3 of 5 ignored bank alts (a mage, a warrior, a rogue) showed in plain white, which reads as
+	--       "priest". A colourless name fell back to the font's default white.
+	local function knownColor(key)
+		for _, section in ipairs({ db.inventory, db.upgrades, db.crafters }) do
+			local r = section and section[key]
+			if r and type(r.classColor) == "string" then return r.classColor end
+		end
+		return nil
+	end
+	for key, name in pairs(db.ignored) do add(key, type(name) == "string" and name or key, knownColor(key)) end
 	local _, classFile = UnitClass("player")
 	add(GetCharacterKey(), (GetUnitName and GetUnitName("player")) or UnitName("player"), GetClassColorHex(classFile))
 	table.sort(list, function(a, b) return a.name:lower() < b.name:lower() end)
@@ -1454,7 +1466,8 @@ local function RefreshOptions()
 			rowPool[i] = row
 		end
 		row.key, row.charName = ch.key, ch.name
-		local name = ch.color and ("|cff" .. ch.color .. ch.name .. "|r") or ch.name
+		-- WHAT: Class colour, or grey when the class isn't known. WHY: Plain white is the priest colour (user report).
+		local name = "|cff" .. (ch.color or "9d9d9d") .. ch.name .. "|r"
 		row.label:SetText(name .. (ch.key == current and "  |cff888888(this character)|r" or ""))
 		row:SetChecked(not ch.ignored)
 		row:Show()
@@ -2015,8 +2028,12 @@ SlashCmdList.GLOBALALTHELPER = function(msg)
 	elseif cmd == "news" then
 		-- WHAT: Reopen the "what's new" window for this version (WhatsNew).
 		ShowWhatsNew(nil, true)
+	elseif cmd == "alts" then
+		-- WHAT: Explain the alt-upgrade tooltip lines (Upgrades.lua): saved lists, filters, test links, last check;
+		--       or, with an item link / id, which alts it would upgrade.
+		if ns.DiagnoseAlts then ns.DiagnoseAlts(arg ~= "" and arg or nil) end
 
 	else
-		Print("Commands: /gah [scan] | options | save | auto [on|off] | minimap | ignore [name] | unignore [name] | ignored | forget [Name-Realm] | crafters | scanitems [stop|status|full] | mail | import | news")
+		Print("Commands: /gah [scan] | options | save | auto [on|off] | minimap | ignore [name] | unignore [name] | ignored | forget [Name-Realm] | crafters | scanitems [stop|status|full] | mail | import | news | alts [item]")
 	end
 end
