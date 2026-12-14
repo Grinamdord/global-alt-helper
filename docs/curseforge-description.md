@@ -36,6 +36,7 @@ AllTheThings shows the character you're logged in on. Global Alt Helper saves ea
 
 - **Who can make what.** Each crafter's recipes are saved when you open the profession window. Any item tooltip, on any character, then says which of your characters can craft it, or why not yet (recipe not learned, skill too low).
 - **What to craft.** With the GearQuest addon installed, each alt's crafted gear upgrades are listed so you can tick them.
+- **Which alt wants that drop.** With GearQuest installed, an unbound item's tooltip lists your other characters it would upgrade, with their spec, the slot and GearQuest's score gain. Bind-on-Equip greens go straight to the right alt.
 - **Who mails what.** Tick crafts and the dashboard works out the materials from every character's bags, bank and mailbox, and the fewest mails to get them to the crafter. Anything nobody has is listed as missing.
 
 ### Storage alts and a mail checklist
@@ -72,6 +73,8 @@ If WoW isn't in `C:\Program Files (x86)\World of Warcraft`, copy `data\settings.
 - `/gah forget Name-Realm`: delete a character's saved data (or use **Characters...** on the dashboard).
 - `/gah scanitems`: the item scan (`stop`, `status`, `full` to redo everything).
 - `/gah import` and `/gah mail`: paste the dashboard's mail plan, and show the mail checklist.
+- **Alts on the world map:** a small dot where each of your other characters logged out; hover for names and levels. Turn it off with the **Alts** box in the map's corner, or `/gah map`.
+- `/gah alts`: what the alt-upgrade tooltip found, and why.
 - `/gah news`: what's new in this version.
 
 ## Supported versions

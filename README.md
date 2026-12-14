@@ -42,7 +42,7 @@ What it shows:
   - The hover card shows the % into the level, rested XP as % of a level, and when it will be full.
   - Max-level characters have no bar.
 - **Hover card:** hover a character name to see their level, last scan, location, gold, XP and rested XP, guild, deaths, item level, zones and instances at 100%, closest and furthest zone, profession levels, and progress over time (items collected in the last 7 and 30 days, and since tracking began).
-- **Needs a login (↻):** a banner above the table lists characters whose numbers are probably out of date, and their names get a ↻ marker. The hover card's *Data* line says why, e.g. "2 appearances, 1 mount". A character is flagged when:
+- **Needs a login (↻):** an amber chip in the toolbar ("↻ 3 need a login") lists, on hover, the characters whose numbers are probably out of date, and their names get a ↻ marker. The hover card's *Data* line says why, e.g. "2 appearances, 1 mount". A character is flagged when:
   - another character of the same WoW account collected something account-wide (appearances, recipes, mounts, pets, toys, titles, per ATT's settings) since its last save **that this character can use**; or
   - it was scanned with an older ATT version than the one now installed.
 
@@ -176,6 +176,10 @@ Third-party content, not covered by the MIT license:
 | `/gah scanitems [stop\|status\|full]` | Scan every item ATT knows for the Sets and Weapons pages (`full` redoes everything) |
 | `/gah crafters` | List your saved crafters: each one's professions, skill and number of known recipes |
 | `/gah news` | Show this version's "what's new" window again |
+| `/gah map` | Show or hide your other characters as dots on the world map (same as the **Alts** box in the map's bottom-left corner). Each dot is where that character last logged out; hover for names, levels and how long ago. Ignored characters aren't shown. |
+| `/gah alts [item]` | Explain the alt-upgrade tooltip lines: each alt's saved upgrade list, and why it is or isn't used. With an item link or ID, which alts that item would upgrade. |
+
+**Alt upgrades on tooltips (needs GearQuest):** hovering an unbound item (Bind on Equip, or no binding) adds an *Alt upgrades* section under GearQuest's lines: each of your other characters on the same realm and faction that it would upgrade, with their spec, the slot and the same score gain GearQuest shows. It appears whenever GearQuest's own tooltip block does. Each alt's list is saved while you play that alt (GearQuest can only score the character you're on), so log each alt in once after installing. Ignored characters and soulbound items are left out.
 
 Don't use `/attexport`: that's ATT's own Export window.
 

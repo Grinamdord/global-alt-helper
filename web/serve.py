@@ -531,7 +531,7 @@ NPC_MAPS = NpcMaps()
 
 # WHAT: This dashboard's version. Keep equal to the addon .toc's "## Version" (tools/build-release.ps1 checks).
 # WHY:  The update banner compares it with the latest release; both programs are released together.
-DASHBOARD_VERSION = "0.3.1"
+DASHBOARD_VERSION = "0.4.0"
 # WHAT: GitHub's "latest release" answer for the project (public, no key). Every release is published there and on
 #       CurseForge at the same time, so its tag is the current version.
 # WHY:  User request: a notice when the addon is out of date. CurseForge's own API needs a private key, which can't

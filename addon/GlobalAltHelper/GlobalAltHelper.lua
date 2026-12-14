@@ -1692,7 +1692,7 @@ end
 -- WHAT: This code's version. Keep equal to the .toc's "## Version" (tools/build-release.ps1 checks).
 -- WHY:  WoW reads .toc files only at client start: after an update and a /reload, the game's metadata still reports
 --       the old version while the new code runs, so the code carries its own.
-local ADDON_VERSION = "0.3.1"
+local ADDON_VERSION = "0.4.0"
 
 -- WHAT: Every Lua file the .toc lists; each marks itself in ns.loadedFiles.
 -- WHY:  A file added by an update loads only after a full client restart, not /reload. A file on this list that
@@ -1704,7 +1704,12 @@ ns.loadedFiles["GlobalAltHelper.lua"] = true
 
 -- WHAT: Change notes per version, newest first: { version, { line, ... } }.
 local CHANGES = {
-	{ "0.3.1", {
+	-- WHAT: 0.3.1 was never published; its fix is listed here, in the release that ships it.
+	{ "0.4.0", {
+		"Alt upgrades on item tooltips: with GearQuest installed, an unbound item's tooltip lists your other characters (same realm and faction) it would upgrade, with their spec, the slot and GearQuest's score gain. Each alt's list is saved as you play it. /gah alts explains what it found.",
+		"Alts on the world map: a small class-coloured dot where each of your other characters logged out, on its zone, continent and world map. Hover for names, levels and how long ago. Turn it off with the \"Alts\" box in the map's corner or /gah map.",
+		"Dashboard: the \"needs a login\" list is a small chip in the toolbar instead of a bar above the table; the History legend lines up in columns; the table's left/right scrollbar stays on screen.",
+		"Fix: the options window showed some hidden bank alts in white (the priest colour) whatever their class.",
 		"Fix: looks collected under WoW: Forever's own appearance numbers now count as collected on the dashboard's hunting lists and Sets page (some stayed \"missing\" while ATT showed them collected).",
 	} },
 	{ "0.3.0", {
