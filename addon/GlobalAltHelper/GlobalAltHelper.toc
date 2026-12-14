@@ -38,3 +38,4 @@ MailTasks.lua
 Kills.lua
 MissingList.lua
 VersionCheck.lua
+AltMap.lua

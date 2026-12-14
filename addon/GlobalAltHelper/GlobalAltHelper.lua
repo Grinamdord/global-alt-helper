@@ -1320,7 +1320,9 @@ function ns.ForgetCharacter(key, quiet)
 	if db.crafters and db.crafters[key] then db.crafters[key] = nil; say("Forgot " .. key .. "'s recipes."); any = true end
 	if db.inventory and db.inventory[key] then db.inventory[key] = nil; say("Forgot " .. key .. "'s bags and bank."); any = true end
 	if db.upgrades and db.upgrades[key] then db.upgrades[key] = nil; say("Forgot " .. key .. "'s upgrade list."); any = true end
-	if db.ignored[key] then db.ignored[key] = nil; say("Removed " .. key .. " from the ignore list."); any = true end
+	-- WHAT: Its world-map dot (AltMap.lua). WHY: A forgotten character shouldn't keep showing on the map.
+	if db.altMap and db.altMap[key] then db.altMap[key] = nil; any = true end
+	if db.ignored[key] then db.ignored[key] = nil; say("Removed" .. key .. " from the ignore list."); any = true end
 	return any
 end
 
@@ -1696,7 +1698,7 @@ local ADDON_VERSION = "0.3.1"
 -- WHY:  A file added by an update loads only after a full client restart, not /reload. A file on this list that
 --       didn't mark itself = the update is only half loaded, so the window says to restart. Works for any future
 --       release without a per-release "restart needed" flag. Keep in step with the .toc (build-release.ps1 checks).
-local ADDON_FILES = { "GlobalAltHelper.lua", "Inventory.lua", "Crafting.lua", "Upgrades.lua", "ItemScan.lua", "MailTasks.lua", "Kills.lua", "MissingList.lua", "VersionCheck.lua" }
+local ADDON_FILES = { "GlobalAltHelper.lua", "Inventory.lua", "Crafting.lua", "Upgrades.lua", "ItemScan.lua", "MailTasks.lua", "Kills.lua", "MissingList.lua", "VersionCheck.lua", "AltMap.lua" }
 ns.loadedFiles = ns.loadedFiles or {}
 ns.loadedFiles["GlobalAltHelper.lua"] = true
 
@@ -2032,8 +2034,11 @@ SlashCmdList.GLOBALALTHELPER = function(msg)
 		-- WHAT: Explain the alt-upgrade tooltip lines (Upgrades.lua): saved lists, filters, test links, last check;
 		--       or, with an item link / id, which alts it would upgrade.
 		if ns.DiagnoseAlts then ns.DiagnoseAlts(arg ~= "" and arg or nil) end
+	elseif cmd == "map" then
+		-- WHAT: Turn the alt dots on the world map on or off (AltMap.lua; same as the map's "Alts" checkbox).
+		if ns.ToggleAltMap then ns.ToggleAltMap() end
 
 	else
-		Print("Commands: /gah [scan] | options | save | auto [on|off] | minimap | ignore [name] | unignore [name] | ignored | forget [Name-Realm] | crafters | scanitems [stop|status|full] | mail | import | news | alts [item]")
+		Print("Commands: /gah [scan] | options | save | auto [on|off] | minimap | ignore [name] | unignore [name] | ignored | forget [Name-Realm] | crafters | scanitems [stop|status|full] | mail | import | news | alts [item] | map")
 	end
 end

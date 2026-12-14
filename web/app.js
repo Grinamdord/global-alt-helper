@@ -354,6 +354,8 @@
 			state.release = await (await fetch('/api/latest-release', { cache: 'no-store' })).json();
 			const linkbar = document.getElementById('linkbar');
 			if (linkbar) linkbar.innerHTML = linkBannerHtml() + updateBannerHtml();
+			// WHAT: Re-fit the table's scroll box. WHY: a banner arriving after the table was drawn moves the box down.
+			fitMatrixWrap();
 		} catch (e) { /* offline or old server: no banner */ }
 	}
 
@@ -651,6 +653,18 @@
 		return `<table class="matrix">${head}<tbody>${body}</tbody></table>`;
 	}
 
+	// WHAT: Sets the table's scroll box to end exactly at the bottom of the window, measured from where it starts.
+	// WHY:  The box scrolls the table left/right, and its scrollbar sits at its bottom edge. A fixed height (window
+	//       minus 58px) assumed a one-line toolbar; when the toolbar wraps (the "needs a login" chip makes it wider)
+	//       or a banner shows under it, the box ran past the window and the scrollbar went off-screen.
+	function fitMatrixWrap() {
+		const wrap = document.querySelector('.matrix-wrap');
+		if (!wrap) return;
+		// WHAT: Distance from the top of the page (not the window), so a scrolled page doesn't shrink the box.
+		const top = wrap.getBoundingClientRect().top + window.scrollY;
+		wrap.style.maxHeight = Math.max(200, window.innerHeight - top) + 'px';
+	}
+
 	// WHAT: Shows/hides rows according to the collapsed set, without re-rendering.
 	// WHY:  Keeps scroll position and is instant even on large Retail tables.
 	function applyCollapse(tabId) {
@@ -879,6 +893,7 @@
 			// WHY:  The label width depends on the longest zone name (230–320px), so a fixed offset would gap or overlap.
 			const tbl = content.querySelector('.matrix'), lab = tbl && tbl.querySelector('thead .label');
 			if (lab) tbl.style.setProperty('--label-w', lab.getBoundingClientRect().width + 'px');
+			fitMatrixWrap();
 			applyCollapse(tabId);
 			content.model = model;
 		} else {
@@ -1043,11 +1058,15 @@
 	});
 
 	// WHAT: Redraw the History chart after the window is resized (debounced).
-	// WHY:  The SVG is drawn at the window's pixel width; the table view needs nothing.
+	// WHY:  The SVG is drawn at the window's pixel width. The table only needs its scroll box re-fitted, because a
+	//       narrower window can wrap the toolbar onto another line.
 	let resizeTimer = null;
 	window.addEventListener('resize', () => {
 		clearTimeout(resizeTimer);
-		resizeTimer = setTimeout(() => { if (document.querySelector('.hist-plot')) render(); }, 200);
+		resizeTimer = setTimeout(() => {
+			if (document.querySelector('.hist-plot')) render();
+			else fitMatrixWrap();
+		}, 200);
 	});
 
 	// WHAT: Hover card that follows the mouse over character name headers.
