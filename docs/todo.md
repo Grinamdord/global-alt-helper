@@ -21,7 +21,14 @@ Ideas picked for upcoming releases (2026-12-05). Each one: what it is, and what 
 - [x] Alt dots on the world map (AltMap.lua, new file: needs a full restart), `/gah map`; checked in game.
 - [x] Dashboard: login chip in the toolbar, History legend columns, table scrollbar fix.
 - [x] GitHub release `v0.4.0` (both zips).
-- [ ] Upload the addon zip to CurseForge and paste the updated description (`docs/curseforge-description.md`).
+
+## 0.4.1 (2026-12-14; replaces 0.4.0 for CurseForge, which never got 0.4.0)
+- [x] Dashboard download link in game (options window, first-login message, minimap tooltip, `/gah dashboard`) and at
+      the top of the CurseForge description.
+- [x] Dashboard restart replaces a running dashboard (serve.py: exclusive port on Windows, stops the old server).
+- [x] GitHub release `v0.4.1` (both zips).
+- [ ] Upload the 0.4.1 addon zip to CurseForge (changelog covers 0.4.0 + 0.4.1) and paste the updated description.
+- [ ] Check in game: the options window's Dashboard section and `/gah dashboard` window (link box selects and copies).
 
 ## After 0.3.0
 - [ ] "Look known through another item" (k = 1) is never set on Forever (0 of 10,265 items); look into

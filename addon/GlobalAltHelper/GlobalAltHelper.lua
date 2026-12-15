@@ -1347,8 +1347,67 @@ local function DashboardFreshness()
 end
 ns.DashboardFreshness = DashboardFreshness
 
--- WHAT: How to open the dashboard (options window and the first-login hint share it).
-local DASHBOARD_HINT = "View it in your browser: double-click Start Dashboard.cmd in the dashboard folder (it opens http://127.0.0.1:8765)."
+-- WHAT: Where to download the dashboard, and how to open it (options window, first-login hint, /gah dashboard).
+-- WHY:  The dashboard isn't on CurseForge (it's a program, not an addon), so a player who installed the addon from the
+--       CurseForge app had no way to learn where to get it: the old hint only said "double-click Start Dashboard.cmd
+--       in the dashboard folder". WoW can't open web links, so the link is shown in a box the player can copy from.
+local DASHBOARD_URL = "https://github.com/Grinamdord/global-alt-helper/releases/latest"
+local DASHBOARD_HINT = "Your numbers show on the Global Alt Helper dashboard, a free separate download (not part of the "
+	.. "CurseForge install). Get the GlobalAltHelper-Dashboard zip from the link below, unzip it anywhere, and "
+	.. "double-click Start Dashboard.cmd (needs Python 3)."
+
+-- WHAT: A one-line box holding the dashboard link, selected when clicked so Ctrl+C copies it; typing can't change it.
+local function CreateLinkBox(parent, width)
+	local box = CreateFrame("EditBox", nil, parent, "InputBoxTemplate")
+	box:SetSize(width, 20)
+	box:SetAutoFocus(false)
+	box:SetFontObject("GameFontHighlightSmall")
+	box:SetText(DASHBOARD_URL)
+	box:SetCursorPosition(0)
+	box:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
+	box:SetScript("OnEditFocusLost", function(self) self:HighlightText(0, 0) end)
+	-- WHAT: Undo any typing at once. WHY: The box exists only to copy from; an edited link would lead nowhere.
+	box:SetScript("OnTextChanged", function(self, userInput)
+		if userInput then self:SetText(DASHBOARD_URL); self:HighlightText() end
+	end)
+	box:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+	box:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+	return box
+end
+
+local linkWin
+-- WHAT: /gah dashboard: a small window with the hint and the link box, focused and selected (press Ctrl+C).
+local function ShowDashboardLink()
+	if not linkWin then
+		linkWin = CreateFrame("Frame", "GlobalAltHelperDashboardLink", UIParent, "BasicFrameTemplateWithInset")
+		linkWin:SetSize(380, 150)
+		linkWin:SetPoint("CENTER", 0, 120)
+		linkWin:SetFrameStrata("DIALOG")
+		linkWin:SetToplevel(true)
+		linkWin:SetMovable(true); linkWin:EnableMouse(true); linkWin:SetClampedToScreen(true)
+		linkWin:RegisterForDrag("LeftButton")
+		linkWin:SetScript("OnDragStart", linkWin.StartMoving)
+		linkWin:SetScript("OnDragStop", linkWin.StopMovingOrSizing)
+		local title = linkWin:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+		title:SetPoint("TOP", 0, -5)
+		title:SetText("Global Alt Helper dashboard")
+		local text = linkWin:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+		text:SetPoint("TOPLEFT", 16, -34)
+		text:SetWidth(348)
+		text:SetJustifyH("LEFT")
+		text:SetText(DASHBOARD_HINT)
+		linkWin.box = CreateLinkBox(linkWin, 340)
+		linkWin.box:SetPoint("TOPLEFT", text, "BOTTOMLEFT", 6, -8)
+		local copyHint = linkWin:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+		copyHint:SetPoint("TOPLEFT", linkWin.box, "BOTTOMLEFT", -6, -4)
+		copyHint:SetText("Press Ctrl+C to copy, then paste it into your browser.")
+		if UISpecialFrames then table.insert(UISpecialFrames, "GlobalAltHelperDashboardLink") end
+	end
+	linkWin:Show()
+	linkWin:Raise()
+	linkWin.box:SetFocus()
+	linkWin.box:HighlightText()
+end
 
 -- WHAT: Tooltip text shared by the minimap button and the AddOns compartment entry.
 local function ShowSaveTooltip(owner)
@@ -1357,6 +1416,8 @@ local function ShowSaveTooltip(owner)
 	GameTooltip:AddLine("Click: options, save now, ignore characters", 1, 1, 1)
 	GameTooltip:AddLine(DashboardFreshness(), 0.7, 0.7, 0.7, true)
 	GameTooltip:AddLine("Drag to move around the minimap", 0.7, 0.7, 0.7)
+	-- WHAT: Where to get the dashboard. WHY: The one place every player sees; the download isn't on CurseForge.
+	GameTooltip:AddLine("Dashboard download link: /gah dashboard", 0.7, 0.7, 0.7)
 	GameTooltip:Show()
 end
 
@@ -1483,8 +1544,8 @@ end
 --       UIPanelScrollFrameTemplate) exist on both Retail and Classic-era clients, unlike the newer menu APIs.
 local function CreateOptions()
 	local f = CreateFrame("Frame", "GlobalAltHelperOptions", UIParent, "BasicFrameTemplateWithInset")
-	-- WHAT: Room for the item database, dashboard and mail tasks sections above the character list.
-	f:SetSize(330, 648)
+	-- WHAT: Room for the item database, dashboard (hint + link box) and mail tasks sections above the character list.
+	f:SetSize(330, 700)
 	f:SetPoint("CENTER")
 	f:SetFrameStrata("DIALOG")
 	f:SetClampedToScreen(true)
@@ -1576,12 +1637,14 @@ local function CreateOptions()
 	dashText:SetWidth(296)
 	dashText:SetJustifyH("LEFT")
 	dashText:SetText(DASHBOARD_HINT)
+	local dashBox = CreateLinkBox(f, 290)
+	dashBox:SetPoint("TOPLEFT", dashText, "BOTTOMLEFT", 6, -6)
 
 	-- WHAT: Mail tasks section: import the dashboard's mail plan, show this character's mail checklist (MailTasks.lua).
 	-- WHY:  User request: a list of mails to send (crafting and storage) to tick off at the mailbox; the plan arrives
 	--       by pasting the dashboard's "Copy for game" text.
 	local mailHeader = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-	mailHeader:SetPoint("TOPLEFT", dashText, "BOTTOMLEFT", 0, -12)
+	mailHeader:SetPoint("TOPLEFT", dashBox, "BOTTOMLEFT", -6, -12)
 	mailHeader:SetText("Mail tasks (crafting & storage)")
 	local importBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
 	importBtn:SetSize(90, 22)
@@ -1692,7 +1755,7 @@ end
 -- WHAT: This code's version. Keep equal to the .toc's "## Version" (tools/build-release.ps1 checks).
 -- WHY:  WoW reads .toc files only at client start: after an update and a /reload, the game's metadata still reports
 --       the old version while the new code runs, so the code carries its own.
-local ADDON_VERSION = "0.4.0"
+local ADDON_VERSION = "0.4.1"
 
 -- WHAT: Every Lua file the .toc lists; each marks itself in ns.loadedFiles.
 -- WHY:  A file added by an update loads only after a full client restart, not /reload. A file on this list that
@@ -1704,6 +1767,10 @@ ns.loadedFiles["GlobalAltHelper.lua"] = true
 
 -- WHAT: Change notes per version, newest first: { version, { line, ... } }.
 local CHANGES = {
+	{ "0.4.1", {
+		"Where to get the dashboard: the options window, the first-login message and the new /gah dashboard show its download link, ready to copy (it's a separate download, not part of the CurseForge install).",
+		"Dashboard: starting it again (Start Dashboard.cmd) now replaces a dashboard that is already running, so an update takes effect instead of the old one staying open.",
+	} },
 	-- WHAT: 0.3.1 was never published; its fix is listed here, in the release that ships it.
 	{ "0.4.0", {
 		"Alt upgrades on item tooltips: with GearQuest installed, an unbound item's tooltip lists your other characters (same realm and faction) it would upgrade, with their spec, the slot and GearQuest's score gain. Each alt's list is saved as you play it. /gah alts explains what it found.",
@@ -1883,6 +1950,7 @@ frame:SetScript("OnEvent", function(_, event, arg1)
 			db.config.welcomed = true
 			Print("Saves every character's progress for the Global Alt Helper dashboard when you log out.")
 			Print(DASHBOARD_HINT)
+			Print("Type /gah dashboard for the download link.")
 		end
 
 	elseif event == "PLAYER_ENTERING_WORLD" then
@@ -2039,11 +2107,14 @@ SlashCmdList.GLOBALALTHELPER = function(msg)
 		-- WHAT: Explain the alt-upgrade tooltip lines (Upgrades.lua): saved lists, filters, test links, last check;
 		--       or, with an item link / id, which alts it would upgrade.
 		if ns.DiagnoseAlts then ns.DiagnoseAlts(arg ~= "" and arg or nil) end
+	elseif cmd == "dashboard" then
+		-- WHAT: A window with the dashboard's download link, ready to copy.
+		ShowDashboardLink()
 	elseif cmd == "map" then
 		-- WHAT: Turn the alt dots on the world map on or off (AltMap.lua; same as the map's "Alts" checkbox).
 		if ns.ToggleAltMap then ns.ToggleAltMap() end
 
 	else
-		Print("Commands: /gah [scan] | options | save | auto [on|off] | minimap | ignore [name] | unignore [name] | ignored | forget [Name-Realm] | crafters | scanitems [stop|status|full] | mail | import | news | alts [item] | map")
+		Print("Commands: /gah [scan] | options | save | auto [on|off] | minimap | ignore [name] | unignore [name] | ignored | forget [Name-Realm] | crafters | scanitems [stop|status|full] | mail | import | news | alts [item] | map | dashboard")
 	end
 end

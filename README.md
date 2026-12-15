@@ -176,6 +176,7 @@ Third-party content, not covered by the MIT license:
 | `/gah scanitems [stop\|status\|full]` | Scan every item ATT knows for the Sets and Weapons pages (`full` redoes everything) |
 | `/gah crafters` | List your saved crafters: each one's professions, skill and number of known recipes |
 | `/gah news` | Show this version's "what's new" window again |
+| `/gah dashboard` | A window with the dashboard's download link (GitHub, latest release) to copy. The dashboard isn't part of the CurseForge install; the options window and the first-login message show the link too. |
 | `/gah map` | Show or hide your other characters as dots on the world map (same as the **Alts** box in the map's bottom-left corner). Each dot is where that character last logged out; hover for names, levels and how long ago. Ignored characters aren't shown. |
 | `/gah alts [item]` | Explain the alt-upgrade tooltip lines: each alt's saved upgrade list, and why it is or isn't used. With an item link or ID, which alts that item would upgrade. |
 

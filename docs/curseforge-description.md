@@ -2,6 +2,8 @@
 
 **Everything about all your alts on one page: AllTheThings progress, transmog sets and weapons in 3D, crafting for your alts, gold, rested XP and talent plans.**
 
+> **You also need the free dashboard to see your numbers.** It's a small program for your PC, so CurseForge can't install it: [download the *GlobalAltHelper-Dashboard* zip from GitHub](https://github.com/Grinamdord/global-alt-helper/releases/latest), unzip it anywhere and double-click **Start Dashboard.cmd** (Windows, needs [Python 3](https://www.python.org/downloads/)). In game, `/gah dashboard` shows the link too.
+
 AllTheThings shows the character you're logged in on. Global Alt Helper saves each character's progress when you log out. A companion dashboard on your own PC then puts them all together: every zone, dungeon, raid and profession, one column per character, plus pages for item sets, weapons and crafting.
 
 > Unofficial companion addon. It isn't made by or affiliated with the AllTheThings team. **AllTheThings is required.**
@@ -76,6 +78,7 @@ If WoW isn't in `C:\Program Files (x86)\World of Warcraft`, copy `data\settings.
 - **Alts on the world map:** a small dot where each of your other characters logged out; hover for names and levels. Turn it off with the **Alts** box in the map's corner, or `/gah map`.
 - `/gah alts`: what the alt-upgrade tooltip found, and why.
 - `/gah news`: what's new in this version.
+- `/gah dashboard`: the dashboard's download link, ready to copy.
 
 ## Supported versions
 

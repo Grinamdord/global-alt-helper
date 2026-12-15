@@ -16,8 +16,11 @@ import http.server
 import json
 import os
 import re
+import socket
 import sys
 import threading
+import time
+import urllib.request
 import webbrowser
 
 # WHAT: Where to look for WoW, and which flavor folders map to which dashboard tab.
@@ -531,7 +534,7 @@ NPC_MAPS = NpcMaps()
 
 # WHAT: This dashboard's version. Keep equal to the addon .toc's "## Version" (tools/build-release.ps1 checks).
 # WHY:  The update banner compares it with the latest release; both programs are released together.
-DASHBOARD_VERSION = "0.4.0"
+DASHBOARD_VERSION = "0.4.1"
 # WHAT: GitHub's "latest release" answer for the project (public, no key). Every release is published there and on
 #       CurseForge at the same time, so its tag is the current version.
 # WHY:  User request: a notice when the addon is out of date. CurseForge's own API needs a private key, which can't
@@ -755,6 +758,48 @@ class Server(http.server.ThreadingHTTPServer):
           the helm, chest or whole body undrawn (incident-015). Daemon threads let the window close mid-download."""
     request_queue_size = 256
     daemon_threads = True
+    # WHAT: On Windows, claim the port exclusively instead of with the stock SO_REUSEADDR.
+    # WHY:  On Windows SO_REUSEADDR lets a SECOND server bind a port that is already in use. Restarting the dashboard
+    #       (Start Dashboard.cmd again, e.g. after updating) then ran a second, new server beside the old one, and the
+    #       old one kept answering the page: the user saw "update the dashboard" after updating. With exclusive use
+    #       the second bind fails, so main() can see the old server and replace it.
+    allow_reuse_address = os.name != "nt"
+
+    def server_bind(self):
+        if os.name == "nt" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
+def stop_running_server(port):
+    """WHAT: Asks a dashboard server already on `port` to stop (the same request as its Stop button). True if it agreed.
+    WHY:  Starting the dashboard again should give you the code now on disk, not the old server that is still running."""
+    req = urllib.request.Request(f"http://{HOST}:{port}/api/shutdown", data=b"{}", method="POST",
+                                 headers={"Content-Type": "application/json", "X-AttSum": "1"})
+    try:
+        with urllib.request.urlopen(req, timeout=3) as r:
+            return r.status == 200
+    except OSError:
+        return False
+
+
+def bind_server(port):
+    """WHAT: The server on `port`. If another dashboard server holds it, stops that one and takes over (waiting up to
+    ~5 s for it to let go). None if the port stays busy (something else is using it)."""
+    try:
+        return Server((HOST, port), Handler)
+    except OSError:
+        pass
+    if not stop_running_server(port):
+        return None
+    print("Stopped the dashboard that was already running, to start this one.")
+    for _ in range(25):
+        time.sleep(0.2)
+        try:
+            return Server((HOST, port), Handler)
+        except OSError:
+            continue
+    return None
 
 
 def log_to_file_if_windowless():
@@ -778,12 +823,10 @@ def main():
         port = int(sys.argv[sys.argv.index("--port") + 1])
     open_browser = "--no-browser" not in sys.argv
     url = f"http://{HOST}:{port}/index.html"
-    try:
-        server = Server((HOST, port), Handler)
-    except OSError:
-        # WHAT: Port already in use, most likely because the dashboard server is already running. Just open the page
-        #       (unless --no-browser was given).
-        print(f"The dashboard is already running (another window has it). Opening {url}")
+    server = bind_server(port)
+    if server is None:
+        # WHAT: The port stays busy and isn't a dashboard that would stop: just open the page (unless --no-browser).
+        print(f"Port {port} is in use by something else; opening {url}")
         if open_browser:
             webbrowser.open(url)
         return
