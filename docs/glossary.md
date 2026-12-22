@@ -1,0 +1,32 @@
+# Glossary
+
+## Missing list
+
+For one character, the things ATT still counts as missing in one zone, dungeon/raid or profession, saved at each
+logout under the same headings ATT shows. A sub-zone's things are on the sub-zone's own list, not on its parent's.
+
+See also: Estimate.
+
+---
+
+## Account-wide log
+
+The record, shared by every character of one WoW account, of what each play session collected in the categories ATT
+counts account-wide (appearances, pets, mounts, toys, recipes and so on), with who can use each thing. A session that
+collects too much to list (for example an ATT refresh) is recorded as one bulk entry instead.
+
+See also: Estimate.
+
+---
+
+## Estimate
+
+A character's numbers worked out by the dashboard instead of scanned by ATT: its last saved numbers plus every entry in
+the Account-wide log since its last save that is on one of its Missing lists. Always shown as an estimate, never as
+ATT's own count. A character that can't be estimated (for example after an ATT update) still "needs a login".
+
+Example:
+
+`
+saved 506 / 7466, +6 since (5 appearances, 1 pet)  ->  estimated 512 / 7466
+`
