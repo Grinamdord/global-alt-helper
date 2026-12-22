@@ -1,6 +1,6 @@
 # Issue #0006: PRD-001: Accuracy log for estimates
 
-**Status:** open
+**Status:** closed
 **Type:** HITL
 **PRD:** [PRD-001](docs/prd/PRD-001-estimate-alts-without-login.md)
 **PRD Issue #:** 006
