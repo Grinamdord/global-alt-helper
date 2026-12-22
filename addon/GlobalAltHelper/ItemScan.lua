@@ -468,6 +468,10 @@ frame:SetScript("OnEvent", function(_, event, id, success)
 		end
 	elseif event == "PLAYER_LOGOUT" then
 		-- WHAT: Collected state up to date in the file the dashboard reads. pcall: must never break logging out.
+		-- WHAT: Timed for `/gah timings` (db.perf.itemRefreshMs). WHY: It walks every saved item at each logout.
+		local t0 = ns.Clock and ns.Clock() or 0
 		pcall(RefreshCollected)
+		local db = ns.InitDB and ns.InitDB()
+		if db and ns.Clock then db.perf = db.perf or {}; db.perf.itemRefreshMs = ns.Clock() - t0 end
 	end
 end)

@@ -7,6 +7,8 @@
 AllTheThings shows the character you're logged in on. Global Alt Helper saves each character's progress when you log out. A companion dashboard on your own PC then puts them all together: every zone, dungeon, raid and profession, one column per character, plus pages for item sets, weapons and crafting.
 
 > Unofficial companion addon. It isn't made by or affiliated with the AllTheThings team. **AllTheThings is required.**
+>
+> **New to AllTheThings?** It's a big addon (its database covers every collectible in the game), and CurseForge installs it along with this one. Expect longer loading screens and more memory use than with small addons. If you haven't used it before, try AllTheThings on its own first and make sure your PC handles it well.
 
 ## What you get
 
@@ -56,7 +58,7 @@ AllTheThings shows the character you're logged in on. Global Alt Helper saves ea
 
 ## Installing
 
-**Addon:** install from CurseForge as usual. Make sure AllTheThings is installed too.
+**Addon:** install from CurseForge as usual. Make sure AllTheThings is installed too. If AllTheThings is new to you, log in once with only AllTheThings turned on to see how your PC handles it, then turn this addon on.
 
 **Dashboard (Windows):**
 1. Install [Python 3](https://www.python.org/downloads/) and tick *Add python.exe to PATH*.

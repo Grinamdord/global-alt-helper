@@ -20,7 +20,7 @@ const LUA_TESTS = {
 	'test-itemscan.lua': 'ItemScan.lua', 'test-kills.lua': 'Kills.lua', 'test-mailbuys.lua': 'MailTasks.lua',
 	'test-mailpicker.lua': 'MailTasks.lua', 'test-mailtasks.lua': 'MailTasks.lua', 'test-mailui.lua': 'MailTasks.lua',
 	'test-missinglist.lua': 'MissingList.lua', 'test-money.lua': 'Inventory.lua', 'test-upgrades.lua': 'Upgrades.lua',
-	'test-versioncheck.lua': 'VersionCheck.lua', 'test-whatsnew.lua': 'GlobalAltHelper.lua', 'test-altmap.lua': 'AltMap.lua',
+	'test-versioncheck.lua': 'VersionCheck.lua', 'test-whatsnew.lua': 'GlobalAltHelper.lua', 'test-altmap.lua': 'AltMap.lua', 'test-timings.lua': 'GlobalAltHelper.lua',
 };
 // WHAT: Globals each addon file is meant to create (slash commands, the AddOns-list compartment hooks, named frames).
 // WHY:  check-globals reports every global a file writes; anything not listed here is an accidental global, which

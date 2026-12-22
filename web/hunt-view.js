@@ -74,14 +74,22 @@
 		}
 	}
 
-	// WHAT: One item row; `stats` = the group's kill counts (hunting.js killStats) for the drop-rate line under it.
-	function itemRow(x, stats) {
+	// WHAT: One item row; `stats` = the group's kill counts (hunting.js killStats) for the drop-rate line under it,
+	//       `g` = its mob group, for Wowhead's expected-kills line.
+	function itemRow(x, stats, g) {
 		const slot = (root.AttSets && root.AttSets.SLOT_LABEL[x.e]) || x.e;
 		// WHAT: "look known" note: counting per item (ATT Completionist), the look came from another item already.
 		const known = x.known ? ' <span class="hp-known" title="You already have this look through another item; ATT (Completionist) still counts this item.">look known</span>' : '';
 		const rate = H().rateText(stats, x.id);
+		// WHAT: Wowhead's drop chance, only when it is for the mob this item is listed under.
+		// WHY:  Wowhead's chance is its main mob's; under a different mob (a rare ATT names that Wowhead doesn't rank
+		//       first) the estimate would be for the wrong kills. Your kills count only when they're of that mob.
+		const s = sources[x.id];
+		const odds = s && s.chance != null && g && g.npc && s.npc === g.npc
+			? H().oddsText(s.chance, stats && stats.scope === 'mob' ? stats.k : 0, stats && stats.d[x.id]) : '';
 		return `<li><span style="color:${qColor(x.q)}">${esc(x.n)}</span>${known}<span class="hp-slot">${esc(slot)}</span>` +
-			(rate ? `<span class="hp-rate">${esc(rate)}</span>` : '') + `</li>`;
+			(rate ? `<span class="hp-rate">${esc(rate)}</span>` : '') +
+			(odds ? `<span class="hp-rate hp-odds" title="Estimate from Wowhead's drop chance for ${esc(g.mob)} (refreshed monthly). Every kill is a fresh roll, so past kills don't bring the drop closer.">${esc(odds)}</span>` : '') + `</li>`;
 	}
 
 	// WHAT: The spawn point nearest the middle of all of them (a real spawn, not an average in empty space).
@@ -142,7 +150,7 @@
 			const stats = H().killStats(kills, g, st.mapID);
 			const count = stats ? `<span class="hp-kills" title="Counted by the addon since ${esc(sinceText(kills))}">${stats.k} kill${stats.k === 1 ? '' : 's'}${stats.scope === 'zone' ? ' in this zone' : ''}</span>` : '';
 			const hint = g.mob == null ? `<p class="hp-hint">${loading ? 'Looking up which mob drops these…' : `No single mob is known for these; they drop from mobs across the ${dungeon ? 'dungeon' : 'zone'}.`}</p>` : '';
-			return `<div class="hp-group"><div class="hp-mob">${name}${tag}${count}</div>${hint}<ul>${g.items.map(x => itemRow(x, stats)).join('')}</ul>${mapHtml(g, loading)}</div>`;
+			return `<div class="hp-group"><div class="hp-mob">${name}${tag}${count}</div>${hint}<ul>${g.items.map(x => itemRow(x, stats, g)).join('')}</ul>${mapHtml(g, loading)}</div>`;
 		}).join('');
 		return (error ? `<p class="hp-hint">Couldn't look up the mobs (${esc(error)}); is the dashboard server running?</p>` : '') + html;
 	}
@@ -158,11 +166,12 @@
 		const head = `<div class="v3-head"><span class="v3-title">${esc(st.label)}</span><button class="v3-close" data-hunt-close title="Close">×</button></div>` +
 			`<p class="hp-sum">${n} look${n === 1 ? '' : 's'} left to hunt: ${isDungeon(st.mapID) ? 'boss and trash drops' : 'zone drops and rare mobs'}. ` +
 			`World drops, quest rewards and vendor items aren't listed. Dots show where each mob spawns. Kill counts are your ` +
-			`own, counted by the addon since ${esc(sinceText(st.model && st.model.kills))}.</p>`;
+			`own, counted by the addon since ${esc(sinceText(st.model && st.model.kills))}; expected kills come from Wowhead's drop chances.</p>`;
 		const render = (loading, error) => { const body = el.querySelector('.hp-body'); if (body) body.innerHTML = bodyHtml(list, loading, error); };
 		el.innerHTML = head + `<div class="hp-body"></div>`;
-		// WHAT: Mobs for every item without a known one (zone drops, and rares known only by name).
-		const needSource = list.filter(x => x.t === 'z' || !x.r).map(x => x.id);
+		// WHAT: Wowhead's source for every item: the mob for items without a known one (zone drops, rares known only by
+		//       name), and the drop chance for all of them, rares included (user request: expected kills).
+		const needSource = list.map(x => x.id);
 		const npcIds = () => H().groupByMob(list, sources).map(g => g.npc).filter(Boolean);
 		const pending = needSource.some(id => !(id in sources)) || npcIds().some(id => !(id in npcMaps));
 		render(pending);

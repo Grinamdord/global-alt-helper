@@ -36,6 +36,14 @@ When: the scan runs on PLAYER_LOGOUT (logout, exit, character switch, /reload) â
 --       files, so Crafting.lua can reuse InitDB / GetCharacterKey without making them globals.
 local ADDON_NAME, ns = ...
 
+-- WHAT: A millisecond clock (debugprofilestop) and this session's load timings, filled as the addon loads:
+--       fileStart (this line), filesDone (end of the last file, AltMap.lua), then the ms each startup handler took.
+-- WHY:  Players reported slow game loading (2026-12-19). `/gah timings` shows what this addon costs, split into its
+--       own code and the game reading its saved file, so the cause can be measured instead of guessed.
+local Clock = debugprofilestop or function() return 0 end
+ns.Clock = Clock
+ns.perf = { fileStart = Clock() }
+
 -- WHAT: Version of the SavedVariables layout written below.
 -- WHY:  The dashboard can branch on this; bumped to 2 when zones switched from a configured list to "all zones".
 local SCHEMA_VERSION = 2
@@ -1926,7 +1934,30 @@ for _, ev in ipairs(TALENT_EVENTS) do
 	pcall(frame.RegisterEvent, frame, ev)
 end
 
-frame:SetScript("OnEvent", function(_, event, arg1)
+-- WHAT: Wraps the event handler below to note how long the startup events (ADDON_LOADED, PLAYER_LOGIN, the first
+--       PLAYER_ENTERING_WORLD) and PLAYER_LOGOUT took, in ns.perf (this session) and db.perf (logout, saved).
+-- WHY:  `/gah timings` (slow-loading reports). Logout matters too: character switches and /reload wait for it.
+local OnEvent
+local function TimedOnEvent(self, event, arg1, ...)
+	local key = (event == "ADDON_LOADED" and arg1 == ADDON_NAME and "addonLoadedMs") or (event == "PLAYER_LOGIN" and "loginMs")
+		or (event == "PLAYER_ENTERING_WORLD" and not ns.perf.worldMs and "worldMs") or (event == "PLAYER_LOGOUT" and "logoutMs")
+	if not key then return OnEvent(self, event, arg1, ...) end
+	local t0 = Clock()
+	if key == "addonLoadedMs" then ns.perf.loadedAt = t0 end
+	-- WHAT: Timed even when the handler fails; the error is then raised again unchanged.
+	-- WHY:  A failing handler is exactly the kind worth seeing in the timings, and the game still reports the error.
+	local ok, err = pcall(OnEvent, self, event, arg1, ...)
+	ns.perf[key] = Clock() - t0
+	if key == "logoutMs" then
+		-- WHAT: Saved with the file (logout is the last moment before WoW writes it), shown at the next login.
+		local db = InitDB()
+		db.perf = db.perf or {}
+		db.perf.logoutMs, db.perf.at = ns.perf.logoutMs, time()
+	end
+	if not ok then error(err, 0) end
+end
+
+OnEvent = function(_, event, arg1)
 	if event == "ADDON_LOADED" and arg1 == ADDON_NAME then
 		InitDB()
 		-- WHAT: Remember which account-wide things were already collected when the session started.
@@ -2004,11 +2035,41 @@ frame:SetScript("OnEvent", function(_, event, arg1)
 			RunScan(pending)
 		end
 	end
-end)
+end
+frame:SetScript("OnEvent", TimedOnEvent)
 
 -- ---------------------------------------------------------------------------------------------
 -- Slash commands
 -- ---------------------------------------------------------------------------------------------
+
+-- WHAT: `/gah timings`: what this addon cost the last load and logout, in chat.
+-- WHY:  Players reported slow game loading (2026-12-19). The loading screen loads every addon; this addon requires
+--       AllTheThings, which is far bigger, so a player can't tell which one is slow. These numbers are this addon's own
+--       share: its code, the game reading its saved file, its startup handlers, and its logout save.
+local function ShowTimings()
+	local p = ns.perf or {}
+	local function ms(v) return v and (v >= 1000 and string.format("%.1f s", v / 1000) or string.format("%d ms", math.floor(v + 0.5))) or "not measured" end
+	local files = p.filesDone and p.fileStart and (p.filesDone - p.fileStart)
+	local read = p.loadedAt and p.filesDone and (p.loadedAt - p.filesDone)
+	local mem
+	if UpdateAddOnMemoryUsage and GetAddOnMemoryUsage then
+		pcall(UpdateAddOnMemoryUsage)
+		local ok, kb = pcall(GetAddOnMemoryUsage, ADDON_NAME)
+		if ok and type(kb) == "number" then mem = string.format("%.1f MB", kb / 1024) end
+	end
+	local total = (files or 0) + (read or 0) + (p.addonLoadedMs or 0) + (p.loginMs or 0) + (p.worldMs or 0)
+	Print("Load timings for this session (Global Alt Helper's share of the loading screen):")
+	Print("  Addon code: " .. ms(files) .. ". Reading its saved file: " .. ms(read) .. (mem and (" (" .. mem .. " in memory)") or "") .. ".")
+	Print("  Startup: " .. ms(p.addonLoadedMs) .. " loaded, " .. ms(p.loginMs) .. " login, " .. ms(p.worldMs) .. " entering the world.")
+	Print("  Total: " .. ms(total) .. ".")
+	local saved = InitDB().perf
+	if saved and saved.logoutMs then
+		Print("  Last logout save: " .. ms(saved.logoutMs) .. " (+ " .. ms(saved.itemRefreshMs) .. " item refresh)" ..
+			(saved.at and (", " .. date("%Y-%m-%d %H:%M", saved.at)) or "") .. ". Logouts, character switches and /reload wait for it.")
+	end
+	Print("  Everything else on the loading screen is the game and other addons (AllTheThings is the biggest). To compare, " ..
+		"turn off only Global Alt Helper on the AddOns screen and log in again.")
+end
 
 -- WHAT: Register /gah and the long form /globalalthelper (not /attexport).
 -- WHY:  ATT itself registers /attexport for its Export window (src/UI/Windows/Export.lua), which shadowed ours.
@@ -2113,8 +2174,11 @@ SlashCmdList.GLOBALALTHELPER = function(msg)
 	elseif cmd == "map" then
 		-- WHAT: Turn the alt dots on the world map on or off (AltMap.lua; same as the map's "Alts" checkbox).
 		if ns.ToggleAltMap then ns.ToggleAltMap() end
+	elseif cmd == "timings" then
+		-- WHAT: This addon's share of the loading screen and the last logout save (ShowTimings).
+		ShowTimings()
 
 	else
-		Print("Commands: /gah [scan] | options | save | auto [on|off] | minimap | ignore [name] | unignore [name] | ignored | forget [Name-Realm] | crafters | scanitems [stop|status|full] | mail | import | news | alts [item] | map | dashboard")
+		Print("Commands: /gah [scan] | options | save | auto [on|off] | minimap | ignore [name] | unignore [name] | ignored | forget [Name-Realm] | crafters | scanitems [stop|status|full] | mail | import | news | alts [item] | map | dashboard | timings")
 	end
 end

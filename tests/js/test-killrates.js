@@ -27,4 +27,12 @@ const hunts = H.buildHunts(items, [{ instanceID: 63, label: 'The Deadmines' }]);
 eq('dungeon list keyed i:63, collected left out', (hunts.get('i:63') || []).map(x => [x.id, x.t]), [[1, 'b'], [2, 'z']]);
 const groups = H.groupByMob(hunts.get('i:63'), {});
 eq('boss group first, trash last', groups.map(g => [g.mob, g.boss]), [["Rhahk'Zor", true], [null, false]]);
+// WHAT: Expected kills from Wowhead's drop chance (Snowy Robe: 4.35% from Starving Winter Wolf).
+eq('odds', H.oddsText(4.35, 0, 0), 'Wowhead: 4.35% · about 1 in 23 kills · 9 in 10 hunters have it by 52');
+eq('odds with your kills', H.oddsText(4.35, 30, 0), 'Wowhead: 4.35% · about 1 in 23 kills · 9 in 10 hunters have it by 52 · after your 30 kills, 74% would have it');
+eq('odds: already dropped, no luck part', H.oddsText(4.35, 30, 1), 'Wowhead: 4.35% · about 1 in 23 kills · 9 in 10 hunters have it by 52');
+eq('odds: tiny chance, thousands', H.oddsText(0.01, 1, 0), 'Wowhead: 0.01% · about 1 in 10,000 kills · 9 in 10 hunters have it by 23,025 · after your 1 kill, 0% would have it');
+eq('odds: big chance rounded', H.oddsText(33.3, 0, 0), 'Wowhead: 33% · about 1 in 3 kills · 9 in 10 hunters have it by 6');
+eq('odds: certain drop', H.oddsText(100, 2, 0), 'Wowhead: 100% · about 1 in 1 kill · 9 in 10 hunters have it by 1 · after your 2 kills, 100% would have it');
+eq('odds: no chance known', [H.oddsText(null, 5, 0), H.oddsText(0, 5, 0)], ['', '']);
 console.log(`${pass} passed, ${fail} failed`);

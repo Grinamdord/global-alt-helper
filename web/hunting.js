@@ -143,7 +143,32 @@
 		return `dropped ${n}× in ${kills} (${pct >= 10 ? Math.round(pct) : pct.toFixed(1)}%)`;
 	}
 
-	const api = { buildHunts, groupByMob, lookCount, placementsFromText, dungeonPlacements, killStats, rateText };
+	// WHAT: 1234567 -> "1,234,567" (fixed format, not the browser's locale). WHY: Tests compare exact text.
+	const thousands = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+
+	// WHAT: What to expect from Wowhead's drop chance (in %) for one mob:
+	//       "Wowhead: 4.35% · about 1 in 23 kills · 9 in 10 hunters have it by 52", and with your own kills of that mob
+	//       and no drop yet, "· after your 30 kills, 74% would have it". '' without a usable chance.
+	// WHY:  User request (2026-12-18): for a rare or zone drop, say in how many kills to expect it. Each kill is an
+	//       independent roll at chance p, so the average wait is 1/p kills, the chance of having it within k kills is
+	//       1 - (1-p)^k, and 90% of hunters have it by ln(0.1) / ln(1-p) kills. Kills already made don't shorten the
+	//       wait (the rolls have no memory), so the "after your kills" part says how (un)lucky you've been instead.
+	//       `dropped` (times it already dropped for you) leaves that part off: the luck question is answered.
+	function oddsText(chance, kills, dropped) {
+		const p = Number(chance) / 100;
+		if (!(p > 0)) return '';
+		const pct = Number(chance) >= 10 ? String(Math.round(chance)) : String(Number(Number(chance).toFixed(2)));
+		const avg = Math.max(1, Math.round(1 / p));
+		const by90 = p >= 1 ? 1 : Math.max(1, Math.ceil(Math.log(0.1) / Math.log(1 - p)));
+		let out = `Wowhead: ${pct}% · about 1 in ${thousands(avg)} kill${avg === 1 ? '' : 's'} · 9 in 10 hunters have it by ${thousands(by90)}`;
+		if (kills > 0 && !dropped) {
+			const had = p >= 1 ? 100 : Math.round(100 * (1 - Math.pow(1 - p, kills)));
+			out += ` · after your ${thousands(kills)} kill${kills === 1 ? '' : 's'}, ${had}% would have it`;
+		}
+		return out;
+	}
+
+	const api = { buildHunts, groupByMob, lookCount, placementsFromText, dungeonPlacements, killStats, rateText, oddsText };
 	root.AttHunting = api;
 	if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -30,6 +30,19 @@ Ideas picked for upcoming releases (2026-12-05). Each one: what it is, and what 
 - [ ] Upload the 0.4.1 addon zip to CurseForge (changelog covers 0.4.0 + 0.4.1) and paste the updated description.
 - [ ] Check in game: the options window's Dashboard section and `/gah dashboard` window (link box selects and copies).
 
+## Next release
+- [ ] Expected kills on the hunting panel (user request, 2026-12-18): Wowhead's drop chance for the item's main mob
+      ("about 1 in 23 kills, 9 in 10 hunters have it by 52", plus how lucky your own kills have been); serve.py
+      reads it from the item XML it already fetches and refreshes it every 30 days. Check it on Dun Morogh's
+      Snowy Robe (4.35% from Starving Winter Wolf). World drops still aren't on the hunting lists.
+
+- [ ] Slow-loading reports (2026-12-19): `/gah timings` shows the addon's share of loading (its code, reading its
+      saved file, startup handlers) and the last logout save. Measure in game, then fix whatever is actually slow.
+      Suspects: AllTheThings itself (a required addon, 81 MB, installed by CurseForge for players who didn't have it),
+      the 4.6 MB saved file (item database 1.6 MB, per-character missing lists 1.1 MB), and the logout scan.
+- [ ] Beta tester's crash (2026-12-19): AllTheThings was new to him. Ask him to log in with only ATT turned on.
+      CurseForge description now warns players new to ATT (paste it at the next upload).
+
 ## After 0.3.0
 - [ ] "Look known through another item" (k = 1) is never set on Forever (0 of 10,265 items); look into
       GetAllAppearanceSources there.

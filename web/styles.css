@@ -527,7 +527,12 @@ table.matrix { border-collapse: separate; border-spacing: 0; }
 .hp-known { color: var(--muted); font-size: 11px; margin-left: 6px; }
 /* WHAT: Kill count beside a mob's name and the drop-rate line under an item (Kills.lua counts). */
 .hp-kills { color: var(--muted); font-size: 11px; font-weight: 400; margin-left: 8px; }
-.hp-rate { display: block; color: var(--muted); font-size: 11px; margin-left: 2px; }
+/* WHAT: Each rate line takes a full row of its own under the item (flex-basis 100% in the wrapping item row).
+   WHY:  The item row is a flex row; without this the rate lines became narrow columns beside the name (user: "text is
+         hard to read"). */
+.hp-rate { flex-basis: 100%; color: var(--muted); font-size: 12px; line-height: 1.4; margin: 0 0 2px 10px; }
+/* WHAT: Wowhead's expected-kills line, a little brighter than your own counts. WHY: It's the line to read first. */
+.hp-odds { color: var(--text, #ddd); opacity: .8; }
 .st-slot { color: var(--muted); font-size: 12px; }
 .st-from { color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
 /* WHAT: A row for several versions of one piece: ◐ when only some versions are collected; "· 1 of 3 versions" muted. */
@@ -614,7 +619,9 @@ body.hunt-open #content { margin-right: 380px; }
 .hp-mob { font-weight: 600; display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
 .hp-rare { font-size: 10px; font-weight: 700; padding: 0 5px; border-radius: 3px; background: #4a3b6b; color: #d7c6ff; }
 .hp-group ul { list-style: none; margin: 0; padding: 0; }
-.hp-group li { display: flex; justify-content: space-between; gap: 8px; line-height: 1.7; }
+.hp-group li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; line-height: 1.7; margin-bottom: 4px; }
+/* WHAT: The slot sits at the right end of the item's first line. WHY: flex-wrap replaced space-between's push. */
+.hp-group li .hp-slot { margin-left: auto; }
 /* WHAT: Zone map with spawn dots (positions in % of the image), level line, /way line with a Copy button. */
 .hp-info { color: var(--muted); font-size: 12px; margin: 6px 0 4px; }
 /* WHAT: Fixed-shape window (Wowhead's zone maps are 3:2) with the map inside it, zoomed and shifted by inline CSS. */

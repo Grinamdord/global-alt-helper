@@ -385,16 +385,22 @@ ITEM_DISPLAYS = ItemDisplays()
 
 
 ITEM_SOURCE_PATH = os.path.join(DATA_DIR, "item-source-forever.json")
+# WHAT: How old a cached item source (and its drop chance) may get before Wowhead is asked again.
+# WHY:  User request: drop chances "periodically updated from Wowhead". Wowhead's figures move as more players report
+#       loot (most on a new server like Forever), so a month-old figure is refreshed the next time the zone is opened.
+ITEM_SOURCE_TTL = 30 * 86400
 
 
 class ItemSources:
-    """WHAT: Item number -> {"npc": NPC number, "mob": its name} of the item's main drop source, from Wowhead's Forever
-          item XML (the "sourcemore" list in its JSON part), cached in data/item-source-forever.json. {"npc": None}
-          when Wowhead names no single mob (e.g. drops from any mob of a zone).
+    """WHAT: Item number -> {"npc": NPC number, "mob": its name, "chance": drop chance in % from that mob} of the item's
+          main drop source, from Wowhead's Forever item XML (the "sourcemore" list in its JSON part, and the tooltip's
+          "Drop Chance: 4.35%" line), cached in data/item-source-forever.json. {"npc": None} when Wowhead names no
+          single mob (e.g. drops from any mob of a zone); "chance" None when the tooltip has no drop chance.
     WHY:  The Table page's hunting list groups a zone's missing looks by the mob to kill. ATT files most of them only
           as "Zone Drop"; Wowhead's item data names the mob that drops it most (e.g. Trogg Hand Axe: Rockjaw Raider).
-          The item web pages with full drop lists and percentages refuse automated requests, so the panel links to
-          them instead. Only item numbers are sent."""
+          The drop chance gives the hunter an estimate of how many kills to expect (user request, 2026-12-18). The
+          item web pages with full drop lists refuse automated requests; the XML's tooltip carries only the main
+          mob's chance, which is the mob the panel groups the item under. Only item numbers are sent."""
 
     def __init__(self):
         self.lock = threading.Lock()
@@ -406,7 +412,8 @@ class ItemSources:
 
     @staticmethod
     def _lookup(item_id):
-        """WHAT: {"npc", "mob"} for one item ({"npc": None} when there's no single mob), None if Wowhead unreachable."""
+        """WHAT: {"npc", "mob", "chance"} for one item ({"npc": None} when there's no single mob), None if Wowhead
+              unreachable."""
         import urllib.error
         import urllib.request
         try:
@@ -415,35 +422,59 @@ class ItemSources:
                 xml = r.read().decode("utf-8", "replace")
         except (urllib.error.URLError, OSError):
             return None
+        return ItemSources.parse(xml)
+
+    @staticmethod
+    def parse(xml):
+        """WHAT: {"npc", "mob", "chance"} from one item XML.
+        WHY:  Split from _lookup so the parsing can be tested without the network."""
+        # WHAT: The tooltip's 'Drop Chance: 4.35%' (the main mob's chance; absent when Wowhead has too few reports).
+        c = re.search(r'Drop Chance:\s*([\d.]+)\s*%', xml)
+        chance = float(c.group(1)) if c else None
         # WHAT: "sourcemore":[{"n":"Rockjaw Raider","t":1,"ti":1718,"z":1}, ...]; t 1 = NPC. First NPC entry wins.
         m = re.search(r'"sourcemore":(\[.*?\])', xml)
         if m:
             try:
                 for s in json.loads(m.group(1)):
                     if isinstance(s, dict) and s.get("t") == 1 and s.get("ti"):
-                        return {"npc": int(s["ti"]), "mob": str(s.get("n") or "")}
+                        return {"npc": int(s["ti"]), "mob": str(s.get("n") or ""), "chance": chance}
             except ValueError:
                 pass
-        return {"npc": None, "mob": None}
+        return {"npc": None, "mob": None, "chance": None}
+
+    @staticmethod
+    def fresh(hit, now):
+        """WHAT: Whether a cached entry can be served without asking Wowhead again.
+        WHY:  "No single mob" is re-asked after a week (as ItemDisplays); a mob is re-asked after ITEM_SOURCE_TTL so
+              its drop chance stays current, and at once when it was cached before drop chances were read."""
+        if not hit:
+            return False
+        age = now - hit.get("at", 0)
+        if not hit.get("npc"):
+            return age < ITEM_DISPLAY_TTL_MISS
+        return "chance" in hit and age < ITEM_SOURCE_TTL
 
     def get(self, ids):
-        """WHAT: {id: {"npc", "mob"} | None} for up to ITEM_DISPLAY_MAX_IDS ids; None = Wowhead unreachable.
-        WHY:  Same caching rules as ItemDisplays: answers kept, "no single mob" re-asked after a week."""
+        """WHAT: {id: {"npc", "mob", "chance"} | None} for up to ITEM_DISPLAY_MAX_IDS ids; None = Wowhead unreachable
+              and nothing cached. A stale entry is served as it is when Wowhead can't be reached."""
         import time
         out, changed = {}, False
         for item_id in ids[:ITEM_DISPLAY_MAX_IDS]:
             key = str(item_id)
             with self.lock:
                 hit = self.cache.get(key)
-            if hit and (hit.get("npc") or time.time() - hit.get("at", 0) < ITEM_DISPLAY_TTL_MISS):
-                out[key] = {"npc": hit.get("npc"), "mob": hit.get("mob")}
+            served = {"npc": hit.get("npc"), "mob": hit.get("mob"), "chance": hit.get("chance")} if hit else None
+            if self.fresh(hit, time.time()):
+                out[key] = served
                 continue
             found = self._lookup(item_id)
             if found is not None:
                 with self.lock:
                     self.cache[key] = dict(found, at=time.time())
                 changed = True
-            out[key] = found
+            # WHAT: Offline: keep serving the old answer rather than losing the mob. WHY: The panel worked offline
+            #       before the refresh existed; a refresh must not take that away.
+            out[key] = found if found is not None else served
         if changed:
             with self.lock:
                 os.makedirs(DATA_DIR, exist_ok=True)

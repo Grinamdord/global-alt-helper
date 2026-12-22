@@ -290,3 +290,7 @@ frame:SetScript("OnEvent", function(_, event, arg1)
 		pcall(SaveLocation)
 	end
 end)
+
+-- WHAT: The time the addon's last file finished running (this file is last in the .toc; keep this at its very end).
+-- WHY:  `/gah timings`: the gap from here to ADDON_LOADED is the game reading the saved file (GlobalAltHelper.lua).
+if ns.perf and ns.Clock then ns.perf.filesDone = ns.Clock() end
