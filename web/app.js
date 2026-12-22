@@ -423,22 +423,37 @@
 	// Rendering
 	// ------------------------------------------------------------------------------------------------
 
+	// WHAT: Hover text for an estimated cell (model.js `est`): "Estimated 12 / 40 — saved 10, +2 since (1 appearance,
+	//       1 pet)"; '' for a scanned cell. Sums (collapsed races) carry no per-kind breakdown, so theirs omits it.
+	// WHY:  PRD-001 story 3: the player hovers an estimated number to see the saved number, the gain and what it's made of.
+	function estTip(c) {
+		if (!c || !c.est) return '';
+		const what = c.est.kinds ? AttEstimate.describeBreakdown(c.est.kinds) : '';
+		return `Estimated ${c.progress} / ${c.total} — saved ${c.est.saved}, +${c.est.gain} since${what ? ` (${what})` : ''}` +
+			`\ncollected on other characters since the last save; log in to get ATT's own number`;
+	}
+	// WHAT: The extra class for an estimated cell ('' for a scanned one). WHY: styles.css draws estimates in italics
+	//       with a small "≈", so an estimate is never mistaken for ATT's own count (PRD-001 story 2).
+	const estCls = c => (c && c.est ? ' est' : '');
+
 	// WHAT: Renders one percentage cell (heat-mapped), or "—" when nothing is collectible.
 	// WHAT: `attrs` = extra attributes, e.g. missing-view.js's click target (data-miss...) on single-character boxes.
 	function pctCell(c, extraClass, extraHtml, attrs) {
-		const cls = (extraClass ? ' ' + extraClass : '') + (attrs ? ' miss-click' : '');
+		const cls = (extraClass ? ' ' + extraClass : '') + (attrs ? ' miss-click' : '') + estCls(c);
 		attrs = attrs || '';
 		// WHAT: Nothing collectible for this character (0/0): green cell with "—" and a 0/0 tooltip.
 		// WHY:  User preference: "nothing to collect" reads as done, not as missing data (e.g. Blackrock Mountain for a
 		//       Mage/Warlock, Undercity for Alliance). Profession cells don't use this (empty there = no profession).
 		if (!c || c.percent == null) return `<td class="pct none${(extraClass ? ' ' + extraClass : '')}" style="background:${heat(100)}" title="0 / 0 — nothing to collect">—</td>`;
-		return `<td class="pct${cls}" style="background:${heat(c.percent)}" title="${c.progress} / ${c.total}${attrs ? ' — click for the list' : ''}"${attrs}>${fmtPct(c.percent)}${extraHtml || ''}</td>`;
+		// WHAT: Estimated cells explain themselves in the hover text (estTip); scanned ones show "progress / total".
+		const tip = c.est ? estTip(c) : `${c.progress} / ${c.total}`;
+		return `<td class="pct${cls}" style="background:${heat(c.percent)}" title="${esc(tip)}${attrs ? ' — click for the list' : ''}"${attrs}>${fmtPct(c.percent)}${extraHtml || ''}</td>`;
 	}
 
 	// WHAT: Renders a profession cell: icon, name, rank, percentage.
 	// WHY:  Primary rows differ per character, so each cell names its profession.
 	function profCell(c, extraClass, attrs) {
-		const cls = (extraClass ? ' ' + extraClass : '') + (c && attrs ? ' miss-click' : '');
+		const cls = (extraClass ? ' ' + extraClass : '') + (c && attrs ? ' miss-click' : '') + estCls(c);
 		attrs = attrs || '';
 		// WHAT: Profession not known in this slot: green "—", like 0/0 zones.
 		// WHY:  User wants it consistent: nothing to collect reads as done, whether it's a zone or a profession.
@@ -458,6 +473,8 @@
 		const tip = `${c.name}` +
 			(rankText ? `\nSkill: ${rankText}` : '') +
 			`\nCollected (recipes etc.): ${c.progress} / ${c.total}` + (c.percent != null ? ` (${fmtPct(c.percent)})` : '') +
+			// WHAT: The estimate's saved number and gain (estTip), when this cell is estimated.
+			(c.est ? '\n' + estTip(c) : '') +
 			(attrs ? '\nClick for the list' : '');
 		// WHAT: Compact grid inside the cell: icon | level/cap | %. The profession name is in the hover text.
 		// WHY:  Columns must stay narrow for many characters (user request); the icon identifies the profession, and
@@ -469,10 +486,18 @@
 
 	// WHAT: Adds cells together (Σprogress / Σtotal), same weighting as the model's totals; null when nothing to collect.
 	// WHY:  A collapsed race column shows the race's combined progress for each row.
+	// WHAT: The sum is marked estimated (`est` with the summed saved progress and gain) when any part is, like model.js.
+	// WHY:  A collapsed race holding an estimated alt must look estimated too.
 	function sumCells(cells) {
-		let p = 0, t = 0;
-		for (const c of cells) if (c && c.total) { p += c.progress; t += c.total; }
-		return t > 0 ? { progress: p, total: t, percent: AttModel.percent(p, t) } : null;
+		let p = 0, t = 0, gain = 0, est = false;
+		for (const c of cells) if (c && c.total) {
+			p += c.progress; t += c.total;
+			if (c.est) { est = true; gain += c.est.gain; }
+		}
+		if (!(t > 0)) return null;
+		const out = { progress: p, total: t, percent: AttModel.percent(p, t) };
+		if (est) out.est = { saved: p - gain, gain };
+		return out;
 	}
 
 	// WHAT: Small trend chart for the hover card: overall % over time (x = real save times), in the class colour,
@@ -594,16 +619,20 @@
 			const warn = /account|debug/i.test(stripCodes(ch.mode)) ? '<span class="warn" title="ATT is in Account/Debug mode: numbers are not per-character">⚠</span>' : '';
 			// WHAT: "↻" before the name when the column probably needs a login (details in the hover card).
 			const stale = ch.stale ? '<span class="stale">↻</span>' : '';
+			// WHAT: "≈" before the name when its numbers include an estimate (model.js applyEstimates; details in the card).
+			// WHY:  The column header says at a glance that the column is estimated, not scanned (PRD-001 story 2).
+			const estMark = !ch.stale && ch.estimate && ch.estimate.estimable && ch.estimate.overall > 0
+				? '<span class="est-mark" title="Estimated: includes what other characters collected since its last save">≈</span>' : '';
 			// WHAT: Thin rested-XP bar along the bottom of the name cell (full width = 1.5 levels, WoW's cap).
 			// WHY:  Shows at a glance which levelling alt has the most rest banked; numbers are in the hover card.
 			const r = ch.rested;
 			const bar = r && !r.max ? `<span class="rbar"><i style="width:${r.capPct.toFixed(1)}%"></i></span>` : '';
-			return `<th class="char${rs}" style="color:${esc(ch.color)}" data-char="${col.idx}">${stale}${esc(ch.name)}${warn}${bar}</th>`;
+			return `<th class="char${rs}" style="color:${esc(ch.color)}" data-char="${col.idx}">${stale}${estMark}${esc(ch.name)}${warn}${bar}</th>`;
 		}).join('');
 		const totals = model.columns.map(col => {
 			const cls = col.raceStart ? ' race-start' : '';
 			const c = col.kind === 'race' ? sumCells(col.idxs.map(i => model.totalRow.cells[i])) : model.totalRow.cells[col.idx];
-			return c ? `<th class="pct${cls}" style="background:${heat(c.percent)};color:#101215" title="${c.progress} / ${c.total}">${fmtPct(c.percent)}</th>` : `<th class="na${cls}" title="Not scanned yet">—</th>`;
+			return c ? `<th class="pct${cls}${estCls(c)}" style="background:${heat(c.percent)};color:#101215" title="${esc(c.est ? estTip(c) : `${c.progress} / ${c.total}`)}">${fmtPct(c.percent)}</th>` : `<th class="na${cls}" title="Not scanned yet">—</th>`;
 		}).join('');
 		const allTotal = model.totalRow.total;
 		// WHAT: Gold across all shown characters, in the "All characters" header, as "1g 23s 45c" (leading zero units dropped).
@@ -631,7 +660,7 @@
 			`<tr class="races"><th class="label" rowspan="2">${sortSwitch}</th><th class="all-col" rowspan="2">All characters${goldTotal}</th>${races}</tr>` +
 			`<tr class="names">${names}</tr>` +
 			`<tr class="totals"><th class="label">Total (ATT overall)</th>` +
-			(allTotal ? `<th class="pct all-col" style="background:${heat(allTotal.percent)};color:#101215" title="${allTotal.progress} / ${allTotal.total}">${fmtPct(allTotal.percent)}</th>` : '<th class="na all-col">—</th>') +
+			(allTotal ? `<th class="pct all-col${estCls(allTotal)}" style="background:${heat(allTotal.percent)};color:#101215" title="${esc(allTotal.est ? estTip(allTotal) : `${allTotal.progress} / ${allTotal.total}`)}">${fmtPct(allTotal.percent)}</th>` : '<th class="na all-col">—</th>') +
 			`${totals}</tr></thead>`;
 
 		// WHAT: Body: section header → (group header → rows)* or plain rows.
@@ -706,12 +735,19 @@
 		const mode = stripCodes(ch.mode);
 		const rows = [
 			['Overall', ch.global ? `${fmtPct(ch.global.percent)} (${ch.global.progress.toLocaleString()} / ${ch.global.total.toLocaleString()})` : '—'],
+			// WHAT: Saved → estimated and what the gain is made of, when the column is estimated (model.js applyEstimates).
+			// WHY:  PRD-001 story 3: the player can tell why the numbers moved without a login.
+			...(ch.global && ch.global.est ? [['Estimated', `<span class="est-text">${ch.savedGlobal.progress.toLocaleString()} saved → ` +
+				`${ch.global.progress.toLocaleString()} estimated</span><br>+${ch.global.est.gain}: ${esc(AttEstimate.describeBreakdown(ch.global.est.kinds))}` +
+				`<br><span style="color:var(--muted)">Collected on other characters since its last save; logging in gives ATT's own count</span>`]] : []),
 			['ATT mode', /account|debug/i.test(mode) ? `<span class="warn">${esc(mode)} — not per-character</span>` : esc(mode || '—')],
 			['Last scan', esc(fmtDate(ch.lastUpdated) || '—')],
 			// WHAT: Whether this column probably needs a login, and why (model.js markStale).
+			// WHAT: For a stale character that can't be estimated, also why not (stale.blocked); an estimated one says so.
 			['Data', ch.stale
-				? ch.stale.reasons.map(r => `<span class="warn">↻ ${esc(r.text)}</span>`).join('<br>')
-				: 'Up to date'],
+				? ch.stale.reasons.map(r => `<span class="warn">↻ ${esc(r.text)}</span>`).join('<br>') +
+					(ch.stale.blocked ? `<br><span class="warn">Can't estimate: ${esc(ch.stale.blocked.text)}</span>` : '')
+				: ch.global && ch.global.est ? 'Estimated from other characters\' collections (no login needed)' : 'Up to date'],
 			['Location', esc([s.zone, s.subzone].filter(Boolean).join(' – ') || '—') + (s.lastSeen ? ` <span style="color:var(--muted)">(${esc(fmtDate(s.lastSeen))})</span>` : '')],
 			['Gold', esc(fmtGold(s.gold) || '—')],
 			...restedRows(ch.rested),
@@ -774,15 +810,21 @@
 		list.sort((a, b) => weight(b) - weight(a));
 		const items = list.map(ch => {
 			const r = ch.stale.reasons;
-			const short = r.map(x => x.kind === 'account' ? `+${x.gain}` : x.kind === 'version' ? 'ATT updated' : 'not checked yet').join(', ');
+			// WHAT: The reason it can't be estimated (model.js stale.blocked) first, then the staleness signals.
+			// WHY:  The chip lists only alts the dashboard can't estimate (PRD-001 story 10/11); the reason says what a login
+			//       fixes. 'ATT updated' isn't repeated when it is both the block reason and a staleness reason.
+			const blocked = ch.stale.blocked;
+			const signals = r.filter(x => !(blocked && blocked.reason === 'version' && x.kind === 'version'))
+				.map(x => x.kind === 'account' ? `+${x.gain}` : x.kind === 'version' ? 'ATT updated' : 'not checked yet');
+			const short = [blocked && blocked.short].concat(signals).filter(Boolean).join(', ');
 			// WHAT: One popover row per character: coloured name cell, then the short reason(s); full reasons on hover.
 			// WHY:  Two sibling cells (no wrapper) so the popover's CSS grid lines every reason up in one column.
-			return `<span class="who" style="color:${esc(ch.color)}" title="${esc(r.map(x => x.text).join('\n'))}">${esc(ch.name)}</span><span class="why">${esc(short)}</span>`;
+			return `<span class="who" style="color:${esc(ch.color)}" title="${esc(r.map(x => x.text).concat(blocked ? ["Can't estimate: " + blocked.text] : []).join('\n'))}">${esc(ch.name)}</span><span class="why">${esc(short)}</span>`;
 		}).join('');
 		// WHAT: The popover is a child of the chip and shown by CSS :hover / :focus-within (no JS needed).
 		// WHY:  tabindex lets keyboard users open it too; the toolbar's 5-second redraws can't leave it stuck open.
 		return `<span class="stale-chip" tabindex="0">↻ ${list.length} need${list.length === 1 ? 's' : ''} a login` +
-			`<span class="stale-pop"><b>Log in and out to refresh:</b>${items}</span></span>`;
+			`<span class="stale-pop"><b>Can't be estimated; log in and out to refresh:</b>${items}</span></span>`;
 	}
 
 	// WHAT: Top-level render of toolbar + content for the active tab.

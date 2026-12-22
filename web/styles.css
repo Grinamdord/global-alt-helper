@@ -82,6 +82,9 @@ button.tab.active { background: var(--accent); color: #0b1220; border-color: var
 .stale-pop .why { color: #b8ad88; }
 /* WHAT: "↻" marker before a stale character's name. */
 .matrix tr.names th.char .stale { color: #ffcc55; margin-right: 4px; font-weight: 700; }
+/* WHAT: "≈" marker before an estimated character's name (its numbers include an estimate, model.js applyEstimates).
+   WHY:  Light blue, unlike the yellow "↻": an estimated column needs no login, it is just not ATT's own count. */
+.matrix tr.names th.char .est-mark { color: #8cc8ff; margin-right: 4px; font-weight: 700; cursor: help; }
 table.matrix { border-collapse: separate; border-spacing: 0; }
 .matrix th, .matrix td {
 	border-right: 1px solid var(--line); border-bottom: 1px solid var(--line);
@@ -191,6 +194,14 @@ table.matrix { border-collapse: separate; border-spacing: 0; }
 .matrix td.pct { color: #101215; font-variant-numeric: tabular-nums; min-width: 52px; font-size: 12px; }
 .matrix td.na { color: var(--muted); }
 .matrix td .here { font-size: 10px; margin-left: 3px; }
+/* WHAT: Estimated cells (app.js estCls): italic numbers with a small raised "≈" after them, and a thin dark inner edge.
+   WHY:  PRD-001 story 2: an estimate must never be mistaken for ATT's own scanned number, even at a glance and on the
+         heat-map colours; italics + marker survive any background colour, the inset edge marks the whole box. */
+.matrix .pct.est, .matrix td.prof.est .p { font-style: italic; }
+.matrix .pct.est::after, .matrix td.prof.est .p::after { content: '≈'; font-size: 9px; vertical-align: super; margin-left: 1px; opacity: 0.75; }
+.matrix td.pct.est, .matrix td.prof.est { box-shadow: inset 0 0 0 1px rgba(16, 18, 21, 0.45); }
+/* WHAT: The card's "saved → estimated" line. WHY: Same italics as the estimated cells, so the two read as one thing. */
+.est-text { font-style: italic; color: #8cc8ff; }
 
 /* WHAT: Profession cells: icon + name + rank + percentage, left aligned.
    WHY:  Primary rows differ per character, so the cell itself must say which profession it is. */

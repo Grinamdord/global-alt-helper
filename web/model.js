@@ -8,6 +8,10 @@
 (function (root) {
 	'use strict';
 
+	// WHAT: The estimate module (estimate.js): required in node, the page's global in the browser (loaded before this).
+	// WHY:  Stale alts show estimated numbers (PRD-001 D); the module stays standalone and testable on its own.
+	const Est = (typeof module !== 'undefined' && module.exports) ? require('./estimate.js') : root.AttEstimate;
+
 	// ------------------------------------------------------------------------------------------------
 	// Constants
 	// ------------------------------------------------------------------------------------------------
@@ -72,12 +76,29 @@
 		return { progress, total, percent: percent(progress, total) };
 	}
 
-	// WHAT: Adds cells together (sum of progress and total), skipping nulls.
-	// WHY:  Group subtotals and "all characters" totals are weighted by size, not averages of percentages.
+	// WHAT: Adds cells together (sum of progress and total), skipping nulls. The sum is marked estimated (`est`, with
+	//       the summed saved progress and gain) when any part is.
+	// WHY:  Group subtotals and "all characters" totals are weighted by size, not averages of percentages. A sum that
+	//       includes an estimate is itself an estimate and must look like one (PRD-001 story 2).
 	function sumCells(cells) {
-		let p = 0, t = 0;
-		for (const c of cells) if (c) { p += c.progress; t += c.total; }
-		return cell(p, t);
+		let p = 0, t = 0, gain = 0, est = false;
+		for (const c of cells) if (c) {
+			p += c.progress; t += c.total;
+			if (c.est) { est = true; gain += c.est.gain; }
+		}
+		const out = cell(p, t);
+		if (out && est) out.est = { saved: p - gain, gain };
+		return out;
+	}
+
+	// WHAT: A cell with this character's estimated gain for the row added (rowKey 'z:<mapID>', 'i:<instanceID>',
+	//       'p:<skillID>'); marked `est = { saved, gain, kinds }` when there is a gain. Totals are never changed.
+	// WHY:  One place applies the estimate, so zone, instance and profession cells and their sums agree.
+	function estCell(ch, rowKey, progress, total) {
+		const gain = ch.estimate && ch.estimate.estimable ? (ch.estimate.rows[rowKey] || 0) : 0;
+		const c = cell(progress + gain, total);
+		if (c && gain > 0) c.est = { saved: progress, gain, kinds: ch.estimate.rowKinds[rowKey] || {} };
+		return c;
 	}
 
 	// ------------------------------------------------------------------------------------------------
@@ -231,6 +252,32 @@
 		}
 	}
 
+	// WHAT: Runs the estimate (estimate.js) for every shown character with its own WoW account's log, and updates
+	//       staleness to match: ch.estimate = the module's result; ch.global = estimated overall progress; an estimable
+	//       character no longer "needs a login" (ch.stale = null); a stale one that can't be estimated keeps its reasons
+	//       and gets ch.stale.blocked = { reason, short, text } (why it can't be estimated).
+	// WHY:  PRD-001 D: the Table, totals and the All characters column use estimated progress for estimable stale alts,
+	//       and the "needs a login" chip lists only the alts the dashboard can't estimate. Ignored characters never get
+	//       here (buildColumns drops them first), exactly as for staleness. History (ch.history) is never touched.
+	function applyEstimates(chars, awLogs) {
+		const versions = chars.map(ch => ch.raw.attVersion).filter(Boolean);
+		const newestAttVersion = versions.length ? versions.reduce((a, b) => compareVersions(a, b) >= 0 ? a : b) : null;
+		for (const ch of chars) {
+			const est = Est.estimateCharacter(ch.raw, awLogs[ch.raw._src || ''] || null, { newestAttVersion });
+			ch.estimate = est;
+			if (est.estimable) {
+				// WHAT: Account-wide collections it can't use simply don't match its lists, so it is current as estimated.
+				ch.stale = null;
+				if (est.overall > 0 && ch.global) {
+					ch.global = cell(ch.global.progress + est.overall, ch.global.total);
+					ch.global.est = { saved: ch.savedGlobal.progress, gain: est.overall, kinds: est.breakdown };
+				}
+			} else if (ch.stale) {
+				ch.stale.blocked = { reason: est.reason, short: est.reasonShort, text: est.reasonText };
+			}
+		}
+	}
+
 	// WHAT: XP and rested XP for a character, with rested estimated up to `nowSec`.
 	// WHY:  The value saved at logout goes stale while the character is offline. WoW grants rested XP offline at
 	//       5% of the level's XP per 8 hours in an inn or city, a quarter of that elsewhere, capped at 1.5 levels.
@@ -275,6 +322,8 @@
 			mode: c.mode,
 			stats: c.stats || {},
 			global: c.global ? cell(c.global.progress, c.global.total) : null,
+			// WHAT: The saved overall cell, kept when `global` is replaced by an estimate (applyEstimates).
+			savedGlobal: c.global ? cell(c.global.progress, c.global.total) : null,
 			currentZone: c.currentZone,
 			rested: restedOf(c.stats, c.level, Date.now() / 1000),
 			raw: c,
@@ -307,6 +356,7 @@
 		const awLogs = Object.assign({}, data.awLogs || {});
 		if (data.awLog) awLogs[''] = data.awLog;
 		markStale(chars, awLogs);
+		applyEstimates(chars, awLogs);
 		const factionRank = f => { const i = FACTION_ORDER.indexOf(f); return i < 0 ? 99 : i; };
 		chars.sort((a, b) =>
 			factionRank(a.faction) - factionRank(b.faction) ||
@@ -374,7 +424,7 @@
 	// WHY:  ATT's continent row already includes its zones, so a collapsed continent shows a correct total without
 	//       double counting.
 	function buildZonesByContinent(chars, meta, sorter) {
-		const byId = id => ch => { const z = (ch.raw.zones || {})[id]; return z ? cell(z.progress, z.total) : null; };
+		const byId = id => ch => { const z = (ch.raw.zones || {})[id]; return z ? estCell(ch, 'z:' + id, z.progress, z.total) : null; };
 		// WHAT: Sort [id, record] pairs using the same level fallback the rows display.
 		const withLevel = ([id, z]) => Object.assign({ name: z.name }, levelOf(z, Number(id)));
 		const pairSort = (a, b) => sorter(withLevel(a), withLevel(b));
@@ -405,7 +455,7 @@
 	// WHY:  Retail users think in expansions. Continent rows are left out here (their zones are listed instead) so the
 	//       sum isn't double counted; sub-zones are left out of the sum because their zone already includes them.
 	function buildZonesByExpansion(chars, meta, sorter) {
-		const byId = id => ch => { const z = (ch.raw.zones || {})[id]; return z ? cell(z.progress, z.total) : null; };
+		const byId = id => ch => { const z = (ch.raw.zones || {})[id]; return z ? estCell(ch, 'z:' + id, z.progress, z.total) : null; };
 		const buckets = new Map();
 		for (const [id, z] of meta.entries()) {
 			if (z.level !== 'zone') continue;
@@ -429,7 +479,7 @@
 	// WHAT: Dungeons/raids grouped by expansion; dungeons first, then raids, each alphabetical; header = group sum.
 	// WHY:  Instances have no parent row in the export, so the expansion header is a computed subtotal.
 	function buildInstances(chars, meta, sorter) {
-		const byId = id => ch => { const r = (ch.raw.instances || {})[id]; return r ? cell(r.progress, r.total) : null; };
+		const byId = id => ch => { const r = (ch.raw.instances || {})[id]; return r ? estCell(ch, 'i:' + id, r.progress, r.total) : null; };
 		// WHAT: Group by expansion when the data has expansions; otherwise group into "Dungeons" and "Raids".
 		// WHY:  _forever_'s ATT database lists instances without expansion headers, which would put everything in a
 		//       single "Other" group.
@@ -494,7 +544,8 @@
 				secondary: new Map(list.filter(isSecondary).map(p => [p.skillID, p])),
 			};
 		});
-		const profCell = p => p ? Object.assign(cell(p.progress, p.total) || { progress: 0, total: 0, percent: null },
+		// WHAT: ch = the column's character, for its estimated gain on this profession (row key 'p:<skillID>').
+		const profCell = (p, ch) => p ? Object.assign(estCell(ch, 'p:' + p.skillID, p.progress, p.total) || { progress: 0, total: 0, percent: null },
 			{ skillID: p.skillID, name: p.name, rank: p.rank, maxRank: p.maxRank }) : null;
 
 		const rows = [];
@@ -507,7 +558,7 @@
 				// WHAT: All-characters total included (weighted sum across whatever professions sit in this slot).
 				// WHY:  User asked for it even though it mixes different professions; it reads as "overall progress
 				//       on everyone's Primary / Secondary profession".
-				(_, i) => profCell(perChar[i].primary[slot]), { profession: true, indent: 0 }));
+				(ch, i) => profCell(perChar[i].primary[slot], ch), { profession: true, indent: 0 }));
 		}
 		// WHAT: Secondary rows in fixed order, then any unexpected secondary IDs.
 		const present = new Set();
@@ -515,7 +566,7 @@
 		const ids = SECONDARY_ORDER.filter(id => present.has(id)).concat([...present].filter(id => !SECONDARY_ORDER.includes(id)));
 		for (const id of ids) {
 			const name = perChar.map(pc => pc.secondary.get(id)).find(Boolean).name;
-			rows.push(makeRow('prof:' + id, name, chars, (_, i) => profCell(perChar[i].secondary.get(id)),
+			rows.push(makeRow('prof:' + id, name, chars, (ch, i) => profCell(perChar[i].secondary.get(id), ch),
 				{ profession: true, skillID: id, indent: 0 }));
 		}
 		return rows;
