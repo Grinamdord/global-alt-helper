@@ -1,5 +1,6 @@
 // Tests: the missing-things panel's data side (web/missing-view.js): decoding the addon's lists, a zone with its
-// sub-zones, names and colours, both flight path key spellings, grouping by heading, and "no list yet".
+// sub-zones, names and colours, both flight path key spellings, grouping by heading, "no list yet", and leaving out
+// what an estimate (web/estimate.js) counts as collected since the save (issue #5).
 // Usage: node tests/js/test-missing.js
 const V = require('../../web/missing-view.js')._t;
 let pass = 0, fail = 0;
@@ -61,6 +62,49 @@ check('unnamed flight path', V.thingInfo('flightpathID:9', {}, {}, {}).name === 
 // WHAT: Grouping keeps ATT's order (first seen) and puts heading-less things under "General".
 const g = V.groupByHeading([{ heading: 'B', k: 1 }, { heading: '', k: 2 }, { heading: 'B', k: 3 }, { heading: 'A', k: 4 }]);
 check('grouped in first-seen order', g.map(x => x.heading + x.things.length).join() === 'B2,General1,A1', g);
+
+// ------------------------------------------------------------------------------------------------
+// Hiding things collected since the save (issue #5, PRD-001 story 9)
+// ------------------------------------------------------------------------------------------------
+
+// WHAT: A list with an appearance, an old-spelling flight path and a quest; an estimate that collected the first two.
+const lst = [{ heading: 'A', k: 'v:1' }, { heading: 'A', k: 'flightpathID:9' }, { heading: 'B', k: 'q:3' }];
+const estOk = { estimable: true, collectedKeys: ['v:1', 'f:9'], rows: { 'z:1': 2 } };
+const hid = V.hideCollected(lst, estOk);
+check('hide: collected keys left out, both flight path spellings match', JSON.stringify(hid) === JSON.stringify({ list: [{ heading: 'B', k: 'q:3' }], hidden: 2 }), hid);
+check('hide: no estimate = unchanged', V.hideCollected(lst, undefined).list === lst && V.hideCollected(lst, undefined).hidden === 0);
+check('hide: not estimable = unchanged', V.hideCollected(lst, { estimable: false, collectedKeys: ['v:1'] }).hidden === 0);
+check('hide: nothing collected = unchanged', V.hideCollected(lst, { estimable: true, collectedKeys: [] }).list === lst);
+check('hide: no lists saved stays null', V.hideCollected(null, estOk).list === null);
+check('row gain', V.rowGain(estOk, 'z', '1') === 2 && V.rowGain(estOk, 'i', '1') === 0 && V.rowGain({ estimable: false, rows: { 'z:1': 2 } }, 'z', 1) === 0 && V.rowGain(null, 'z', 1) === 0);
+
+// WHAT: End to end with estimate.js: zone 1 (saved 10 / 15) whose own list plus its sub-zones' lists hold exactly its
+//       5 missing things; two of them (one on the zone's list, one on the sub-sub-zone's) were collected after the save.
+// WHY:  Acceptance: for an estimated row the panel's item count equals total minus estimated progress.
+const E = require('../../web/estimate.js');
+const alt = {
+	lastUpdated: 1000, filters: [1], attVersion: '5.5.8',
+	zones: {
+		9: { name: 'Continent', level: 'continent', progress: 50, total: 500 },
+		1: { name: 'Zone', level: 'zone', parentMapID: 9, progress: 10, total: 15 },
+		2: { name: 'Sub', level: 'subzone', parentMapID: 1, progress: 0, total: 3 },
+		3: { name: 'SubSub', level: 'subzone', parentMapID: 2, progress: 0, total: 1 },
+	},
+	missing: { z: { 1: '0,v:11;1,q:5', 2: '0,pet:7;0,f:44', 3: '0,v:33' } },
+};
+const est = E.estimateCharacter(alt, { start: 500, entries: [{ ts: 2000, k: 'Transmog', id: 11 }, { ts: 2000, k: 'Transmog', id: 33 }, { ts: 2000, k: 'Mounts', id: 1 }] }, {});
+const altKids = V.zoneChildren([{ raw: alt }]);
+const zoneShown = V.hideCollected(V.listFor(alt, 'z', 1, [], altKids), est);
+const zoneEstProgress = alt.zones[1].progress + V.rowGain(est, 'z', 1);
+check('e2e: zone list = total - estimated progress', zoneShown.list.length === alt.zones[1].total - zoneEstProgress && zoneShown.hidden === 2,
+	{ shown: zoneShown.list.map(x => x.k), hidden: zoneShown.hidden, estProgress: zoneEstProgress });
+const subShown = V.hideCollected(V.listFor(alt, 'z', 2, [], altKids), est);
+check('e2e: sub-zone list = total - estimated progress', subShown.list.length === alt.zones[2].total - (alt.zones[2].progress + V.rowGain(est, 'z', 2)) && subShown.hidden === 1,
+	{ shown: subShown.list.map(x => x.k), hidden: subShown.hidden });
+// WHAT: The same character saved after the collections (a fresh alt): nothing is hidden.
+const fresh = Object.assign({}, alt, { lastUpdated: 3000 });
+const freshEst = E.estimateCharacter(fresh, { start: 500, entries: [{ ts: 2000, k: 'Transmog', id: 11 }] }, {});
+check('e2e: fresh alt keeps its full list', V.hideCollected(V.listFor(fresh, 'z', 1, [], altKids), freshEst).hidden === 0 && V.rowGain(freshEst, 'z', 1) === 0);
 
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

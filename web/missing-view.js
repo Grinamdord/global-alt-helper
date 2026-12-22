@@ -119,6 +119,28 @@
 		return { code, id, type, badge, name, color };
 	}
 
+	// WHAT: The panel list without the things the character's estimate (estimate.js) counts as collected since its save:
+	//       { list, hidden } with hidden = how many entries were left out. Keys compare in their current spelling, so an
+	//       old "flightpathID:<id>" entry and an "f:<id>" key are the same thing. No estimate, or one that isn't
+	//       estimable, leaves the list unchanged (hidden 0); a null list (no lists saved) stays null.
+	// WHY:  PRD-001 story 9: an estimated row's number already counts these as collected, so listing them as missing
+	//       would make the list and the number disagree. Every occurrence is dropped (a thing on both a zone's and its
+	//       sub-zone's list raised the zone row once per list, estimate.js), so the count still matches.
+	function hideCollected(list, est) {
+		// WHAT: Nothing to hide: keep the list as it is.
+		if (!list || !est || !est.estimable || !est.collectedKeys || !est.collectedKeys.length) return { list, hidden: 0 };
+		// WHAT: The collected keys in canonical spelling, as a set for one lookup per listed thing.
+		const done = new Set(est.collectedKeys.map(canonicalKey));
+		const kept = list.filter(x => !done.has(canonicalKey(x.k)));
+		return { list: kept, hidden: list.length - kept.length };
+	}
+
+	// WHAT: The row's estimated gain ('z:<id>' etc. in est.rows), 0 without an estimable estimate.
+	// WHY:  Same rule as model.js estCell, so the panel's "progress / total" matches the Table cell that was clicked.
+	function rowGain(est, kind, id) {
+		return est && est.estimable && est.rows ? (est.rows[kind + ':' + id] || 0) : 0;
+	}
+
 	// WHAT: The list grouped by heading, headings in the order ATT lists them (first seen). Things straight under the
 	//       zone go under "General".
 	function groupByHeading(list) {
@@ -146,15 +168,33 @@
 		return { ch, rec };
 	}
 
+	// WHAT: What the open box shows: the saved list minus things collected since the save (hideCollected), how many were
+	//       hidden, and the row's progress with the estimated gain added (null without a row record).
+	// WHY:  One step feeds both the summary line (draw) and the list (bodyHtml), so their counts always agree.
+	function shown(cur) {
+		const { ch, rec } = cur;
+		const M = st.model.missing || {};
+		const saved = listFor(ch.raw, st.kind, st.id, ch.raw._heads || M.heads, zoneChildren(st.model.chars));
+		const { list, hidden } = hideCollected(saved, ch.estimate);
+		const gain = rowGain(ch.estimate, st.kind, st.id);
+		// WHAT: Saved progress plus the row's gain; the saved number as it is when there's no gain.
+		// WHY:  Same number as the clicked Table cell (model.js estCell adds the gain the same way), and a row without an
+		//       estimate reads exactly as before this change.
+		const progress = rec ? (gain > 0 ? (rec.progress || 0) + gain : rec.progress) : null;
+		return { list, hidden, gain, progress };
+	}
+
 	function bodyHtml(cur) {
 		const { ch, rec } = cur;
 		const M = st.model.missing || {};
-		const list = listFor(ch.raw, st.kind, st.id, ch.raw._heads || M.heads, zoneChildren(st.model.chars));
+		const { list, progress } = shown(cur);
 		if (!list) {
 			return `<p class="hp-empty">No list saved for ${esc(ch.name)} yet. Log this character in and out once with the ` +
 				`updated addon (after a full game restart: the update adds a new addon file).</p>`;
 		}
-		const missing = rec ? Math.max(0, (rec.total || 0) - (rec.progress || 0)) : null;
+		// WHAT: ATT's missing count for this row, from the estimated progress when there is an estimate.
+		// WHY:  The list already leaves out what the estimate counts as collected, so it compares with the estimated count.
+		const missing = rec ? Math.max(0, (rec.total || 0) - (progress || 0)) : null;
 		const items = st.model.itemDB && st.model.itemDB.items;
 		const itemNames = st.model.crafting && st.model.crafting.itemNames;
 		const q = st.find.trim().toLowerCase();
@@ -179,15 +219,24 @@
 		if (!el || !st.open) return;
 		const cur = current();
 		if (!cur) { close(); return; }
-		const listed = (listFor(cur.ch.raw, st.kind, st.id, cur.ch.raw._heads || (st.model.missing || {}).heads, zoneChildren(st.model.chars)) || []).length;
+		// WHAT: The shown list's length, the hidden count and the (estimated) progress for the summary line.
+		const view = shown(cur);
+		const listed = (view.list || []).length;
 		// WHAT: Keep the search box (and its caret) when only the list redraws.
 		if (!el.querySelector('.ms-body')) {
 			el.innerHTML = `<div class="v3-head"><span class="v3-title"></span><button class="v3-close" data-miss-close title="Close">×</button></div>` +
 				`<p class="hp-sum"></p><input class="ms-find" type="search" placeholder="Find in this list" data-miss-find><div class="ms-body"></div>`;
 		}
 		el.querySelector('.v3-title').innerHTML = `<span style="color:${esc(cur.ch.color)}">${esc(cur.ch.name)}</span> · ${esc(st.label)}`;
-		el.querySelector('.hp-sum').textContent = `${listed} missing, as ATT lists them${cur.rec ? ` (${cur.rec.progress} / ${cur.rec.total} collected)` : ''}. ` +
-			`Updated when this character logs out.`;
+		// WHAT: "≈" before an estimated progress, and a note with how many things were left out as collected since the save.
+		// WHY:  PRD-001 stories 2 and 9: an estimate must look like one, and the player sees why the list is shorter than
+		//       the character's own saved list. Rows without an estimate read exactly as before.
+		const est = view.gain > 0 ? '≈' : '';
+		const left = view.hidden > 0
+			? ` ${view.hidden} ${view.hidden === 1 ? 'thing' : 'things'} collected by other characters since its last save ${view.hidden === 1 ? 'is' : 'are'} left out.`
+			: '';
+		el.querySelector('.hp-sum').textContent = `${listed} missing, as ATT lists them${cur.rec ? ` (${est}${view.progress} / ${cur.rec.total} collected)` : ''}. ` +
+			`Updated when this character logs out.${left}`;
 		el.querySelector('.ms-find').value = st.find;
 		el.querySelector('.ms-body').innerHTML = bodyHtml(cur);
 	}
@@ -224,7 +273,11 @@
 		if (!onTable || !model) { close(); return; }
 		st.model = model;
 		const cur = current();
-		const sig = cur ? JSON.stringify([(cur.ch.raw.missing || {})[st.kind] && cur.ch.raw.missing[st.kind][st.id], cur.rec && cur.rec.progress, cur.ch.raw.lastUpdated]) : null;
+		// WHAT: The redraw signature also holds the row's estimated gain and the collected keys.
+		// WHY:  A new account-wide log entry changes what's hidden without a new save of this character.
+		const est = cur && cur.ch.estimate;
+		const sig = cur ? JSON.stringify([(cur.ch.raw.missing || {})[st.kind] && cur.ch.raw.missing[st.kind][st.id], cur.rec && cur.rec.progress, cur.ch.raw.lastUpdated,
+			rowGain(est, st.kind, st.id), est && est.estimable ? est.collectedKeys : null]) : null;
 		if (sig === st.sig) return;
 		st.sig = sig;
 		draw();
@@ -259,7 +312,7 @@
 	}
 
 	if (typeof window !== 'undefined') window.addEventListener('resize', place);
-	const api = { cellAttrs, open, close, isOpen, sync, handleClick, handleToggle, handleInput, _t: { decode, zoneChildren, listFor, thingInfo, groupByHeading, canonicalKey, keySpellings } };
+	const api = { cellAttrs, open, close, isOpen, sync, handleClick, handleToggle, handleInput, _t: { decode, zoneChildren, listFor, thingInfo, groupByHeading, canonicalKey, keySpellings, hideCollected, rowGain } };
 	root.AttMissView = api;
 	if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
