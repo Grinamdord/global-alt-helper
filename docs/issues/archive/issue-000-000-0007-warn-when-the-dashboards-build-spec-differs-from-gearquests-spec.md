@@ -1,6 +1,6 @@
 # Issue #0007: Warn when the dashboard's build spec differs from GearQuest's spec
 
-**Status:** open
+**Status:** closed
 **PRD:** N/A
 **GitHub:** https://github.com/Grinamdord/global-alt-helper/issues/7
 
