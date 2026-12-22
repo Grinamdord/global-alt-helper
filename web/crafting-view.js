@@ -844,6 +844,13 @@
 				(a.rec ? `${a.can.length} gear craftable · checked ${esc(ago(a.rec.scanned))}` : 'gear not checked yet') +
 				(ordered ? ` · ${ordered} consumable${ordered > 1 ? 's' : ''} ordered` : '') + `</span></summary>`;
 			if (a.stale) out += `<p class="cr-warn">Checked at level ${esc(a.rec.level)}; now ${esc(a.stale)}. Log in to it to refresh.</p>`;
+			// WHAT: The Talents view's spec check (issue #7): GearQuest's saved spec vs the alt's active build.
+			// WHY:  This panel's upgrades and elixirs follow GearQuest's spec, so a Prot build shown with Arms gear says so.
+			//       Only with a saved GearQuest record (a.rec), never against the class default spec; skipped when the
+			//       Talents view isn't loaded (Retail-only pages, tests).
+			if (a.rec && root.AttTalentView && root.AttTalentView.specWarning) {
+				out += root.AttTalentView.specWarning(a.key, a.rec.classFile, ((c.characters || {})[a.key] || {}).talents, a.rec.spec, 'cr-warn');
+			}
 			if (!a.rec) out += `<p class="cr-sub cr-pad">Log in to it (with GearQuest) to list crafted gear upgrades and use its chosen spec.</p>`;
 			else if (!a.can.length) out += `<p class="cr-sub cr-pad">No gear your crafters can make yet.</p>`;
 			for (const { u, maker } of a.can) {
@@ -1033,7 +1040,9 @@
 	}
 
 	const api = { init, html, afterRender, handleChange, handleInput, handleClick, plan, craftMailLines, held, inMail, mailToCollect, defaultSource, uncounted, itemName,
-		altUpgrades, whyNot, makersOf, toggleUpgrade, toggleLook, kindsFor, bestOfKind, effectivePicks, _picks: () => picks };
+		altUpgrades, whyNot, makersOf, toggleUpgrade, toggleLook, kindsFor, bestOfKind, effectivePicks, _picks: () => picks,
+		// WHAT: GearQuest's spec ids per class. WHY: test-talents.js checks every build's gqSpecs against them (issue #7).
+		SPEC_KINDS };
 	if (typeof module !== 'undefined' && module.exports) module.exports = api;
 	else root.AttCraftView = api;
 })(typeof window !== 'undefined' ? window : globalThis);

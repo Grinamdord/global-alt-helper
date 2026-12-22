@@ -117,7 +117,18 @@
 		return { next, offPlan, spent, available };
 	}
 
-	const api = { planSteps, progressAgainst, indexTrees, pointsAtLevel, levelOfPoint };
+	// WHAT: Whether GearQuest's spec disagrees with a build. gqSpecs = the build's GearQuest spec ids (forever-builds.js),
+	//       gqSpec = the spec GearQuest saved for the character (Upgrades.lua rec.spec).
+	// RETURNS: { want: [the build's specs], have: GearQuest's spec } on a mismatch, else null — also when either side is
+	//       unknown (a custom build with no gqSpecs, or a character GearQuest hasn't checked yet).
+	// WHY:  Issue #7: dashboard plans never reach the game, so a Prot build next to GearQuest's default Arms ranks gear
+	//       for the wrong spec in game without anything saying so. Unknown → no warning, so it never guesses.
+	function specMismatch(gqSpecs, gqSpec) {
+		if (!Array.isArray(gqSpecs) || !gqSpecs.length || typeof gqSpec !== 'string' || !gqSpec) return null;
+		return gqSpecs.includes(gqSpec) ? null : { want: gqSpecs.slice(), have: gqSpec };
+	}
+
+	const api = { planSteps, progressAgainst, indexTrees, pointsAtLevel, levelOfPoint, specMismatch };
 	if (typeof module !== 'undefined' && module.exports) module.exports = api;
 	else root.AttTalents = api;
 })(typeof window !== 'undefined' ? window : globalThis);

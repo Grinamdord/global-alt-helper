@@ -148,11 +148,50 @@
 			`<div class="tl-body">${body}</div></div>`;
 	}
 
-	function charCard(ch) {
+	// ---------------------------------------------------------------------------------------------
+	// GearQuest spec check (issue #7)
+	// ---------------------------------------------------------------------------------------------
+
+	// WHAT: "beast_mastery" → "Beast Mastery". WHY: GearQuest's spec ids are snake_case; the warning names them.
+	const specLabel = s => String(s || '').split('_').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+
+	// WHAT: The GearQuest specs the build on the character's active slot fits, or null when unknown.
+	// WHY:  GearQuest ranks gear for one spec only, so only the active slot is compared (secondary only while dual spec
+	//       is active — the same rule as the character page). A saved edit of a draft is a full copy made before
+	//       gqSpecs existed, so it falls back to the draft's list; a build made from scratch has none (no warning).
+	function activeBuildSpecs(key, classFile, talents) {
+		const slot = talents && (talents.active || 1) === 2 ? 'secondary' : 'primary';
+		const id = (plans.assignments[key] || {})[slot];
+		const build = id && getBuild(classFile, id);
+		if (!build) return null;
+		const draft = draftOf(classFile, id);
+		return build.gqSpecs || (draft && draft.gqSpecs) || null;
+	}
+
+	// WHAT: Warning HTML when GearQuest's saved spec for a character isn't one its active build fits, else ''.
+	//       key/classFile/talents = the character (talents = the addon export's talents), gqSpec = Upgrades.lua rec.spec,
+	//       cls = the warning's CSS class (default tl-warn).
+	// WHY:  Issue #7: picking Protection here never reaches the game, while GearQuest keeps ranking gear for its own
+	//       spec (Arms by default). Exposed so the Crafting view's alt panel shows the same warning, in its own
+	//       cr-warn style (indented inside the panel like its other notices).
+	function specWarning(key, classFile, talents, gqSpec, cls) {
+		const m = T.specMismatch(activeBuildSpecs(key, classFile, talents), gqSpec);
+		if (!m) return '';
+		return `<div class="${esc(cls || 'tl-warn')}">GearQuest ranks gear for <b>${esc(specLabel(m.have))}</b>, but this build is ` +
+			`<b>${esc(m.want.map(specLabel).join(' / '))}</b>. Dashboard plans don't reach the game — change the spec in ` +
+			`GearQuest's options in game.</div>`;
+	}
+
+	// WHAT: GearQuest's saved spec for a character (the Crafting data's upgrades record), or null.
+	const gqSpecOf = (model, key) => ((((model && model.crafting) || {}).upgrades || {})[key] || {}).spec || null;
+
+	// WHAT: One character card. gqSpec = GearQuest's saved spec (see specWarning), shown under the name when it clashes.
+	function charCard(ch, gqSpec) {
 		const classTrees = (root.ATT_TALENT_TREES || {})[ch.classFile];
 		if (!classTrees) return '';
 		return `<div class="tl-card"><div class="tl-name tl-link" data-tl-page="${esc(ch.key)}" title="Open ${esc(ch.name)}'s talent page" style="color:${esc(ch.color)}">${esc(ch.name)}` +
 			`<span class="tl-sub">Level ${esc(ch.level != null ? ch.level : '?')} ${esc(ch.className)}</span></div>` +
+			specWarning(ch.key, ch.classFile, ch.raw.talents, gqSpec) +
 			specRow(ch, 'primary', classTrees) + specRow(ch, 'secondary', classTrees) + `</div>`;
 	}
 
@@ -355,7 +394,8 @@
 		offplan: 'More points than the plan', taken: 'Taken', none: 'Not in the plan',
 	};
 
-	function charPage(ch) {
+	// WHAT: One character's talent page. gqSpec = GearQuest's saved spec (see specWarning).
+	function charPage(ch, gqSpec) {
 		const cls = ch.classFile;
 		const classTrees = (root.ATT_TALENT_TREES || {})[cls];
 		if (!classTrees) return `<div class="tl-warn">No Forever talent trees for ${esc(ch.className)}.</div>`;
@@ -425,6 +465,8 @@
 			`<span class="tl-sub">Level ${esc(ch.level != null ? ch.level : '?')} ${esc(ch.className)}</span>${slotSwitch}${picker}` +
 			(build ? `<button data-tl-edit="${esc(cls)}|${esc(build.id)}">Edit build</button>` : '') + `</div>` +
 			`<div class="tl-status">${status}</div>` +
+			// WHAT: GearQuest spec clash for the active slot (issue #7), whichever slot the page is showing.
+			specWarning(ch.key, cls, t, gqSpec) +
 			(p && p.offPlan.length ? `<div class="tl-warn">Not in the plan: ${p.offPlan.map(o => `${esc(o.name)} ${o.rank}${o.planned ? ` (plan ${o.planned})` : ''}`).join(', ')}</div>` : '') +
 			`<div class="tl-ed-main"><div class="tl-trees">${trees}</div>` +
 			(build ? `<ol class="tl-steps tl-progress">${list}</ol>` : '') + renderPanel(ch) + `</div>` +
@@ -466,7 +508,8 @@
 		return `<div class="tl tl-layout">` + nav + `<div class="tl-main">` +
 			(saveError ? `<div class="tl-warn">${esc(saveError)}</div>` : '') +
 			(editing ? editorHtml() : '') +
-			(ch ? charPage(ch) : `<div class="tl-cards">${chars.map(charCard).join('')}</div>`) +
+			// WHAT: Each card/page gets GearQuest's saved spec for the spec check (an arrow, so map's index isn't passed).
+			(ch ? charPage(ch, gqSpecOf(model, ch.key)) : `<div class="tl-cards">${chars.map(c => charCard(c, gqSpecOf(model, c.key))).join('')}</div>`) +
 			`</div></div>`;
 	}
 
@@ -574,6 +617,7 @@
 		if (li) list.scrollTop = Math.max(0, li.offsetTop - list.offsetTop - 60);
 	}
 
-	root.AttTalentView = { init, html, afterRender, handleClick, handleChange, handleInput, handleContextMenu, isTyping,
+	// WHAT: specWarning is shared with the Crafting view's alt panels (issue #7).
+	root.AttTalentView = { init, html, afterRender, handleClick, handleChange, handleInput, handleContextMenu, isTyping, specWarning,
 		_test: { expand, compress, buildsFor, setPlans: p => { plans = normalise(p); } } };
 })(typeof window !== 'undefined' ? window : globalThis);

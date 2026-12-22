@@ -5,10 +5,14 @@
 //       legal 51-point path in talentsforever.com's 1.60.1 trees. `notes` says which parts are which.
 //       Format: points = [talent name, number of points] in the order to take them. Names must match forever-trees.js;
 //       the dashboard flags any that don't. Edit freely — the Talents view also lets you reorder in the page.
+//       gqSpecs = the GearQuest spec ids the build fits (crafting-view.js SPEC_KINDS uses the same ids); several when
+//       GearQuest splits one build (a feral build levels as cat and tanks as bear).
+// WHY:  gqSpecs (issue #7): dashboard plans never reach the game, and GearQuest ranks gear for its own spec (Arms by
+//       default for warriors), so the dashboard warns when the active build's spec isn't the one GearQuest uses.
 window.ATT_TALENT_BUILDS = {
 	WARRIOR: [
 		{
-			id: 'warrior-arms', name: 'Arms (two-hander)', draft: true,
+			id: 'warrior-arms', name: 'Arms (two-hander)', draft: true, gqSpecs: ['arms'],
 			source: { label: 'Method.gg – Warrior levelling', url: 'https://www.method.gg/wow-forever/wow-forever-warrior-leveling-guide-and-talents' },
 			notes: 'Method order: Improved Rend, Tactical Mastery, Deep Wounds, Bloodthrill, Sweeping Strikes, Weaponmaster, Mortal Strike, then Fury (Unbridled Wrath, Enrage). Ranks and filler points by Claude (32/19/0, as Warcraft Tavern\'s image suggests).',
 			points: [
@@ -19,7 +23,7 @@ window.ATT_TALENT_BUILDS = {
 			],
 		},
 		{
-			id: 'warrior-fury', name: 'Fury (dual-wield)', draft: true,
+			id: 'warrior-fury', name: 'Fury (dual-wield)', draft: true, gqSpecs: ['fury'],
 			notes: 'Claude\'s draft (Method covers Arms and Protection; Warcraft Tavern\'s Fury build is an image, ~11/40/0): Fury first with Cruelty, Unbridled Wrath, Enrage, Piercing Howl, Dual Wield Specialization, Death Wish, Flurry and Bloodthirst at 40, then Arms for Tactical Mastery and Anger Management. Check it against a guide before relying on it.',
 			points: [
 				['Cruelty', 5], ['Unbridled Wrath', 5], ['Enrage', 5], ['Piercing Howl', 1], ['Dual Wield Specialization', 5], ['Death Wish', 1],
@@ -29,7 +33,7 @@ window.ATT_TALENT_BUILDS = {
 			],
 		},
 		{
-			id: 'warrior-prot', name: 'Protection (one-hander, solo)', draft: true,
+			id: 'warrior-prot', name: 'Protection (one-hander, solo)', draft: true, gqSpecs: ['protection'],
 			source: { label: 'Method.gg – Warrior levelling', url: 'https://www.method.gg/wow-forever/wow-forever-warrior-leveling-guide-and-talents' },
 			notes: 'Method order: Shield Specialization, Improved Thunder Clap, Improved Bloodrage, then at 20 Master of Defense, Improved Revenge, Vanguard, then Bastion and Focused Rage. Shield Slam capstone and the Arms points by Claude.',
 			points: [
@@ -43,7 +47,7 @@ window.ATT_TALENT_BUILDS = {
 	],
 	MAGE: [
 		{
-			id: 'mage-fire', name: 'Fire → Arcane', draft: true,
+			id: 'mage-fire', name: 'Fire → Arcane', draft: true, gqSpecs: ['fire', 'battlemage_fire'],
 			notes: 'Claude\'s draft (Method only covers Frost for Mage): Fire to Combustion by 40 (Accelerant, Ignite, Pyroblast, Heating Up, Master of Elements, Critical Mass, Blast Wave, Fire Power), then Arcane for Clearcasting and Arcane Meditation. Check it against a guide before relying on it.',
 			points: [
 				['Accelerant', 5], ['Ignite', 5], ['Pyroblast', 1], ['Improved Fire Blast', 2], ['Impact', 3], ['Heating Up', 1],
@@ -54,7 +58,7 @@ window.ATT_TALENT_BUILDS = {
 			],
 		},
 		{
-			id: 'mage-arcane', name: 'Arcane → Frost', draft: true,
+			id: 'mage-arcane', name: 'Arcane → Frost', draft: true, gqSpecs: ['arcane', 'battlemage_arcane'],
 			notes: 'Claude\'s draft: Arcane Blast / Missile Barrage early, Arcane Wrath, Presence of Mind, Arcane Mind and Arcane Power by 41, then Frost for Ice Lance, Ice Block and Shatter. Check it against a guide before relying on it.',
 			points: [
 				['Wand Specialization', 2], ['Improved Channeling', 3], ['Missile Barrage', 2], ['Arcane Concentration', 3], ['Arcane Blast', 1],
@@ -64,7 +68,7 @@ window.ATT_TALENT_BUILDS = {
 			],
 		},
 		{
-			id: 'mage-frost', name: 'Frost → Arcane', draft: true,
+			id: 'mage-frost', name: 'Frost → Arcane', draft: true, gqSpecs: ['frost', 'battlemage_frost'],
 			source: { label: 'Method.gg – Mage levelling', url: 'https://www.method.gg/wow-forever/wow-forever-mage-leveling-guide-and-talents' },
 			notes: 'Follows Method closely: 10–25 Improved Frostbolt, Precision, Frostbite, Ice Lance, Ice Shards (3), Ice Block at 25; 26–42 Shatter, Fingers of Frost, Improved Cone of Cold, Winter\'s Chill, Cold Snap, Ice Barrier, then max Cone of Cold and Ice Shards; 43–60 Arcane (Improved Channeling, Arcane Concentration, Missile Barrage, Arcane Subtlety, Arcane Blast at 57, Arcane Meditation last). One Ice Shards point moved earlier so Fingers of Frost\'s row is unlocked.',
 			points: [
@@ -78,7 +82,7 @@ window.ATT_TALENT_BUILDS = {
 	],
 	HUNTER: [
 		{
-			id: 'hunter-bm', name: 'Beast Mastery → Marksmanship', draft: true,
+			id: 'hunter-bm', name: 'Beast Mastery → Marksmanship', draft: true, gqSpecs: ['beast_mastery'],
 			source: { label: 'Method.gg – Hunter levelling', url: 'https://www.method.gg/wow-forever/wow-forever-hunter-leveling-guide-and-talents' },
 			notes: 'Follows Method: 10–24 Deadly Aspects, Focused Fire, Improved Revive Pet, Endurance Training (1), Pathfinding, Unleashed Fury; 25–40 Summon Hawk at 25, Bestial Swiftness, Unleashed Fury and Frenzy at 4/5, Intimidation, Bestial Discipline, Bestial Wrath; 41–60 Lethal Attacks, Careful Aim, Rapid Killing, Efficiency, Trueshot Aura, Mortal Shots 4/5. Ferocity 5/5 added by Claude: Frenzy requires it.',
 			points: [
@@ -89,7 +93,7 @@ window.ATT_TALENT_BUILDS = {
 			],
 		},
 		{
-			id: 'hunter-mm', name: 'Marksmanship → Beast Mastery', draft: true,
+			id: 'hunter-mm', name: 'Marksmanship → Beast Mastery', draft: true, gqSpecs: ['marksmanship'],
 			notes: 'Claude\'s draft (Method only covers Beast Mastery): Marksmanship to Sniper Shot by 40 (Lethal Attacks, Careful Aim, Mortal Shots, Trueshot Aura, Barrage, Ranged Weapon Specialization), then Beast Mastery for Deadly Aspects, Bestial Swiftness and Unleashed Fury. Check it against a guide before relying on it.',
 			points: [
 				['Lethal Attacks', 5], ['Careful Aim', 5], ['Rapid Killing', 2], ['Efficiency', 3], ['Mortal Shots', 5], ['Trueshot Aura', 1],
@@ -99,7 +103,7 @@ window.ATT_TALENT_BUILDS = {
 			],
 		},
 		{
-			id: 'hunter-sv', name: 'Survival → Beast Mastery', draft: true,
+			id: 'hunter-sv', name: 'Survival → Beast Mastery', draft: true, gqSpecs: ['survival'],
 			notes: 'Claude\'s draft: Survival to Lacerating Strikes by 40 (Survivalist, Surefooted, Deterrence, Predator\'s Edge, Expose Prey, Lightning Reflexes), then Beast Mastery as in the Marksmanship draft. Check it against a guide before relying on it.',
 			points: [
 				['Improved Tracking', 5], ['Survivalist', 5], ['Surefooted', 3], ['Deterrence', 1], ['Savage Strikes', 2], ['Predator\'s Edge', 5],
@@ -111,7 +115,7 @@ window.ATT_TALENT_BUILDS = {
 	],
 	PALADIN: [
 		{
-			id: 'paladin-ret', name: 'Retribution', draft: true,
+			id: 'paladin-ret', name: 'Retribution', draft: true, gqSpecs: ['retribution'],
 			source: { label: 'Method.gg – Paladin levelling', url: 'https://www.method.gg/wow-forever/wow-forever-paladin-leveling-guide-and-talents' },
 			notes: 'Method order: Benediction, Sanctified Judgement, Improved Judgement, Pursuit of Justice, Seal of Command, Conviction, Sacred Arbiter, Two-Handed Weapon Specialization, Vengeance, Champion of the Light, Unyielding Faith (1), Unsealed Wrath, then Holy (Divine Strength, Improved Seals, Holy Conduit). Repentance added (Unsealed Wrath requires it). Method\'s final Protection "Precision" needs 5 Protection points first, so Claude used Retribution Deflection and Holy Healing Light instead.',
 			points: [
@@ -122,7 +126,7 @@ window.ATT_TALENT_BUILDS = {
 			],
 		},
 		{
-			id: 'paladin-holy', name: 'Holy → Retribution', draft: true,
+			id: 'paladin-holy', name: 'Holy → Retribution', draft: true, gqSpecs: ['holy', 'shockadin'],
 			notes: 'Claude\'s draft (Method covers Retribution; its Protection dual-spec list wasn\'t readable): Holy to Light\'s Vigil by 40 (Divine Strength, Improved Seals, Holy Conduit, Holy Shock, Holy Power), then Retribution for Benediction, Judgement talents, Seal of Command and Two-Handed Weapon Specialization. Check it against a guide before relying on it.',
 			points: [
 				['Divine Strength', 5], ['Improved Seals', 5], ['Holy Conduit', 2], ['Divine Favor', 1], ['Reverence', 2], ['Divine Precision', 2],
@@ -133,7 +137,7 @@ window.ATT_TALENT_BUILDS = {
 			],
 		},
 		{
-			id: 'paladin-prot', name: 'Protection → Retribution', draft: true,
+			id: 'paladin-prot', name: 'Protection → Retribution', draft: true, gqSpecs: ['protection'],
 			notes: 'Claude\'s draft: Protection to Shieldsworn by 40 (Redoubt, Precision, Shield Specialization, Templar\'s Bulwark, Holy Shield, Iron Creed), then Retribution as in the Holy draft. Check it against a guide before relying on it.',
 			points: [
 				['Redoubt', 5], ['Precision', 3], ['Sacred Duty', 2], ['Shield Specialization', 2], ['Templar\'s Bulwark', 1], ['Toughness', 2],
@@ -146,7 +150,7 @@ window.ATT_TALENT_BUILDS = {
 	],
 	WARLOCK: [
 		{
-			id: 'warlock-affliction', name: 'Affliction', draft: true,
+			id: 'warlock-affliction', name: 'Affliction', draft: true, gqSpecs: ['affliction'],
 			source: { label: 'Method.gg – Warlock levelling', url: 'https://www.method.gg/wow-forever/wow-forever-warlock-leveling-guide-and-talents' },
 			notes: 'Follows Method\'s order point for point: Suppression 4, Improved Corruption 5, Improved Life Tap 1, Pandemic, Fel Concentration, Nightfall 2, Malevolence 2, Soul Siphon, Malevolence 2, Shadow Mastery 5, Malevolence 1, Siphon Life, Improved Life Tap, Improved Drains 3; at 46 Demonology (Unholy Power 5, Demonic Energies 2, Fel Vitality 3); finish with Improved Bane of Agony, Grim Reach, Suppression.',
 			points: [
@@ -158,7 +162,7 @@ window.ATT_TALENT_BUILDS = {
 			],
 		},
 		{
-			id: 'warlock-demo', name: 'Demonology', draft: true,
+			id: 'warlock-demo', name: 'Demonology', draft: true, gqSpecs: ['demonology'],
 			source: { label: 'Method.gg – Warlock levelling', url: 'https://www.method.gg/wow-forever/wow-forever-warlock-leveling-guide-and-talents' },
 			notes: 'Follows Method\'s Demonology order: Suppression 4, Unholy Power 5, Fel Vitality, Demonic Energies 2, Master Summoner 2, Demonic Aegis, Demonic Embrace 1; from 29 Demonic Brand 3, Demonic Embrace 1, Fel Domination, Demonic Knowledge 3, Demonic Sacrifice, Soul Link, Master Demonologist, Demonic Pact; then Affliction (Improved Corruption 5, Suppression 1, Pandemic, Improved Bane of Agony, Malevolence 5). Ranks Method didn\'t state are filled to max.',
 			points: [
@@ -169,7 +173,7 @@ window.ATT_TALENT_BUILDS = {
 			],
 		},
 		{
-			id: 'warlock-destro', name: 'Destruction', draft: true,
+			id: 'warlock-destro', name: 'Destruction', draft: true, gqSpecs: ['destruction'],
 			source: { label: 'Method.gg – Warlock levelling', url: 'https://www.method.gg/wow-forever/wow-forever-warlock-leveling-guide-and-talents' },
 			notes: 'Follows Method\'s Destruction order: Suppression 4, Bane 5, Aftermath, Shadowburn at 24, Ruin 4, Conflagrate at 29, Ruin 1, Agonizing Flames, Fire and Brimstone, Bane of Havoc, Cataclysm 1, Shadow and Flame, fill Cataclysm, Improved Life Tap, Improved Corruption, Unholy Power 5, Demonic Energies 2. Claude added the Incinerate talent (the tree\'s capstone; Method says Shadow and Flame "unlocks Incinerate").',
 			points: [
@@ -182,7 +186,7 @@ window.ATT_TALENT_BUILDS = {
 	],
 	PRIEST: [
 		{
-			id: 'priest-shadow', name: 'Shadow (wand start)', draft: true,
+			id: 'priest-shadow', name: 'Shadow (wand start)', draft: true, gqSpecs: ['shadow'],
 			source: { label: 'Method.gg – Priest levelling', url: 'https://www.method.gg/wow-forever/wow-forever-priest-leveling-guide-and-talents' },
 			notes: 'Method recommends Shadow for 41–60 but its build lists could not be read, so this whole build is Claude\'s: Wand Specialization first, Shadow to Shadowform at 40, then Discipline. Check it against a guide before relying on it.',
 			points: [
@@ -193,7 +197,7 @@ window.ATT_TALENT_BUILDS = {
 			],
 		},
 		{
-			id: 'priest-disc', name: 'Discipline → Shadow', draft: true,
+			id: 'priest-disc', name: 'Discipline → Shadow', draft: true, gqSpecs: ['discipline'],
 			notes: 'Claude\'s draft: Discipline to Power Infusion by 40 (Wand Specialization first, Mental Strength, Improved Power Word: Shield, Soul Warding, Penance, Renewed Hope, Divine Aegis), then Shadow for Spirit Tap, Mind Flay and Vampiric Embrace. Check it against a guide before relying on it.',
 			points: [
 				['Wand Specialization', 2], ['Twin Disciplines', 3], ['Mental Strength', 5], ['Improved Power Word: Shield', 3], ['Inner Focus', 1],
@@ -204,7 +208,7 @@ window.ATT_TALENT_BUILDS = {
 			],
 		},
 		{
-			id: 'priest-holy', name: 'Holy (smite) → Discipline', draft: true,
+			id: 'priest-holy', name: 'Holy (smite) → Discipline', draft: true, gqSpecs: ['holy'],
 			notes: 'Claude\'s draft (Method\'s levels 1–39 healing build couldn\'t be read): Holy to Prayer of Mending by 40 with the damage talents first (Holy Specialization, Divine Fury, Holy Nova, Searing Light, Holy Reach, Spiritual Guidance), then Discipline. Check it against a guide before relying on it.',
 			points: [
 				['Holy Specialization', 5], ['Divine Fury', 5], ['Holy Nova', 1], ['Improved Renew', 3], ['Twilight Focus', 1],
@@ -217,7 +221,7 @@ window.ATT_TALENT_BUILDS = {
 	],
 	ROGUE: [
 		{
-			id: 'rogue-combat', name: 'Combat (swords, solo)', draft: true,
+			id: 'rogue-combat', name: 'Combat (swords, solo)', draft: true, gqSpecs: ['combat'],
 			source: { label: 'Method.gg – Rogue levelling', url: 'https://www.method.gg/wow-forever/wow-forever-rogue-leveling-guide-and-talents' },
 			notes: 'Method recommends Combat for solo levelling with Blade Flurry as early as possible, Riposte, Lightning Reflexes 1 and Endurance 2, plus Cold Blood from Assassination. The order and the remaining points are Claude\'s. Dagger variant (Method): swap Lightning Reflexes 1 and Endurance 2 for Puncturing Wounds 3.',
 			points: [
@@ -229,7 +233,7 @@ window.ATT_TALENT_BUILDS = {
 			],
 		},
 		{
-			id: 'rogue-assassination', name: 'Assassination (daggers)', draft: true,
+			id: 'rogue-assassination', name: 'Assassination (daggers)', draft: true, gqSpecs: ['assassination'],
 			source: { label: 'Method.gg – Rogue levelling', url: 'https://www.method.gg/wow-forever/wow-forever-rogue-leveling-guide-and-talents' },
 			notes: 'Method lists Assassination (Backstab, Mutilate later) without an order; this order is Claude\'s: Malice, Ruthlessness, Slice and Dice, Lethality, Cold Blood, Relentless Strikes, Venom, Seal Fate, Mutilate at 40, then Combat with Puncturing Wounds for daggers. Check it against a guide before relying on it.',
 			points: [
@@ -241,7 +245,7 @@ window.ATT_TALENT_BUILDS = {
 			],
 		},
 		{
-			id: 'rogue-sub', name: 'Subtlety', draft: true,
+			id: 'rogue-sub', name: 'Subtlety', draft: true, gqSpecs: ['subtlety'],
 			source: { label: 'Method.gg – Rogue levelling', url: 'https://www.method.gg/wow-forever/wow-forever-rogue-leveling-guide-and-talents' },
 			notes: 'Method recommends Subtlety for groups (or with a strong dagger by 30) and names Ghostly Strike, Preparation and Hemorrhage; the order and the rest are Claude\'s, with Combat as in the Assassination draft. Check it against a guide before relying on it.',
 			points: [
@@ -255,7 +259,7 @@ window.ATT_TALENT_BUILDS = {
 	],
 	SHAMAN: [
 		{
-			id: 'shaman-enh', name: 'Enhancement', draft: true,
+			id: 'shaman-enh', name: 'Enhancement', draft: true, gqSpecs: ['enhancement', 'enhancement_tank'],
 			source: { label: 'Method.gg – Shaman levelling', url: 'https://www.method.gg/wow-forever/wow-forever-shaman-leveling-guide-and-talents' },
 			notes: 'Method recommends Enhancement, with Stormstrike at 25 and Improved Ghost Wolf 2/2 right after; everything else is Claude\'s. Check it against a guide before relying on it.',
 			points: [
@@ -267,7 +271,7 @@ window.ATT_TALENT_BUILDS = {
 			],
 		},
 		{
-			id: 'shaman-ele', name: 'Elemental → Restoration', draft: true,
+			id: 'shaman-ele', name: 'Elemental → Restoration', draft: true, gqSpecs: ['elemental'],
 			notes: 'Claude\'s draft (Method recommends Enhancement for levelling): Elemental to Lightning Mastery by 40 (Concussion, Elemental Alacrity, Elemental Focus, Convection, Eye of the Storm, Call of Thunder, Lightning Overload, Elemental Fury), then Restoration for mana. Check it against a guide before relying on it.',
 			points: [
 				['Concussion', 5], ['Elemental Alacrity', 3], ['Reverberation', 2], ['Elemental Focus', 1], ['Convection', 4], ['Eye of the Storm', 3],
@@ -278,7 +282,7 @@ window.ATT_TALENT_BUILDS = {
 			],
 		},
 		{
-			id: 'shaman-resto', name: 'Restoration → Elemental', draft: true,
+			id: 'shaman-resto', name: 'Restoration → Elemental', draft: true, gqSpecs: ['restoration'],
 			notes: 'Claude\'s draft for healing while levelling: Restoration to Riptide by 40 (Tidal Focus, Mindfulness, Water Shield, Healing Focus, Tidal Mastery, Nature\'s Swiftness, Healing Way, Mana Tide Totem, Purification), then Elemental for damage. Check it against a guide before relying on it.',
 			points: [
 				['Tidal Focus', 5], ['Mindfulness', 3], ['Totemic Focus', 2], ['Water Shield', 1], ['Healing Focus', 3], ['Ancestral Healing', 1],
@@ -293,7 +297,7 @@ window.ATT_TALENT_BUILDS = {
 	//       it names talents in prose without point counts, so counts and fill-in points are Claude's.
 	DRUID: [
 		{
-			id: 'druid-feral', name: 'Feral (cat levelling)', draft: true,
+			id: 'druid-feral', name: 'Feral (cat levelling)', draft: true, gqSpecs: ['feral', 'bear'],
 			source: { label: 'Method.gg – Druid levelling', url: 'https://www.method.gg/wow-forever/wow-forever-druid-leveling-guide-and-talents' },
 			notes: 'Method recommends Feral: Ferocity first, Feral Swiftness, Savage Fury, Leader of the Pack, Predatory Strikes, Shifting Power as the capstone, then Genesis, Nature\'s Majesty and Nature\'s Reach in Balance and Heart of the Wild in Restoration. Point counts, the order of the rest and the fill-in talents are Claude\'s. Check it against a guide before relying on it.',
 			points: [
@@ -304,7 +308,7 @@ window.ATT_TALENT_BUILDS = {
 			],
 		},
 		{
-			id: 'druid-balance', name: 'Balance (Moonkin)', draft: true,
+			id: 'druid-balance', name: 'Balance (Moonkin)', draft: true, gqSpecs: ['balance'],
 			source: { label: 'Method.gg – Druid levelling', url: 'https://www.method.gg/wow-forever/wow-forever-druid-leveling-guide-and-talents' },
 			notes: 'Method gives Balance as the after-30 option: Genesis, Nature\'s Splendor, Nature\'s Reach, Moonglow, Insect Swarm at 25, plus Reflection and Naturalist in Restoration. Point counts, the path to Moonkin Form at 40 and the fill-in talents are Claude\'s. Check it against a guide before relying on it.',
 			points: [
@@ -315,7 +319,7 @@ window.ATT_TALENT_BUILDS = {
 			],
 		},
 		{
-			id: 'druid-resto', name: 'Restoration (healing)', draft: true,
+			id: 'druid-resto', name: 'Restoration (healing)', draft: true, gqSpecs: ['restoration'],
 			notes: 'Claude\'s draft for healing (dungeons, or a dual-spec healing set): Restoration to Wild Growth by 43 (Heart of the Wild, Naturalist, Reflection, Gift of Nature, Swiftmend, Nature\'s Swiftness, Living Spirit, Improved Regrowth), then Genesis and Moonglow in Balance. Method\'s guide has no Restoration build. Check it against a guide before relying on it.',
 			points: [
 				['Heart of the Wild', 5], ['Nature\'s Focus', 5], ['Naturalist', 5], ['Reflection', 3], ['Gift of Nature', 5], ['Bloom', 1],
