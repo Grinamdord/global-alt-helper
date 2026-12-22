@@ -189,8 +189,9 @@
 	//   opts = { newestAttVersion, countMode, shared } (the newest ATT version any shown character was scanned with; the
 	//          count mode 'unique' / 'completionist', read from the saved mode text when not given; the shared-look
 	//          index from sharedLooks, used in Unique mode only)
-	// Returns { estimable, reason, reasonShort, reasonText, countMode, rows, rowKinds, overall, collectedKeys,
+	// Returns { estimable, reason, reasonShort, reasonText, countMode, rows, rowKinds, overall, collectedKeys, keyLists,
 	//           breakdown, matched, unmatched }. rows/rowKinds/breakdown are plain objects; gains are 0 when not estimable.
+	//           keyLists = { thing key: [the lists it was on: 'z:1429', 'i:36', 'p:171', 'o'] } (accuracy.js checks them).
 	function estimateCharacter(raw, log, opts) {
 		const o = opts || {};
 		const r = raw || {};
@@ -200,7 +201,7 @@
 		const reason = blockReason(r, log, since, o.newestAttVersion);
 		const result = {
 			estimable: !reason, reason, reasonShort: reason ? REASONS[reason][0] : null, reasonText: reason ? REASONS[reason][1] : null,
-			countMode: o.countMode || countModeOf(r.mode), rows: {}, rowKinds: {}, overall: 0, collectedKeys: [], breakdown: {},
+			countMode: o.countMode || countModeOf(r.mode), rows: {}, rowKinds: {}, overall: 0, collectedKeys: [], keyLists: {}, breakdown: {},
 			matched: 0, unmatched: 0,
 		};
 		if (reason || !since.length) return result;
@@ -225,6 +226,8 @@
 				done.add(key);
 				hit = true;
 				keys.add(key);
+				// WHAT: Which lists it was on. WHY: Issue #6 checks each thing per list at the character's next scan.
+				result.keyLists[key] = lists.slice();
 				for (const list of lists) {
 					// WHAT: +1 to the list's own row and every ancestor row (none for the outside list); +1 overall per
 					//       list occurrence.

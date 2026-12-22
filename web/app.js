@@ -740,6 +740,8 @@
 			...(ch.global && ch.global.est ? [['Estimated', `<span class="est-text">${ch.savedGlobal.progress.toLocaleString()} saved → ` +
 				`${ch.global.progress.toLocaleString()} estimated</span><br>+${ch.global.est.gain}: ${esc(AttEstimate.describeBreakdown(ch.global.est.kinds))}` +
 				`<br><span style="color:var(--muted)">Collected on other characters since its last save; logging in gives ATT's own count</span>`]] : []),
+			// WHAT: How past estimates of this character held up at its next scan (accuracy.js; issue #6, player's choice).
+			...(window.AttAccuracy ? AttAccuracy.cardRows(state.active, ch) : []),
 			['ATT mode', /account|debug/i.test(mode) ? `<span class="warn">${esc(mode)} — not per-character</span>` : esc(mode || '—')],
 			['Last scan', esc(fmtDate(ch.lastUpdated) || '—')],
 			// WHAT: Whether this column probably needs a login, and why (model.js markStale).
@@ -838,6 +840,9 @@
 		const model = t.data ? AttModel.buildModel(window.AttForget ? AttForget.filter(t.data) : t.data, grouping, sortBy) : null;
 		// WHAT: Collected counting (per item like ATT's Completionist, or per look) for every page. See sets.js useMode.
 		if (model && window.AttSets) AttSets.useMode(model.itemDB);
+		// WHAT: Checks estimates against new scans and records the current ones (accuracy.js, PRD-001 issue #6).
+		// WHY:  After every build, so an alt's new save is checked the moment it arrives; no extra step for the player.
+		if (model && window.AttAccuracy) AttAccuracy.update(tabId, model.chars);
 
 		// WHAT: Toolbar: tabs, file info + controls, view switches.
 		const tabs = TABS.map(x => `<button class="tab${x.id === tabId ? ' active' : ''}" data-tab="${x.id}">${esc(x.label)}</button>`).join('');
@@ -1152,6 +1157,8 @@
 				if (window.AttStorageView) await AttStorageView.init(render, false);
 				if (window.AttForget) await AttForget.init(render, false);
 				if (window.AttReported) await AttReported.init(render, false);
+				// WHAT: Estimate accuracy record (accuracy.js), browser storage only without the server.
+				if (window.AttAccuracy) await AttAccuracy.init(null, false);
 			render();
 			return;
 		}
@@ -1171,6 +1178,8 @@
 				if (window.AttStorageView) await AttStorageView.init(render, true);
 				if (window.AttForget) await AttForget.init(render, true);
 				if (window.AttReported) await AttReported.init(render, true);
+				// WHAT: Estimate accuracy record in the project folder (data/estimate-accuracy.json, accuracy.js).
+				if (window.AttAccuracy) await AttAccuracy.init(null, true);
 					await pollServer();
 					render();
 					setInterval(pollServer, 5000);
@@ -1197,6 +1206,8 @@
 				if (window.AttStorageView) await AttStorageView.init(render, false);
 				if (window.AttForget) await AttForget.init(render, false);
 				if (window.AttReported) await AttReported.init(render, false);
+				// WHAT: Estimate accuracy record (accuracy.js), browser storage only without the server.
+				if (window.AttAccuracy) await AttAccuracy.init(null, false);
 		render();
 	})();
 })();
