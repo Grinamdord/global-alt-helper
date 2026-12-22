@@ -75,14 +75,46 @@
 		return out;
 	}
 
+	// WHAT: ATT field names that older addon versions saved in full instead of as their short code.
+	// WHY:  MissingList.lua spelled flight paths' field "flightPathID" while ATT's is "flightpathID", so saves made before
+	//       issue #1's fix hold "flightpathID:<id>"; each character keeps that spelling until its next logout scan.
+	const OLD_CODES = { flightpathID: 'f' };
+
+	// WHAT: A thing key in its current spelling: "flightpathID:123" -> "f:123"; any other key unchanged.
+	// WHY:  One spelling per thing, so the panel's label and later comparisons (PRD-001's estimate) treat old and new
+	//       saves alike.
+	function canonicalKey(k) {
+		const s = String(k), i = s.indexOf(':');
+		// WHAT: Only the part before the first ":" is a field name; ids never contain one.
+		const code = i > 0 ? OLD_CODES[s.slice(0, i)] : null;
+		return code ? code + s.slice(i) : s;
+	}
+
+	// WHAT: Every spelling a thing key may be saved under: the current one first, then the old long ones
+	//       ("f:123" -> ["f:123", "flightpathID:123"]).
+	// WHY:  Name lookups in attThings must find a name saved by either addon version.
+	function keySpellings(k) {
+		const ck = canonicalKey(k), i = ck.indexOf(':');
+		if (i <= 0) return [ck];
+		const code = ck.slice(0, i), rest = ck.slice(i);
+		// WHAT: Old field names whose short code is this key's code.
+		return [ck, ...Object.keys(OLD_CODES).filter(f => OLD_CODES[f] === code).map(f => f + rest)];
+	}
+
 	// WHAT: A thing's display: {type, badge, name, color}. Names: the addon's shared list, then the item database and
 	//       material names; item colours by quality from the item database.
 	function thingInfo(k, names, items, itemNames) {
-		const i = k.indexOf(':');
-		const code = i > 0 ? k.slice(0, i) : k, id = i > 0 ? k.slice(i + 1) : '';
+		// WHAT: Type and id from the current spelling; the name from either spelling.
+		// WHY:  attThings is merged from every saved file, so a flight path's name may sit under "flightpathID:<id>" (old
+		//       save) or "f:<id>" (new save), whichever spelling the character's own list uses.
+		const ck = canonicalKey(k);
+		const i = ck.indexOf(':');
+		const code = i > 0 ? ck.slice(0, i) : ck, id = i > 0 ? ck.slice(i + 1) : '';
 		const [type, badge] = TYPES[code] || [code, code.slice(0, 3)];
 		const it = code === 'i' && items ? items[id] : null;
-		const name = (names && names[k]) || (it && it.n) || (code === 'i' && itemNames && itemNames[id]) || `${type} ${id}`;
+		// WHAT: The first spelling of this key that has a saved name.
+		const saved = names ? keySpellings(ck).map(s => names[s]).find(Boolean) : null;
+		const name = saved || (it && it.n) || (code === 'i' && itemNames && itemNames[id]) || `${type} ${id}`;
 		const color = it && it.q != null ? QCOLORS[it.q] || null : null;
 		return { code, id, type, badge, name, color };
 	}
@@ -227,7 +259,7 @@
 	}
 
 	if (typeof window !== 'undefined') window.addEventListener('resize', place);
-	const api = { cellAttrs, open, close, isOpen, sync, handleClick, handleToggle, handleInput, _t: { decode, zoneChildren, listFor, thingInfo, groupByHeading } };
+	const api = { cellAttrs, open, close, isOpen, sync, handleClick, handleToggle, handleInput, _t: { decode, zoneChildren, listFor, thingInfo, groupByHeading, canonicalKey, keySpellings } };
 	root.AttMissView = api;
 	if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

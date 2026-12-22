@@ -1,5 +1,5 @@
 // Tests: the missing-things panel's data side (web/missing-view.js): decoding the addon's lists, a zone with its
-// sub-zones, names and colours, grouping by heading, and "no list yet".
+// sub-zones, names and colours, both flight path key spellings, grouping by heading, and "no list yet".
 // Usage: node tests/js/test-missing.js
 const V = require('../../web/missing-view.js')._t;
 let pass = 0, fail = 0;
@@ -44,6 +44,19 @@ check('item from the item database, blue', t2.name === 'Rare Drop' && t2.color =
 check('material name', V.thingInfo('i:2589', names, items, { 2589: 'Linen Cloth' }).name === 'Linen Cloth');
 check('unknown name', V.thingInfo('a:55', {}, {}, {}).name === 'Achievement 55');
 check('unknown type keeps its code', V.thingInfo('weird:3', {}, {}, {}).type === 'weird');
+
+// WHAT: Flight paths: old saves spell the key "flightpathID:<id>", new ones "f:<id>"; both are the same thing.
+// WHY:  Issue #1: saved files keep the old spelling until each character's next logout scan.
+check('canonical key: old flight path spelling', V.canonicalKey('flightpathID:123') === 'f:123');
+check('canonical key: other keys unchanged', V.canonicalKey('f:123') === 'f:123' && V.canonicalKey('q:2') === 'q:2' && V.canonicalKey('weird:3') === 'weird:3' && V.canonicalKey('nocolon') === 'nocolon');
+check('key spellings', JSON.stringify(V.keySpellings('flightpathID:123')) === JSON.stringify(['f:123', 'flightpathID:123']) && JSON.stringify(V.keySpellings('q:2')) === JSON.stringify(['q:2']), V.keySpellings('f:123'));
+const fOld = V.thingInfo('flightpathID:123', { 'flightpathID:123': 'Ironforge' }, {}, {});
+check('old flight path key: label, badge and name', fOld.type === 'Flight path' && fOld.badge === 'F' && fOld.code === 'f' && fOld.id === '123' && fOld.name === 'Ironforge', fOld);
+const fNew = V.thingInfo('f:123', { 'f:123': 'Ironforge' }, {}, {});
+check('new flight path key: label and name', fNew.type === 'Flight path' && fNew.name === 'Ironforge', fNew);
+check('new key finds a name saved under the old spelling', V.thingInfo('f:123', { 'flightpathID:123': 'Ironforge' }, {}, {}).name === 'Ironforge');
+check('old key finds a name saved under the new spelling', V.thingInfo('flightpathID:123', { 'f:123': 'Ironforge' }, {}, {}).name === 'Ironforge');
+check('unnamed flight path', V.thingInfo('flightpathID:9', {}, {}, {}).name === 'Flight path 9');
 
 // WHAT: Grouping keeps ATT's order (first seen) and puts heading-less things under "General".
 const g = V.groupByHeading([{ heading: 'B', k: 1 }, { heading: '', k: 2 }, { heading: 'B', k: 3 }, { heading: 'A', k: 4 }]);

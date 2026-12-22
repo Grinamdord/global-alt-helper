@@ -145,6 +145,20 @@ local m5 = ns.MissingCollect(db, { { kind = "p", id = 166, group = prof4 } })
 check("auto header: spell name and rank", db.attHeads[headOf(m5.p[166], "r:905")] == "Smithing (Journeyman)", db.attHeads[headOf(m5.p[166], "r:905")])
 check("auto header: other types keep the code", db.attHeads[headOf(m5.p[166], "r:906")] == "autoHeaderID 77", db.attHeads[headOf(m5.p[166], "r:906")])
 
+-- WHAT: A flight path as ATT spells its field (flightpathID, lowercase p) saves under the short code "f", and an
+--       unnamed one's heading says "Flight path <id>".
+-- WHY:  Issue #1: the key table spelled it flightPathID, so flight paths were saved as "flightpathID:<id>".
+local fp = thing("flightpathID", 123, "Ironforge", false)
+local fpUnnamed = thing("flightpathID", 124, nil, false, { g = { thing("itemID", 950, "Flight Reward", false) } })
+local zone5 = { key = "mapID", mapID = 5, name = "Zone5", g = { header("Flight Paths", { fp, fpUnnamed }) } }
+local r5 = { g = { zone5 } }; r5.total, r5.progress = 0, 0
+Update(zone5, r5)
+local m6 = ns.MissingCollect(db, { { kind = "z", id = 5, group = zone5 } })
+check("flight path saved as f:<id>", keys(m6.z[5]) == "f:123 f:124 i:950", keys(m6.z[5]))
+check("flight path name stored under f:<id>", db.attThings["f:123"] == "Ironforge" and db.attThings["flightpathID:123"] == nil)
+check("unnamed flight path heading", db.attHeads[headOf(m6.z[5], "i:950")] == "Flight Paths > Flight path 124", db.attHeads[headOf(m6.z[5], "i:950")])
+check("ThingKey: flightpathID -> f", ns.MissingThingKey({ key = "flightpathID", flightpathID = 7 }) == "f:7")
+
 -- WHAT: An ordinary group with key "suffix" but no window falls back to its own children.
 local plain = { key = "suffix", suffix = "x", name = "Plain", g = { thing("recipeID", 904, "Copper Dagger", false) } }
 Update(plain); local prof3 = { key = "professionID", professionID = 165, g = { plain } }; prof3.total, prof3.progress = plain.total, plain.progress

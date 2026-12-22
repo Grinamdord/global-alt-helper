@@ -30,9 +30,12 @@ ns.loadedFiles = ns.loadedFiles or {}
 ns.loadedFiles["MissingList.lua"] = true
 
 -- WHAT: Short codes for ATT's id fields. WHY: Thing keys repeat thousands of times in the saved file.
+--       flightpathID: ATT's field is spelled with a lowercase p (GlobalAltHelper.lua's FlightPaths fields agree); the
+--       old "flightPathID" never matched, so flight paths were saved as "flightpathID:<id>" (the dashboard still
+--       reads that spelling from saves made before this fix).
 local KEY_CODES = {
 	questID = "q", itemID = "i", npcID = "n", creatureID = "n", achievementID = "a", spellID = "s", recipeID = "r",
-	flightPathID = "f", sourceID = "v", criteriaID = "c", factionID = "rep", titleID = "t", mountID = "m",
+	flightpathID = "f", sourceID = "v", criteriaID = "c", factionID = "rep", titleID = "t", mountID = "m",
 	speciesID = "pet", toyID = "toy", objectID = "o", mapID = "map", explorationID = "x", instanceID = "inst",
 }
 ns.MissingKeyCodes = KEY_CODES
