@@ -38,6 +38,8 @@
 
 	<!-- WHAT: Load order matters: parser and model define globals used by app.js. -->
 	<script src="lua-parse.js"></script>
+	<!-- WHAT: Estimates stale alts from the account-wide log (PRD-001); model.js uses it, so it loads first. -->
+	<script src="estimate.js"></script>
 	<script src="model.js"></script>
 	<!-- WHAT: Progress-over-time chart (History view). -->
 	<script src="history.js"></script>

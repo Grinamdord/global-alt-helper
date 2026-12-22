@@ -1,0 +1,202 @@
+// Tests: estimating stale alts from the account-wide log (web/estimate.js) and the Table's use of it (web/model.js):
+// matched / unmatched entries, sub-zone > zone > continent propagation, instance and profession rows, every
+// not-estimable reason, ignored characters, a second WoW account's log, totals unchanged, history untouched, the
+// "needs a login" list. Plus a --real pass: no estimated row's progress exceeds its total.
+// Usage: node tests/js/test-estimate.js (real-data pass: node tests/run-all.js --real)
+const E = require('../../web/estimate.js');
+const M = require('../../web/model.js');
+let pass = 0, fail = 0;
+// WHAT: Deep-equality check printing got/want on failure. WHY: Same style as the other tests in tests/js.
+const eq = (name, got, want) => {
+	const ok = JSON.stringify(got) === JSON.stringify(want);
+	ok ? pass++ : fail++;
+	if (!ok) console.log('FAIL', name, '\n  got ', JSON.stringify(got), '\n  want', JSON.stringify(want));
+};
+
+// ------------------------------------------------------------------------------------------------
+// Fixtures
+// ------------------------------------------------------------------------------------------------
+
+// WHAT: A hand-built character saved at t=1000: continent 9 > zone 1 > sub-zone 2 > sub-sub-zone 3, a second zone 4, a
+//       dungeon 50 and Tailoring 197, each with its own missing list (sub-zone things are on the sub-zone's list only).
+// WHY:  Mirrors the real saved shape (MissingList.lua + zone rows with parentMapID / continentID).
+function makeChar(over) {
+	return Object.assign({
+		name: 'Alt', class: 'Mage', classFile: 'MAGE', race: 'Human', faction: 'Alliance',
+		lastUpdated: 1000, attVersion: '5.5.8', mode: 'Mage Unique Mode', filters: [1, 2, 3],
+		global: { progress: 100, total: 1000 },
+		zones: {
+			9: { name: 'Continent', level: 'continent', continentID: 9, progress: 50, total: 500 },
+			1: { name: 'Zone', level: 'zone', parentMapID: 9, continentID: 9, progress: 10, total: 100 },
+			2: { name: 'Sub', level: 'subzone', parentMapID: 1, continentID: 9, progress: 5, total: 20 },
+			3: { name: 'SubSub', level: 'subzone', parentMapID: 2, continentID: 9, progress: 1, total: 4 },
+			4: { name: 'Other zone', level: 'zone', parentMapID: 9, continentID: 9, progress: 0, total: 10 },
+		},
+		instances: { 50: { name: 'Dungeon', progress: 2, total: 8 } },
+		professions: { 197: { name: 'Tailoring', progress: 3, total: 30 } },
+		missing: {
+			z: { 9: '0,q:900', 1: '0,v:111;1,q:5', 2: '0,pet:7', 3: '0,v:333', 4: '0,f:44;0,flightpathID:45' },
+			i: { 50: '0,v:111;0,m:600' },
+			p: { 197: '0,r:3001' },
+		},
+	}, over || {});
+}
+// WHAT: A log entry for an account-wide collection at time ts.
+const ent = (ts, k, id) => ({ ts, k, id });
+const LOG = (entries, start) => ({ start: start == null ? 500 : start, entries });
+
+// ------------------------------------------------------------------------------------------------
+// Module: matching and propagation
+// ------------------------------------------------------------------------------------------------
+
+// WHAT: v:333 is on the sub-sub-zone 3 list: +1 to 3, 2, 1 and continent 9, and +1 overall.
+let r = E.estimateCharacter(makeChar(), LOG([ent(2000, 'Transmog', 333)]), {});
+eq('sub-sub-zone thing raises every ancestor', r.rows, { 'z:3': 1, 'z:2': 1, 'z:1': 1, 'z:9': 1 });
+eq('overall +1', r.overall, 1);
+eq('estimable', [r.estimable, r.reason], [true, null]);
+eq('collected keys', r.collectedKeys, ['v:333']);
+eq('breakdown by kind', r.breakdown, { Transmog: 1 });
+
+// WHAT: v:111 is on zone 1's list and dungeon 50's list: counts once per list (zone chain + dungeon), overall +2.
+r = E.estimateCharacter(makeChar(), LOG([ent(2000, 'Transmog', 111)]), {});
+eq('thing on two lists counts once per list', r.rows, { 'z:1': 1, 'z:9': 1, 'i:50': 1 });
+eq('overall counts both lists', r.overall, 2);
+
+// WHAT: Pet on sub-zone 2, mount in the dungeon, recipe in Tailoring, an unlisted appearance, and an entry from before
+//       the save. Only the first three count.
+r = E.estimateCharacter(makeChar(), LOG([
+	ent(2000, 'BattlePets', 7), ent(2000, 'Mounts', 600), ent(2100, 'Recipes', 3001), ent(2100, 'Transmog', 99999), ent(900, 'Transmog', 333),
+]), {});
+eq('pet / mount / recipe rows', r.rows, { 'z:2': 1, 'z:1': 1, 'z:9': 1, 'i:50': 1, 'p:197': 1 });
+eq('unlisted entry adds nothing; older entry ignored', [r.overall, r.matched, r.unmatched], [3, 3, 1]);
+eq('breakdown words', E.describeBreakdown(r.breakdown), '1 pet, 1 mount, 1 recipe');
+eq('row kinds for the hover text', r.rowKinds['z:1'], { BattlePets: 1 });
+
+// WHAT: Flight paths match the new short key "f:" and the old long key "flightpathID:" (issue #1).
+r = E.estimateCharacter(makeChar(), LOG([ent(2000, 'FlightPaths', 44), ent(2000, 'FlightPaths', 45)]), {});
+eq('flight paths under both keys', [r.rows['z:4'], r.overall], [2, 2]);
+// WHAT: Heirlooms can't be matched reliably (log = itemID, ATT key = heirloomUnlockID): never a gain.
+r = E.estimateCharacter(makeChar({ missing: { z: { 1: '0,i:77' } } }), LOG([ent(2000, 'Heirlooms', 77)]), {});
+eq('heirloom not matched', [r.overall, r.unmatched], [0, 1]);
+// WHAT: The same thing logged twice (two sessions) counts once.
+r = E.estimateCharacter(makeChar(), LOG([ent(2000, 'Transmog', 333), ent(3000, 'Transmog', 333)]), {});
+eq('duplicate log entry counts once', r.overall, 1);
+// WHAT: The character's own collections share its save time and never count against it.
+r = E.estimateCharacter(makeChar(), LOG([ent(1000, 'Transmog', 333)]), {});
+eq('own collections (ts = save) ignored', r.overall, 0);
+// WHAT: Count mode is read from the saved mode text.
+eq('count mode unique', E.estimateCharacter(makeChar(), LOG([]), {}).countMode, 'unique');
+eq('count mode completionist', E.estimateCharacter(makeChar({ mode: 'Completionist Mode' }), LOG([]), {}).countMode, 'completionist');
+// WHAT: A parent loop in the saved zones doesn't hang the ancestor walk.
+eq('zone loop stops', E._t.withAncestors('z:1', { 1: { parentMapID: 2 }, 2: { parentMapID: 1 } }), ['z:1', 'z:2']);
+
+// ------------------------------------------------------------------------------------------------
+// Module: not estimable
+// ------------------------------------------------------------------------------------------------
+
+const reasonOf = (raw, log, opts) => { const x = E.estimateCharacter(raw, log, opts); return [x.estimable, x.reason, x.overall]; };
+eq('bulk entry since the save', reasonOf(makeChar(), LOG([ent(2000, 'Transmog', 333), { ts: 2000, bulk: 400 }]), {}), [false, 'bulk', 0]);
+eq('bulk entry before the save is fine', reasonOf(makeChar(), LOG([{ ts: 900, bulk: 400 }]), {})[0], true);
+eq('older ATT than the newest', reasonOf(makeChar({ attVersion: '5.5.7' }), LOG([ent(2000, 'Transmog', 333)]), { newestAttVersion: '5.5.8' }), [false, 'version', 0]);
+eq('same ATT version is fine', reasonOf(makeChar(), LOG([]), { newestAttVersion: '5.5.8' })[0], true);
+eq('save older than the log start', reasonOf(makeChar({ lastUpdated: 400 }), LOG([ent(2000, 'Transmog', 333)]), {}), [false, 'before-log', 0]);
+eq('no missing lists', reasonOf(makeChar({ missing: undefined }), LOG([]), {}), [false, 'no-lists', 0]);
+eq('no filters', reasonOf(makeChar({ filters: undefined }), LOG([]), {}), [false, 'no-filters', 0]);
+eq('no log at all', reasonOf(makeChar(), null, {}), [false, 'no-log', 0]);
+eq('reason text present', typeof E.estimateCharacter(makeChar(), null, {}).reasonText, 'string');
+
+// ------------------------------------------------------------------------------------------------
+// Model: the Table uses estimates
+// ------------------------------------------------------------------------------------------------
+
+// WHAT: Account A (file a): an estimable stale alt, a non-estimable one (older ATT) and an ignored bank alt whose own
+//       collection (logged at 2000) raises the others. Account B (file b) logs v:111 for its own characters only.
+const data = {
+	ignored: { 'Bank-Realm': true },
+	characters: {
+		'Alt-Realm': Object.assign(makeChar({ name: 'Alt' }), { _src: 'a' }),
+		'Old-Realm': Object.assign(makeChar({ name: 'Old', attVersion: '5.5.7', lastUpdated: 1500 }), { _src: 'a' }),
+		'Bank-Realm': Object.assign(makeChar({ name: 'Bank', lastUpdated: 2000 }), { _src: 'a' }),
+		'Fresh-Realm': Object.assign(makeChar({ name: 'Fresh', lastUpdated: 2000 }), { _src: 'a' }),
+		'Other-Realm': Object.assign(makeChar({ name: 'Other', lastUpdated: 1200 }), { _src: 'b' }),
+	},
+	history: { 'Alt-Realm': [{ ts: 1000, p: 100, t: 1000 }] },
+	awLogs: {
+		a: LOG([ent(2000, 'Transmog', 333), ent(2000, 'BattlePets', 7)]),
+		b: LOG([ent(1300, 'Transmog', 111)]),
+	},
+};
+const model = M.buildModel(data, 'continent', 'name');
+const byName = n => model.chars.findIndex(ch => ch.name === n);
+const zoneRow = id => {
+	for (const g of model.sections[0].groups) {
+		if (g.header.id === 'zone:' + id) return g.header;
+		const row = g.rows.find(x => x.id === 'zone:' + id);
+		if (row) return row;
+	}
+	return null;
+};
+const alt = byName('Alt'), old = byName('Old'), other = byName('Other'), fresh = byName('Fresh');
+eq('ignored character is not a column', byName('Bank'), -1);
+// WHAT: Alt gains v:333 (sub-sub-zone 3) and pet 7 (sub-zone 2): zone 3 +1, zone 2 +2, zone 1 +2, continent +2.
+// WHAT: The Table shows one sub-zone level under each zone, so sub-sub-zone 3's gain is checked on the estimate itself.
+eq('sub-sub-zone gain in the estimate', model.chars[alt].estimate.rows['z:3'], 1);
+eq('estimated zone cells', [2, 1, 9].map(id => zoneRow(id).cells[alt].progress), [7, 12, 52]);
+eq('estimated cell keeps saved + gain', zoneRow(1).cells[alt].est.saved + '+' + zoneRow(1).cells[alt].est.gain, '10+2');
+eq('totals unchanged', [2, 1, 9].map(id => zoneRow(id).cells[alt].total), [20, 100, 500]);
+eq('overall estimated (Total row)', [model.totalRow.cells[alt].progress, model.totalRow.cells[alt].total, !!model.totalRow.cells[alt].est], [102, 1000, true]);
+eq('saved overall kept', model.chars[alt].savedGlobal.progress, 100);
+eq('All characters column sums estimated cells and is marked', [zoneRow(1).total.progress, !!zoneRow(1).total.est], [12 + 10 + 10 + 11, true]);
+eq('estimable stale alt no longer needs a login', model.chars[alt].stale, null);
+eq('history untouched', model.chars[alt].history.map(s => s.progress), [100]);
+// WHAT: Old (older ATT) is not estimated and keeps its "needs a login" flag with the reason.
+eq('non-estimable alt keeps saved numbers', [zoneRow(1).cells[old].progress, !!zoneRow(1).cells[old].est], [10, false]);
+eq('non-estimable alt is stale with its reason', model.chars[old].stale && model.chars[old].stale.blocked.reason, 'version');
+// WHAT: Fresh saved after the log entries: nothing to add, not stale, not marked.
+eq('up-to-date alt unchanged', [zoneRow(1).cells[fresh].progress, !!zoneRow(1).cells[fresh].est, model.chars[fresh].stale], [10, false, null]);
+// WHAT: Other (account b) gains only from b's log (v:111 on zone 1 and dungeon 50), never from a's v:333 / pet 7.
+eq('second account: own log only', [zoneRow(2).cells[other].progress, zoneRow(1).cells[other].progress, model.totalRow.cells[other].progress], [5, 11, 102]);
+const dungeon = model.sections[1].groups[0].rows.find(x => x.instanceID === 50);
+eq('instance cell estimated', [dungeon.cells[other].progress, dungeon.cells[alt].progress], [3, 2]);
+// WHAT: Profession cell estimated from a recipe logged for account a.
+const dataProf = JSON.parse(JSON.stringify(data));
+dataProf.awLogs.a.entries.push(ent(2100, 'Recipes', 3001));
+const mProf = M.buildModel(dataProf, 'continent', 'name');
+const prim = mProf.sections[2].rows[0];
+eq('profession cell estimated', [prim.cells[mProf.chars.findIndex(c => c.name === 'Alt')].progress, prim.cells[mProf.chars.findIndex(c => c.name === 'Alt')].skillID], [4, 197]);
+// WHAT: The "needs a login" list = characters still stale = only the non-estimable ones.
+eq('needs-a-login list', model.chars.filter(ch => ch.stale).map(ch => ch.name), ['Old']);
+
+// ------------------------------------------------------------------------------------------------
+// Real data (GAH_SAVED, see real-data.js): no estimated row exceeds its total.
+// ------------------------------------------------------------------------------------------------
+
+const real = require('./real-data.js')();
+if (real && real.characters) {
+	// WHAT: One file = one account; its log sits at the top level (no _src), like a file picked in the browser.
+	const rm = M.buildModel(real, 'continent', 'name');
+	const over = [];
+	let cellsChecked = 0;
+	const allRows = [];
+	for (const s of rm.sections) {
+		for (const g of s.groups || []) allRows.push(g.header, ...g.rows);
+		for (const row of s.rows || []) allRows.push(row);
+	}
+	allRows.push(rm.totalRow);
+	for (const row of allRows) {
+		row.cells.forEach((c, i) => {
+			if (!c || !c.est) return;
+			cellsChecked++;
+			if (c.progress > c.total) over.push(`${rm.chars[i].name} ${row.label} ${c.progress}/${c.total}`);
+		});
+	}
+	eq('real: no estimated row exceeds its total', over, []);
+	const est = rm.chars.filter(ch => ch.estimate && ch.estimate.estimable && ch.estimate.overall > 0);
+	console.log(`real: ${rm.chars.length} shown characters, ${est.length} estimated with gains, ${cellsChecked} estimated cells checked; ` +
+		`needs a login: ${rm.chars.filter(ch => ch.stale).length}`);
+	for (const ch of est) console.log(`real:   ${ch.name}: +${ch.estimate.overall} overall (${E.describeBreakdown(ch.estimate.breakdown)}), ${ch.estimate.unmatched} log entries on no list`);
+	for (const ch of rm.chars.filter(c => c.stale)) console.log(`real:   needs a login: ${ch.name} (${ch.stale.blocked ? ch.stale.blocked.short : 'no block reason'})`);
+}
+
+console.log(`${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);
