@@ -259,11 +259,14 @@
 	// WHY:  PRD-001 D: the Table, totals and the All characters column use estimated progress for estimable stale alts,
 	//       and the "needs a login" chip lists only the alts the dashboard can't estimate. Ignored characters never get
 	//       here (buildColumns drops them first), exactly as for staleness. History (ch.history) is never touched.
-	function applyEstimates(chars, awLogs) {
+	//       `items` = the item database's items (itemDB.items) for Unique-mode shared looks (issue #4), or null.
+	function applyEstimates(chars, awLogs, items) {
 		const versions = chars.map(ch => ch.raw.attVersion).filter(Boolean);
 		const newestAttVersion = versions.length ? versions.reduce((a, b) => compareVersions(a, b) >= 0 ? a : b) : null;
+		// WHAT: The shared-look index, built once for every character. WHY: ~10,000 items; one pass, not one per alt.
+		const shared = items ? Est.sharedLooks(items) : null;
 		for (const ch of chars) {
-			const est = Est.estimateCharacter(ch.raw, awLogs[ch.raw._src || ''] || null, { newestAttVersion });
+			const est = Est.estimateCharacter(ch.raw, awLogs[ch.raw._src || ''] || null, { newestAttVersion, shared });
 			ch.estimate = est;
 			if (est.estimable) {
 				// WHAT: Account-wide collections it can't use simply don't match its lists, so it is current as estimated.
@@ -356,7 +359,7 @@
 		const awLogs = Object.assign({}, data.awLogs || {});
 		if (data.awLog) awLogs[''] = data.awLog;
 		markStale(chars, awLogs);
-		applyEstimates(chars, awLogs);
+		applyEstimates(chars, awLogs, data.itemDB && data.itemDB.items);
 		const factionRank = f => { const i = FACTION_ORDER.indexOf(f); return i < 0 ? 99 : i; };
 		chars.sort((a, b) =>
 			factionRank(a.faction) - factionRank(b.faction) ||

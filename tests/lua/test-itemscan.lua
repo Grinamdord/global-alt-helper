@@ -92,6 +92,9 @@ check("ring kept, no look", items[104] and items[104].ap == nil and items[104].k
 check("own look collected = 2", items[101].k == 2 and items[101].ap == 11)
 check("shared look collected = 1", items[102].k == 1)
 check("not collected = 0", items[103].k == 0)
+-- WHAT: The source ID is saved next to the appearance ID (PRD-001 issue #4); a ring without a look has neither.
+check("source ID saved", items[101].src == 201, items[101].src)
+check("no look, no source ID", items[104].src == nil)
 check("source path, no root/category, no colours", items[101].from and items[101].from[1] == "Elwynn Forest > Vendors > Some Vendor", items[101].from and items[101].from[1])
 check("top category kept", items[108] and items[108].from and items[108].from[1] == "Zones > Elwynn Forest > Vendors", items[108] and items[108].from and items[108].from[1])
 check("root dropped", items[109] and items[109].from and items[109].from[1] == "Zones > Elwynn Forest", items[109] and items[109].from and items[109].from[1])
@@ -219,5 +222,17 @@ db.items[603].k = 0; ATTAccountWideData = nil
 local realFind = AllTheThings.SearchForFieldContainer; AllTheThings.SearchForFieldContainer = function() error("not ready") end
 check("refresh survives ATT not ready", pcall(ns.RefreshItemCollected))
 AllTheThings.SearchForFieldContainer = realFind
+
+-- WHAT: Items saved before the source ID was recorded get it at the next refresh, collected ones too; their other
+--       fields stay as they were. An item the game has no look for keeps no source ID.
+-- WHY:  PRD-001 issue #4: the estimate needs every look's source ID, without waiting for a full item scan.
+db.items[701] = { n = "Old Collected", ap = 71, k = 2, il = 20 }
+db.items[702] = { n = "Old Missing", ap = 72, k = 0 }
+db.items[703] = { n = "No Look Now", ap = 73, k = 0 }
+looks[701] = { 71, 7001 }; looks[702] = { 72, 7002 }
+ns.RefreshItemCollected()
+check("refresh fills source ID: collected item", db.items[701].src == 7001 and db.items[701].k == 2 and db.items[701].il == 20, db.items[701].src)
+check("refresh fills source ID: missing item", db.items[702].src == 7002 and db.items[702].k == 0, db.items[702].src)
+check("refresh: no look, no source ID", db.items[703].src == nil)
 print(passes .. " passed, " .. fails .. " failed")
 

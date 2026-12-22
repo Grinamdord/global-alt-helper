@@ -100,6 +100,40 @@ eq('outside + row lists: once per list', [r.rows, r.overall], [{ 'z:1': 1, 'z:9'
 r = E.estimateCharacter(makeChar(), LOG([ent(2000, 'Transmog', 311014)]), {});
 eq('no outside list saved: unmatched as before', [r.overall, r.unmatched], [0, 1]);
 
+// WHAT: Issue #4: shared looks in Unique mode. Appearance 65038 is shared by a 2H axe the log collects (source 160475,
+//       Worn Battleaxe), another 2H axe (158251, Brave's Axe), a 1H axe (158300, different subclass and slot), a
+//       cosmetic 2H axe (158400) and a robe/chest pair on appearance 70 (sources 700 robe, 701 chest). Item 9 has no
+//       source ID yet (saved before issue #4).
+const ITEMS = {
+	12282: { ap: 65038, src: 160475, c: 2, sc: 1, e: '2HWEAPON' },
+	5777: { ap: 65038, src: 158251, c: 2, sc: 1, e: '2HWEAPON' },
+	1001: { ap: 65038, src: 158300, c: 2, sc: 0, e: 'WEAPON' },
+	1002: { ap: 65038, src: 158400, c: 4, sc: 5, e: '2HWEAPON' },
+	1003: { ap: 70, src: 700, c: 4, sc: 1, e: 'ROBE' },
+	1004: { ap: 70, src: 701, c: 4, sc: 1, e: 'CHEST' },
+	9: { ap: 65038, c: 2, sc: 1, e: '2HWEAPON' },
+};
+const SHARED = E.sharedLooks(ITEMS);
+const looksChar = mode => makeChar({ mode, missing: {
+	z: { 1: '0,v:158251;0,v:158300;0,v:701', 4: '0,v:158400' },
+	i: { 50: '0,v:158251' },
+} });
+r = E.estimateCharacter(looksChar('Warrior Unique Mode'), LOG([ent(2000, 'Transmog', 160475)]), { shared: SHARED });
+eq('unique: same look, type and slot credited; cosmetic too; 1H axe not', r.collectedKeys.sort(), ['v:158251', 'v:158400']);
+// WHAT: Rows compared with sorted keys (the order they're added in doesn't matter).
+const sortedRows = rows => Object.fromEntries(Object.entries(rows).sort());
+eq('unique: shared look counts once per list', [sortedRows(r.rows), r.overall], [{ 'i:50': 1, 'z:1': 1, 'z:4': 1, 'z:9': 2 }, 3]);
+eq('unique: one log entry, matched once', [r.matched, r.unmatched, r.breakdown], [1, 0, { Transmog: 3 }]);
+r = E.estimateCharacter(looksChar('Warrior Completionist Mode'), LOG([ent(2000, 'Transmog', 160475)]), { shared: SHARED });
+eq('completionist: only the exact item counts', [r.overall, r.unmatched], [0, 1]);
+r = E.estimateCharacter(looksChar('Priest Unique Mode'), LOG([ent(2000, 'Transmog', 700)]), { shared: SHARED });
+eq('unique: robe and chest are one slot', r.collectedKeys, ['v:701']);
+r = E.estimateCharacter(looksChar('Warrior Unique Mode'), LOG([ent(2000, 'Transmog', 160475), ent(2100, 'Transmog', 158251)]), { shared: SHARED });
+eq('unique: thing credited by a shared look and logged itself counts once', r.overall, 3);
+eq('items without a source ID share nothing', E._t.sameLookSources(SHARED, 99999), []);
+eq('no shared index: exact matching as before', E.estimateCharacter(looksChar('Warrior Unique Mode'), LOG([ent(2000, 'Transmog', 160475)]), {}).overall, 0);
+eq('slots: one-hand = main hand', E._t.slotOf('WEAPON'), E._t.slotOf('WEAPONMAINHAND'));
+
 // WHAT: A parent loop in the saved zones doesn't hang the ancestor walk.
 eq('zone loop stops', E._t.withAncestors('z:1', { 1: { parentMapID: 2 }, 2: { parentMapID: 1 } }), ['z:1', 'z:2']);
 

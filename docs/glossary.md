@@ -33,3 +33,13 @@ Example:
 `
 saved 506 / 7466, +6 since (5 appearances, 1 pet)  ->  estimated 512 / 7466
 `
+
+---
+
+## Shared look
+
+In ATT's Unique mode, one appearance worn by several items: collecting any of them counts the others of the same
+armour or weapon type and slot as collected too. In Completionist mode each item counts on its own. An Estimate
+credits shared looks only for characters in Unique mode.
+
+See also: Estimate.

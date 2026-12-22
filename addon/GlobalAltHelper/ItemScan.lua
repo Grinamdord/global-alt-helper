@@ -76,8 +76,9 @@ local function RequestItem(id)
 end
 
 -- WHAT: Whether the account has the item's look: 2 = this item's own look collected, 1 = the same look collected
---       through another item, 0 = not collected. Also returns the appearance ID. nil when the item has no look
---       (e.g. a ring), so it can't be transmogged.
+--       through another item, 0 = not collected. Also returns the appearance ID and the item's source ID (the same
+--       number ATT and the missing lists use, "v:<sourceID>"). nil when the item has no look (e.g. a ring), so it
+--       can't be transmogged.
 -- WHY:  "Can I transmog to it" is what the user means by collected; a look learned from another item counts, but
 --       the dashboard can still tell the two apart.
 local function Collected(id)
@@ -86,16 +87,16 @@ local function Collected(id)
 	local ok, appearanceID, sourceID = pcall(T.GetItemInfo, id)
 	if not ok or not sourceID then return nil, appearanceID end
 	local has = T.PlayerHasTransmogItemModifiedAppearance
-	if has and select(2, pcall(has, sourceID)) == true then return 2, appearanceID end
+	if has and select(2, pcall(has, sourceID)) == true then return 2, appearanceID, sourceID end
 	if appearanceID and T.GetAllAppearanceSources and has then
 		local ok2, sources = pcall(T.GetAllAppearanceSources, appearanceID)
 		if ok2 and type(sources) == "table" then
 			for _, s in ipairs(sources) do
-				if s ~= sourceID and select(2, pcall(has, s)) == true then return 1, appearanceID end
+				if s ~= sourceID and select(2, pcall(has, s)) == true then return 1, appearanceID, sourceID end
 			end
 		end
 	end
-	return 0, appearanceID
+	return 0, appearanceID, sourceID
 end
 ns.ItemCollected = Collected
 
@@ -234,7 +235,8 @@ end
 --       thousands of these:
 --       n name, q quality (0 grey .. 5 legendary), e equip slot without "INVTYPE_" (e.g. "HAND"), c / sc item class /
 --       subclass (armour type or weapon type), il item level, rl required level, set game item-set ID (bonus sets),
---       ic icon, ap appearance ID, k collected (2 own look, 1 same look via another item, 0 no, nil no look),
+--       ic icon, ap appearance ID, src source ID (PRD-001 issue #4: the dashboard's estimate links a logged look to
+--       the other items sharing it), k collected (2 own look, 1 same look via another item, 0 no, nil no look),
 --       from ATT's source paths, hunt zone drop / rare placements (HuntOf).
 -- RETURNS true when the item was cached and saved.
 local function Record(id)
@@ -243,12 +245,12 @@ local function Record(id)
 	--       subClassID, bindType, expansionID, setID, ... } (pcall's ok first, so every index is shifted by one).
 	if not r then return false end
 	local items = ItemDB().items
-	local k, ap = Collected(id)
+	local k, ap, src = Collected(id)
 	local setID = tonumber(r[17])
 	items[id] = {
 		n = r[2], q = r[4], e = (r[10] or ""):gsub("^INVTYPE_", ""), c = r[13], sc = r[14],
 		il = r[5], rl = r[6], set = (setID and setID > 0) and setID or nil, ic = r[11],
-		ap = ap, k = k, from = scan and SourceOf(scan.groups[id]) or nil,
+		ap = ap, src = src, k = k, from = scan and SourceOf(scan.groups[id]) or nil,
 		hunt = scan and HuntOf(scan.groups[id]) or nil,
 	}
 	return true
@@ -282,7 +284,15 @@ local function RefreshCollected()
 		if ok and type(c) == "table" then container = c end
 	end
 	local changed = 0
+	local T = C_TransmogCollection
 	for id, it in pairs(idb.items) do
+		-- WHAT: Items saved before the source ID was recorded get it here, collected or not.
+		-- WHY:  PRD-001 issue #4: the estimate needs it for every look, and the game answers this from its own data (no
+		--       server request), so it fills in at the next logout instead of waiting for a full item scan.
+		if it.ap and not it.src and T and T.GetItemInfo then
+			local ok, _, sid = pcall(T.GetItemInfo, id)
+			if ok and sid then it.src = sid end
+		end
 		if it.ap and it.k ~= 2 then
 			local k = Collected(id)
 			-- WHAT: The game's item-number answer isn't "own look collected": ask ATT's sources too (see CollectedByATT).

@@ -44,8 +44,11 @@ Ideas picked for upcoming releases (2026-12-05). Each one: what it is, and what 
       CurseForge description now warns players new to ATT (paste it at the next upload).
 
 ## After 0.3.0
-- [ ] "Look known through another item" (k = 1) is never set on Forever (0 of 10,265 items); look into
-      GetAllAppearanceSources there.
+- [ ] "Look known through another item" (k = 1) is never set on Forever (0 of 10,841 items). Investigated for
+      PRD-001 issue #4 (2026-12-22): the game's data is complete on Forever. In game, GetAllAppearanceSources(65038)
+      listed both Brave's Axe (158251) and Worn Battleaxe (160475), the latter collected, and ATT counted Brave's Axe
+      as collected through it. So the bug is GAH's own, probably the logout refresh getting an empty list from the
+      game. Shared looks for the estimate use the game's data (player's choice). Fix: issue #8.
 - [ ] Items newer than the last item scan aren't on the 🎯 lists until `/gah scanitems` runs; consider a hint.
 - [ ] Check the update notice in game with a guild or group member on another version (needs a second player).
 - [ ] 0.4 ideas: an in-game collections window for sets; guild-only, opt-in community features.

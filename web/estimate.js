@@ -10,8 +10,8 @@
 // WHY:  An alt's own state can't change while it's logged out; only account-wide collections made on other characters
 //       can, and GAH logs those. Adding them to the saved numbers spares the player a login per alt (PRD-001 story 1).
 //       Standalone with plain inputs/outputs so node tests cover it without a browser or the game (story 20).
-//       Exact things only (Unique-mode shared looks: issue #4). The outside list feeds only the overall number
-//       because it belongs to no row (issue #3).
+//       Exact things, plus for a Unique-mode character the other items sharing a logged look (issue #4, see
+//       sharedLooks). The outside list feeds only the overall number because it belongs to no row (issue #3).
 
 (function (root) {
 	'use strict';
@@ -122,6 +122,46 @@
 		return idx;
 	}
 
+	// WHAT: The slot a look is worn in, from the item's equip location (ItemScan.lua `e`, INVTYPE_ removed): a robe and
+	//       a chest piece are one slot, and so are a one-hand and a main-hand weapon.
+	// WHY:  ATT's Unique mode only credits a look between items of the same transmog slot (src/Classes/Transmog.lua
+	//       FilterItemSourceUnique: same inventory type, robe vs armour, or the same slot).
+	const SLOT_SAME = { ROBE: 'CHEST', WEAPON: 'WEAPONMAINHAND' };
+	const slotOf = e => SLOT_SAME[e] || e || '';
+	// WHAT: Armour class 4, subclass 5 = Cosmetic. WHY: ATT lets a cosmetic item share a look with any armour type.
+	const isCosmetic = it => it.c === 4 && it.sc === 5;
+
+	// WHAT: The shared-look index from the addon's item database (itemDB.items: { [itemID]: { ap, src, c, sc, e } }):
+	//       bySrc = source ID -> { ap, c, sc, slot }; byAp = appearance ID -> [source IDs]. Items without `src` (saved
+	//       before issue #4, until the next logout fills it in) are left out, so they share no look.
+	// WHY:  Built once and passed to every character's estimate (opts.shared); the game's own appearance data is
+	//       complete on Forever (checked in game, issue #4), and its source IDs are ATT's (the missing lists' "v:").
+	function sharedLooks(items) {
+		const bySrc = new Map(), byAp = new Map();
+		for (const it of Object.values(items || {})) {
+			if (!it || it.ap == null || it.src == null) continue;
+			bySrc.set(it.src, { ap: it.ap, c: it.c, sc: it.sc, slot: slotOf(it.e) });
+			if (!byAp.has(it.ap)) byAp.set(it.ap, []);
+			byAp.get(it.ap).push(it.src);
+		}
+		return { bySrc, byAp };
+	}
+
+	// WHAT: The other source IDs a collected source also counts as collected in ATT's Unique mode: same appearance,
+	//       same item class and subclass (or either one cosmetic), same slot.
+	// WHY:  The player's choice for issue #4: most of ATT's rule from data the item scan saves. ATT also checks
+	//       class/race/faction limits; they aren't saved, so a rare class-locked item may be credited once too often.
+	function sameLookSources(shared, src) {
+		const me = shared && shared.bySrc.get(src);
+		if (!me) return [];
+		return (shared.byAp.get(me.ap) || []).filter(s => {
+			if (s === src) return false;
+			const o = shared.bySrc.get(s);
+			const sameType = (o.c === me.c && o.sc === me.sc) || isCosmetic(o) || isCosmetic(me);
+			return sameType && o.slot === me.slot;
+		});
+	}
+
 	// WHAT: A zone row key and every ancestor row key above it ('z:425' -> ['z:425', 'z:1429', 'z:1415']).
 	// WHY:  A sub-zone's things are on the sub-zone's own list only, not on its parent's (MissingList.lua), but ATT's
 	//       zone and continent numbers include them. Walks the saved parentMapID (continentID when a non-continent row
@@ -146,8 +186,9 @@
 	// WHAT: The estimate for one character.
 	//   raw  = its saved record (characters[key]: lastUpdated, missing, filters, attVersion, mode, zones...)
 	//   log  = the awLog of the same WoW account ({ start, entries }), or null
-	//   opts = { newestAttVersion, countMode } (the newest ATT version any shown character was scanned with; the count
-	//          mode 'unique' / 'completionist', read from the saved mode text when not given)
+	//   opts = { newestAttVersion, countMode, shared } (the newest ATT version any shown character was scanned with; the
+	//          count mode 'unique' / 'completionist', read from the saved mode text when not given; the shared-look
+	//          index from sharedLooks, used in Unique mode only)
 	// Returns { estimable, reason, reasonShort, reasonText, countMode, rows, rowKinds, overall, collectedKeys,
 	//           breakdown, matched, unmatched }. rows/rowKinds/breakdown are plain objects; gains are 0 when not estimable.
 	function estimateCharacter(raw, log, opts) {
@@ -169,11 +210,15 @@
 		// WHAT: Each logged thing counts once per list it's on; a thing logged twice (two sessions) counts once.
 		// WHY:  Collected is collected; ATT counts a thing once per place it lists it.
 		const done = new Set();
+		const unique = result.countMode === 'unique' && o.shared;
 		for (const e of since) {
-			const prefixes = KIND_KEYS[e.k] || [];
+			// WHAT: The thing keys this entry collects: its own, plus in Unique mode the other items sharing its look.
+			// WHY:  ATT's Unique mode counts a look once for every item that has it (issue #4); Completionist counts
+			//       each item on its own, so it keeps the exact key only.
+			const candidates = (KIND_KEYS[e.k] || []).map(p => p + ':' + e.id);
+			if (unique && e.k === 'Transmog') for (const s of sameLookSources(o.shared, e.id)) candidates.push('v:' + s);
 			let hit = false;
-			for (const p of prefixes) {
-				const key = p + ':' + e.id;
+			for (const key of candidates) {
 				if (done.has(key)) { hit = true; continue; }
 				const lists = idx.get(key);
 				if (!lists) continue;
@@ -216,7 +261,7 @@
 		}).join(', ');
 	}
 
-	const api = { estimateCharacter, describeBreakdown, KIND_KEYS, REASONS, _t: { keysOf, withAncestors, countModeOf, indexLists } };
+	const api = { estimateCharacter, describeBreakdown, sharedLooks, KIND_KEYS, REASONS, _t: { keysOf, withAncestors, countModeOf, indexLists, sameLookSources, slotOf } };
 	if (typeof module !== 'undefined' && module.exports) module.exports = api;
 	else root.AttEstimate = api;
 })(typeof window !== 'undefined' ? window : globalThis);
