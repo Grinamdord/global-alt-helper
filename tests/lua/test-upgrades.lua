@@ -5,7 +5,15 @@ local function check(name, cond, detail)
 end
 
 -- ---- WoW stand-ins ----
-local db = { upgrades = {}, ignored = {}, characters = {}, config = {} }
+-- WHAT: Saved crafters for the recipe pass: 301 (a Feet candidate past the cap), 401-407 (not on any hunt list).
+--       404 is bind-on-pickup and made by someone else; 405 is bind-on-pickup and made by this alt itself.
+local db = { upgrades = {}, ignored = {}, characters = {}, config = {}, crafters = {
+	["Smith-Realm"] = { professions = { Blacksmithing = { recipes = {
+		[1] = { item = 301, cls = 4 }, [2] = { item = 401, cls = 4, req = 15 }, [3] = { item = 402, cls = 4 },
+		[4] = { item = 403, cls = 4 }, [5] = { item = 404, cls = 4 }, [6] = { item = 406, cls = 4, req = 30 },
+		[7] = { item = 407, cls = 2 }, [8] = { item = 408, cls = 0 }, [9] = { item = 101, cls = 4 } } } } },
+	["Alt-Realm"] = { professions = { Leatherworking = { recipes = { [1] = { item = 405, cls = 4 } } } } },
+} }
 local noted = {}
 local currentKey = "Alt-Realm"
 local ns = {
@@ -22,8 +30,15 @@ function time() return 5000 end
 function GetRealmName() return "Realm" end
 local myFaction = "Horde"
 function UnitFactionGroup() return myFaction end
--- WHAT: Item 108 binds on pickup (bindType 1, the 14th GetItemInfo return); everything else is BoE / uncached.
-function GetItemInfo(id) if id == 108 then return "x", nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, 1 end end
+-- WHAT: Items 108 / 404 / 405 bind on pickup (bindType 1, the 14th GetItemInfo return); 403 isn't loaded yet
+--       (until `loaded403`); everything else is BoE with a link.
+local loaded403, requested = false, {}
+C_Item = { RequestLoadItemDataByID = function(id) requested[#requested + 1] = id end }
+function GetItemInfo(id)
+	if id == 403 and not loaded403 then return nil end
+	local bind = (id == 108 or id == 404 or id == 405) and 1 or 2
+	return "x", "|Hitem:" .. id .. "|h[x]|h", nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, bind
+end
 ITEM_SOULBOUND = "Soulbound"
 ITEM_BIND_ON_PICKUP = "Binds when picked up"
 -- WHAT: Captures the item tooltip post-call Upgrades.lua registers.
@@ -41,7 +56,8 @@ local function fire(event) for _, h in ipairs(handlers) do h(nil, event) end end
 -- entries per slot: { itemId, craft = prof|nil, bop, gain, compared, skill }
 local slotLists = {
 	Hands = {
-		{ itemId = 101, craft = "Leatherworking", gain = 12.34, compared = true, skill = 90 },
+		{ itemId = 101, craft = "Leatherworking", gain = 12.34, arrow = 11.6, compared = true, skill = 90 },
+		{ itemId = 112, craft = "Leatherworking", gain = 5, arrow = -2, compared = true },     -- raw up, tooltip down: skipped
 		{ itemId = 102, craft = "Leatherworking", bop = true, gain = 50, compared = true },  -- BoP: skipped
 		{ itemId = 103, gain = 40, arrow = 7, compared = true },                            -- not crafted: skipped (but a want)
 		{ itemId = 107, craft = "", gain = 9, compared = true },                             -- blank profession: skipped
@@ -58,7 +74,20 @@ local slotLists = {
 	Back = "error",
 	Feet = {},
 }
-for i = 1, 8 do slotLists.Feet[i] = { itemId = 300 + i, craft = "Leatherworking", gain = i, compared = true } end
+for i = 1, 8 do slotLists.Feet[i] = { itemId = 300 + i, craft = "Leatherworking", gain = i, arrow = i, compared = true } end
+-- WHAT: GearQuest's entries for the recipe pass's items, as its tooltip finds them (EntryForItemLink).
+--       407 is outside this level's band, so its score comes from the item's own stats (CurrentLevelLinkScore).
+local hoverEntries = {
+	[401] = { itemId = 401, slot = "Wrist", arrow = 6, minLevel = 15, maxLevel = 25 },
+	[402] = { itemId = 402, slot = "Wrist", arrow = -1 },
+	[403] = { itemId = 403, slot = "Waist", arrow = 4 },
+	[404] = { itemId = 404, slot = "Hands", arrow = 5 },
+	[405] = { itemId = 405, slot = "Feet", arrow = 4 },
+	[406] = { itemId = 406, slot = "Legs", arrow = 9 },
+	[407] = { itemId = 407, slot = "MainHand", arrow = 99, minLevel = 1, maxLevel = 10 },
+	[101] = { itemId = 101, slot = "Hands", arrow = 50 },
+	[408] = { itemId = 408, slot = "Hands", arrow = 7 },   -- not gear (cls 0): never scored
+}
 local previewClass = nil
 GearQuest = {
 	GetEffectiveClass = function() return previewClass or "HUNTER" end,
@@ -73,7 +102,11 @@ GearQuest = {
 		GearScoreUpgradeDelta = function(_, e) return e.gain, e.compared end,
 		-- WHAT: The tooltip's green number; nil (e.g. crafts here) makes Upgrades.lua fall back to the raw delta.
 		GearScoreContext = function() return {} end,
-		GearScoreArrowDelta = function(_, e) return e.arrow end,
+		-- WHAT: With a score override (an off-band item's own stats) the gap is override - 10.
+		GearScoreArrowDelta = function(_, e, _, override) if override then return override - 10 end return e.arrow end,
+		EntryForItemLink = function(_, link) return hoverEntries[tonumber(link:match("item:(%d+)"))] end,
+		CurrentLevelLinkScore = function() return 13 end,
+		NormalizeSlotName = function(_, s) return s end,
 		GetEntryDisplayName = function(_, e) return e.name end,
 		NormalizeItemName = function(_, s) return s end,
 		ItemLinkFullName = function(_, link) return link:match("%[(.-)%]") end,
@@ -83,6 +116,7 @@ GearQuest = {
 		CraftedProfession = function(_, e) return e.craft end,
 		CraftBindsOnPickup = function(_, e) return e.bop == true end,
 		CraftSkillNeeded = function(_, e) return e.skill or 1 end,
+		RankListContext = function(_, e) return e.slot end,
 	},
 }
 
@@ -97,7 +131,8 @@ local rec = db.upgrades["Alt-Realm"]
 check("saved", rec ~= nil)
 local by = {}
 for _, u in ipairs(rec and rec.items or {}) do by[u.item] = u end
-check("crafted upgrade kept, gain rounded", by[101] and by[101].gain == 12.34 and by[101].prof == "Leatherworking" and by[101].skill == 90, by[101] and by[101].gain)
+check("crafted upgrade kept with GearQuest's tooltip number, rounded", by[101] and by[101].gain == 12 and by[101].prof == "Leatherworking" and by[101].skill == 90, by[101] and by[101].gain)
+check("raw delta up but tooltip number down: skipped", by[112] == nil)
 check("BoP skipped", by[102] == nil)
 check("not crafted skipped", by[103] == nil)
 check("blank profession skipped", by[107] == nil)
@@ -110,9 +145,20 @@ check("duplicate band dropped", hands == 2, hands)
 check("known before unknown", rec.items[1].item == 101 and rec.items[2].item == 106, rec.items[1].item)
 local feet = {}
 for _, u in ipairs(rec.items) do if u.slot == "Feet" then feet[#feet + 1] = u.item end end
-check("top 5 per slot, best first", #feet == 5 and feet[1] == 308 and feet[5] == 304, #feet)
+check("top 5 per slot, best first; makeable ones kept past the cap", #feet == 7 and feet[1] == 308 and feet[5] == 304
+	and feet[6] == 405 and feet[7] == 301 and by[302] == nil and by[303] == nil, table.concat(feet, ","))
 check("failing slot counted, rest kept", rec.errors == 1 and rec.slots == 4, rec.errors)
-check("who/when saved", rec.name == "Alt" and rec.level == 20 and rec.scanned == 5000 and rec.classColor == "aad372")
+-- 1a. Recipe pass: crafts no hunt list had, scored like GearQuest's item tooltip.
+check("recipe upgrade added with its tooltip number", by[401] and by[401].gain == 6 and by[401].slot == "Wrist" and by[401].prof == "Blacksmithing", by[401] and by[401].gain)
+check("recipe downgrade skipped", by[402] == nil)
+check("hunt-list row wins over the recipe pass", by[101].gain == 12)
+check("BoP made by another character skipped", by[404] == nil)
+check("BoP the alt makes itself kept and flagged", by[405] and by[405].bop == true and by[405].prof == "Leatherworking")
+check("recipe above the alt's level skipped", by[406] == nil)
+check("off-band item scored from its own stats", by[407] and by[407].gain == 3 and by[407].slot == "MainHand", by[407] and by[407].gain)
+check("non-gear recipe ignored", by[408] == nil)
+check("unloaded item requested and counted", by[403] == nil and rec.waiting == 1 and requested[1] == 403, rec.waiting)
+check("unknown slot sorted last", rec.items[#rec.items].slot == "Wrist" or rec.items[#rec.items].slot == "MainHand", rec.items[#rec.items].slot)check("who/when saved", rec.name == "Alt" and rec.level == 20 and rec.scanned == 5000 and rec.classColor == "aad372")
 check("class and spec saved", rec.classFile == "HUNTER" and rec.spec == "marksmanship", rec.spec)
 check("item names requested", #noted == #rec.items, #noted)
 
@@ -120,7 +166,18 @@ check("item names requested", #noted == #rec.items, #noted)
 local W = rec.wants or {}
 check("realm and faction saved", rec.realm == "Realm" and rec.faction == "Horde")
 check("non-crafted BoE upgrade is a want, with GearQuest's tooltip number", W[103] and W[103][1].gain == 7 and W[103][1].slot == "Hands")
-check("crafted upgrade without a tooltip number kept as plain upgrade", W[101] and #W[101] == 1 and W[101][1].gain == nil)
+check("crafted upgrade without a tooltip number kept as plain upgrade", W[201] and #W[201] == 1 and W[201][1].gain == nil)
+check("crafted piece kept on the page with gain ? when GearQuest has no tooltip number", by[201] and by[201].gain == nil)
+check("recipe-pass upgrade is a want; BoP self-craft isn't", W[401] and W[401][1].gain == 6 and W[405] == nil)
+
+-- 1d. The one retry after an unloaded item: it's scored once loaded, and no further retry follows.
+loaded403 = true
+runTimers()
+local again = db.upgrades["Alt-Realm"]
+local found403
+for _, u in ipairs(again.items) do if u.item == 403 then found403 = u end end
+check("retry scores the item once loaded", again ~= rec and found403 and found403.gain == 4 and again.waiting == nil)
+check("no second retry", #pendingTimers == 0, #pendingTimers)
 check("BoP craft and BoP drop are not wants", W[102] == nil and W[108] == nil)
 check("worn / downgrade / tooltip-zero are not wants", W[104] == nil and W[105] == nil and W[110] == nil)
 check("each roll kept apart", W[109] and #W[109] == 2 and W[109][1].nm == "green gloves of the bear" and W[109][2].gain == 2)

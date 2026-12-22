@@ -4,6 +4,9 @@ Upgrades.lua — asks GearQuest which crafted items would upgrade the current ch
 WHAT: A few seconds after login, and after any gear change or level-up, walks GearQuest's candidate list for every
       gear slot of this character, keeps the pieces a profession makes (GearQuest's craft data) that can be traded
       (not Bind on Pickup) and score above what is worn, and saves them to GlobalAltHelper.upgrades[character].
+      Then every gear piece the account's saved crafters can make that those lists missed is scored the way
+      GearQuest's item tooltip scores it (HoverGain) and kept when its "+N" is above 0.
+      Gains are GearQuest's tooltip numbers, so the Crafting page shows the same "+N" as GearQuest in game.
 WHY:  The user has one crafter per profession and many alts. GearQuest knows each alt's best gear; this addon knows
       what each crafter can make. Saving GearQuest's crafted upgrades per alt lets the dashboard's Crafting page list
       "what to craft to make each alt better" and pre-fill the craft ticks that drive the mail list.
@@ -134,16 +137,87 @@ local function NoteWant(GQ, wants, e, slot, crafted)
 	rows[#rows + 1] = { slot = slot, gain = gain, nm = nm, sid = sid }
 end
 
+-- WHAT: Every gear item (armour / weapon, or category not saved yet) the account's saved crafters can make:
+--       itemId -> { prof, req, self }, where `self` is true when this character knows the recipe itself.
+-- WHY:  The recipe pass below scores each of these like GearQuest's item tooltip. `self` lets a bind-on-pickup craft
+--       still count when the alt makes it for itself (it can't be mailed, but it doesn't need to be).
+local function KnownGearRecipes()
+	local db = ns.InitDB()
+	local me = ns.GetCharacterKey()
+	local out = {}
+	for key, c in pairs(db.crafters or {}) do
+		for prof, p in pairs(c.professions or {}) do
+			for _, r in pairs(p.recipes or {}) do
+				-- WHAT: cls 2 = weapon, 4 = armour (GetItemInfoInstant); nil = scanned before categories were saved.
+				if r.item and (r.cls == nil or r.cls == 2 or r.cls == 4) then
+					local k = out[r.item]
+					if not k then k = { prof = prof, req = r.req }; out[r.item] = k end
+					if key == me then k.self = true end
+				end
+			end
+		end
+	end
+	return out
+end
+
+-- WHAT: The number GearQuest's own item tooltip prints for an item on this character, worked out the same way its
+--       tooltip does (GQ.Data:ShowItemTooltip → GearScoreTooltipLine): the item's entry for this class/spec/level
+--       (EntryForItemLink, else NearestRankedEntry), that slot's score context, and, for an entry outside this
+--       level's band, the item's own stats scored at this level (CurrentLevelLinkScore).
+-- Returns gain, slot, entry — or nil, nil, nil, true when the client hasn't loaded the item yet (try again later).
+-- WHY:  User report: items GearQuest's tooltip calls upgrades were missing from the Crafting page, because only
+--       GearQuest's short per-slot hunt list was checked. Its tooltip scores any item, so this asks it the same way.
+local function HoverGain(GQ, itemId)
+	local D, L = GQ.Data, GQ.Log
+	local getInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+	local link = getInfo and select(2, getInfo(itemId))
+	if not link then
+		if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, itemId) end
+		return nil, nil, nil, true
+	end
+	local entry = D:EntryForItemLink(link)
+	if not entry and D.NearestRankedEntry then entry = D:NearestRankedEntry(link) end
+	-- WHAT: No entry = GearQuest has no score for this item on this class/spec (its tooltip prints none either).
+	if not entry then return nil end
+	local slotName, handKind = L:RankListContext(entry)
+	local ctx = D:GearScoreContext(slotName, handKind)
+	if not ctx then return nil end
+	local level = (GQ.GetEffectiveLevel and GQ:GetEffectiveLevel()) or UnitLevel("player")
+	local inBand = level >= (entry.minLevel or 1) and level <= (entry.maxLevel or level)
+	local onList = inBand or (L.VisibleSlotRank and L:VisibleSlotRank(entry) ~= nil)
+	local override
+	if not onList then
+		override = D.CurrentLevelLinkScore and D:CurrentLevelLinkScore(link, slotName)
+		if not override then return nil, nil, nil, true end
+	end
+	local gain = D:GearScoreArrowDelta(entry, ctx, override)
+	local slot = entry.slot
+	if D.NormalizeSlotName then slot = D:NormalizeSlotName(slot) or slot end
+	return type(gain) == "number" and gain or nil, slot, entry
+end
+
+-- WHAT: True when this GearQuest has everything HoverGain needs. WHY: Older builds lack some; the pass is then skipped.
+local function CanScoreLinks(GQ)
+	local D, L = GQ.Data, GQ.Log
+	return D.EntryForItemLink and D.GearScoreContext and D.GearScoreArrowDelta and L.RankListContext and true or false
+end
+
 -- WHAT: Builds this character's crafted-upgrade list (and the tradeable "wants" list) from GearQuest. Returns the
 --       record, or nil if GearQuest is missing or previewing.
 -- WHY:  Each slot is wrapped in pcall so one failing lookup can't lose the rest of the list.
+-- Gains: GearQuest's tooltip number (ShownGain / HoverGain), so the Crafting page shows the "+N" the user sees in
+--       game. Only when GearQuest can't give one is the raw delta used, and then only to decide "upgrade, gain ?".
 local function BuildUpgrades(GQ)
 	local D, L = GQ.Data, GQ.Log
 	local _, classFile = UnitClass("player")
 	local okSlots, slots = pcall(D.GetSlotsForClass, D, classFile)
 	if not okSlots or type(slots) ~= "table" then return nil end
 
+	-- WHAT: What the account's crafters can make. WHY: Those are never cut by the PER_SLOT cap below (it only trims
+	--       the "nobody can make yet" list), and the recipe pass scores the ones GearQuest's hunt list leaves out.
+	local recipes = KnownGearRecipes()
 	local items, wants, errors = {}, {}, 0
+	local listed = {}   -- itemId -> true once it's in `items`
 	for _, slot in ipairs(slots) do
 		local ok, list = pcall(D.GetCandidatesForSlot, D, slot)
 		if ok and type(list) == "table" then
@@ -157,22 +231,32 @@ local function BuildUpgrades(GQ)
 				-- WHAT: Only crafts with a named profession. WHY: GearQuest files a few odd items (e.g. "The 1 Ring") as
 				--       profession sources with a blank profession; no crafter could ever make those.
 				if crafted and e.itemId then
-					-- WHAT: Bind-on-pickup crafts can't be mailed from the crafter to the alt, so they're skipped.
+					-- WHAT: Bind-on-pickup crafts can't be mailed from the crafter to the alt, so they're skipped — unless
+					--       this character knows the recipe itself (it makes and wears it; nothing to mail).
 					local okB, bop = pcall(L.CraftBindsOnPickup, L, e)
-					if not (okB and bop) then
-						local okD, gain, compared = pcall(D.GearScoreUpgradeDelta, D, e, slot)
-						-- WHAT: Keep real upgrades (gain > 0) and pieces GearQuest couldn't compare (gain nil).
-						-- WHY:  0 is "already wearing it"; negative is a downgrade. Unknown stays, shown as "?".
-						if okD and (gain == nil or gain > 0) then
+					bop = okB and bop and true or nil
+					local own = recipes[e.itemId] and recipes[e.itemId].self
+					if not bop or own then
+						local okD, raw, compared = pcall(D.GearScoreUpgradeDelta, D, e, slot)
+						local okG, shown = pcall(ShownGain, GQ, e)
+						shown = okG and shown or nil
+						-- WHAT: GearQuest's tooltip number decides: above 0 is an upgrade. Without one, the raw delta
+						--       decides, and a piece GearQuest couldn't compare at all stays (gain "?").
+						-- WHY:  The page must agree with the "+N" GearQuest shows in game (user report: items listed that
+						--       GearQuest didn't call upgrades). 0 = wearing it; negative = downgrade.
+						local keep
+						if shown ~= nil then keep = shown > 0 else keep = okD and (raw == nil or raw > 0) end
+						if keep then
 							local okS, skill = pcall(L.CraftSkillNeeded, L, e)
 							found[#found + 1] = {
 								slot = slot,
 								item = e.itemId,
 								prof = prof,
 								skill = okS and skill or nil,
-								-- WHAT: Two decimals. WHY: Low-level gains are tiny (0.04); one decimal saved real upgrades as 0.
-								gain = gain and math.floor(gain * 100 + 0.5) / 100 or nil,
-								empty = (gain ~= nil and compared == false) or nil, -- WHY: "fills an empty slot"
+								-- WHAT: Whole numbers, as GearQuest's tooltip prints them; at least 1 when above 0.
+								gain = shown and math.max(1, math.floor(shown + 0.5)) or nil,
+								empty = (okD and raw ~= nil and compared == false) or nil, -- WHY: "fills an empty slot"
+								bop = bop, -- WHY: the dashboard then only offers this character as the maker
 							}
 						end
 					end
@@ -185,11 +269,14 @@ local function BuildUpgrades(GQ)
 				return a.item < b.item
 			end)
 			-- WHAT: The same item can be listed for one slot twice (level bands); keep its first (best) row.
+			-- WHAT: The PER_SLOT cap only counts pieces no saved crafter can make; makeable ones are always kept.
+			-- WHY:  User report: a craftable upgrade was missing while five pieces nobody can make filled the slot.
 			local seen, kept = {}, 0
 			for _, u in ipairs(found) do
-				if not seen[u.item] and kept < PER_SLOT then
+				if not seen[u.item] and not listed[u.item] and (recipes[u.item] or kept < PER_SLOT) then
 					seen[u.item] = true
-					kept = kept + 1
+					listed[u.item] = true
+					if not recipes[u.item] then kept = kept + 1 end
 					items[#items + 1] = u
 					if ns.NoteItemName then pcall(ns.NoteItemName, u.item) end
 				end
@@ -198,11 +285,67 @@ local function BuildUpgrades(GQ)
 			errors = errors + 1
 		end
 	end
-	return { items = items, wants = wants, slots = #slots, errors = errors > 0 and errors or nil }
+
+	-- WHAT: Recipe pass: every gear piece a saved crafter makes that the hunt lists above didn't include, scored as
+	--       GearQuest's item tooltip would score it on this character (HoverGain). Kept when above 0 and wearable at
+	--       this level. Not-yet-loaded items are counted in `waiting` so the scan can run once more (ScanUpgrades).
+	-- WHY:  User report: crafts GearQuest's tooltip calls upgrades (e.g. Runed Copper Bracers on a level 16 warrior)
+	--       never reached the Crafting page, because GearQuest's hunt list for a slot is short and level-banded.
+	local waiting = 0
+	if CanScoreLinks(GQ) then
+		local getInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+		local level = UnitLevel("player")
+		for itemId, k in pairs(recipes) do
+			if not listed[itemId] and not (k.req and level and k.req > level) then
+				local ok, gain, slot, entry, wait = pcall(HoverGain, GQ, itemId)
+				if ok and wait then
+					waiting = waiting + 1
+				elseif ok and gain and gain > 0 and slot then
+					-- WHAT: bindType 1 = binds on pickup (14th GetItemInfo return; the item is loaded by now).
+					local bop = getInfo and select(14, getInfo(itemId)) == 1 or nil
+					local wearable = true
+					if GQ.Equip and GQ.Equip.EntryArmorIsWearable then
+						local okW, w = pcall(GQ.Equip.EntryArmorIsWearable, GQ.Equip, entry, slot)
+						wearable = not okW or w ~= false
+					end
+					if wearable and (not bop or k.self) then
+						local okS, skill = pcall(L.CraftSkillNeeded, L, entry)
+						local shown = math.max(1, math.floor(gain + 0.5))
+						items[#items + 1] = { slot = slot, item = itemId, prof = k.prof, skill = okS and skill or nil,
+							gain = shown, bop = bop or nil }
+						listed[itemId] = true
+						if ns.NoteItemName then pcall(ns.NoteItemName, itemId) end
+						-- WHAT: A tradeable one is an alt upgrade for the item tooltip too (same as the hunt-list ones).
+						if not bop and not wants[itemId] then wants[itemId] = { { slot = slot, gain = gain } } end
+					end
+				end
+			end
+		end
+	end
+
+	-- WHAT: Slot order as GearQuest lists the slots, best gain first in each, unknown gains last.
+	-- WHY:  The recipe pass appends at the end; the page lists the pieces in this order.
+	local slotIndex = {}
+	for i, s in ipairs(slots) do slotIndex[s] = i end
+	table.sort(items, function(a, b)
+		local sa, sb = slotIndex[a.slot] or 99, slotIndex[b.slot] or 99
+		if sa ~= sb then return sa < sb end
+		if (a.gain == nil) ~= (b.gain == nil) then return a.gain ~= nil end
+		if a.gain and b.gain and a.gain ~= b.gain then return a.gain > b.gain end
+		return a.item < b.item
+	end)
+	return { items = items, wants = wants, slots = #slots, errors = errors > 0 and errors or nil,
+		waiting = waiting > 0 and waiting or nil }
 end
 
+-- WHAT: Delay before the one extra scan run when some crafted items weren't loaded yet (rec.waiting).
+-- WHY:  The game loads item data on request (HoverGain asks for it); a few seconds later those items can be scored.
+local RETRY_DELAY = 5
+local retryScheduled = false
+
 -- WHAT: Saves this character's upgrade list (with name, colour, level and time) into GlobalAltHelper.upgrades.
-local function ScanUpgrades()
+-- NOTE: `isRetry` marks the extra scan; it never schedules another, so an item that never loads can't loop.
+local function ScanUpgrades(isRetry)
 	local GQ = GearQuest()
 	if not GQ or Previewing(GQ) then return end
 	local started = debugprofilestop and debugprofilestop()
@@ -226,6 +369,13 @@ local function ScanUpgrades()
 	-- WHAT: How long the scan took, in ms. WHY: Lets a slow scan be spotted from the saved file without in-game tools.
 	if started then rec.ms = math.floor(debugprofilestop() - started + 0.5) end
 	db.upgrades[ns.GetCharacterKey()] = rec
+	if rec.waiting and not isRetry and not retryScheduled then
+		retryScheduled = true
+		C_Timer.After(RETRY_DELAY, function()
+			retryScheduled = false
+			pcall(ScanUpgrades, true)
+		end)
+	end
 end
 ns.ScanUpgrades = ScanUpgrades
 
@@ -478,6 +628,6 @@ frame:SetScript("OnEvent", function()
 	token = token + 1
 	local mine = token
 	C_Timer.After(SCAN_DELAY, function()
-		if mine == token then pcall(ScanUpgrades) end
+		if mine == token then pcall(ScanUpgrades, false) end
 	end)
 end)

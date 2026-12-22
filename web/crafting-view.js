@@ -583,7 +583,9 @@
 			for (const u of (rec && rec.items) || []) {
 				// WHAT: Skip entries with no profession name (saved by addon versions before that filter existed).
 				if (!u || !u.prof) continue;
-				const makers = makersOf(c, u.item);
+				// WHAT: A bind-on-pickup piece (u.bop) can only come from the alt itself. WHY: It can't be mailed; the
+				//       addon only saves one when the alt knows the recipe (Upgrades.lua).
+				const makers = makersOf(c, u.item).filter(m => !u.bop || m.key === key);
 				if (makers.length) can.push({ u, maker: makers[0] }); else cannot.push({ u, why: whyNot(c, u) });
 			}
 			const nowLevel = ch.level;

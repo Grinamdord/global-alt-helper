@@ -142,6 +142,16 @@ check('skill too low', why[9999] === 'Hunter needs Leatherworking 200 (has 60)',
 check('could learn', why[8888] === 'Priest could learn it (Tailoring 10)', why[8888]);
 check('nobody has it', why[7777] === 'Jewelcrafting 5, none of your characters has it', why[7777]);
 check('stale level noted', ua.stale === 12, ua.stale);
+// 13b. A bind-on-pickup piece only counts as craftable when the alt itself knows the recipe.
+// WHY: It can't be mailed; Hunter-R knows item 4239, so for Alt-R it's "nobody can make", for Hunter-R it's its own.
+const altItems = cu.upgrades['Alt-R'].items;
+cu.upgrades['Alt-R'].items = [{ slot: 'Hands', item: 4239, prof: 'Leatherworking', skill: 40, gain: 3, bop: true }];
+cu.upgrades['Hunter-R'] = { name: 'Hunter', level: 10, scanned: 1, items: [{ slot: 'Hands', item: 4239, prof: 'Leatherworking', skill: 40, gain: 3, bop: true }] };
+const ub = V.altUpgrades(cu);
+check('BoP: another crafter does not count', ub.find(u => u.key === 'Alt-R').can.length === 0);
+check('BoP: the alt makes its own', ub.find(u => u.key === 'Hunter-R').can[0].maker.key === 'Hunter-R');
+delete cu.upgrades['Hunter-R'];
+cu.upgrades['Alt-R'].items = altItems;
 
 // 14. Tick for alts: one more per alt, untick takes it back; the mail list names the alt.
 V.toggleUpgrade('Hunter-R|10', 'Alt-R');
