@@ -1,6 +1,6 @@
 # Issue #0004: PRD-001: Shared looks in Unique mode
 
-**Status:** open
+**Status:** closed
 **Type:** HITL
 **PRD:** [PRD-001](docs/prd/PRD-001-estimate-alts-without-login.md)
 **PRD Issue #:** 004
