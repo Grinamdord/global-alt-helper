@@ -411,10 +411,13 @@ local function ScanDatabase(app)
 	-- WHY:  The lists read the numbers of every group, not just the rows; a group this character's filters skip would
 	--       otherwise keep numbers from an earlier pass and be listed as missing. Skipped when the file isn't loaded
 	--       (an update adds it; new files load only after a full game restart).
+	--       The whole Main List, not only Zones/Instances/professions: the outside-any-row list (issue #3) reads every
+	--       group under the root. Timed for `/gah timings` (issue #3 asks what the wider reset costs at logout).
+	local missingPerf = {}
 	if ns.MissingReset then
-		local tops = { zonesCat, instancesCat }
-		for _, g in ipairs(professionGroups) do tops[#tops + 1] = g end
-		ns.MissingReset(tops)
+		local t0 = Clock()
+		ns.MissingReset({ root })
+		missingPerf.resetMs = Clock() - t0
 	end
 
 	local ok, err = pcall(app.TopLevelUpdateGroup, root)
@@ -493,9 +496,19 @@ local function ScanDatabase(app)
 			if instances[e.group.instanceID] then containers[#containers + 1] = { kind = "i", id = e.group.instanceID, group = e.group } end
 		end
 		for _, g in ipairs(professionGroups) do containers[#containers + 1] = { kind = "p", id = g.professionID, group = g } end
-		local okM, m = pcall(ns.MissingCollect, InitDB(), containers)
+		-- WHAT: The root as well, for the outside-any-row list (missing.o); the whole collection is timed.
+		-- WHY:  Issue #3: the player decides on trimming that list from its size and the logout time it costs.
+		local t0 = Clock()
+		local okM, m = pcall(ns.MissingCollect, InitDB(), containers, root)
+		missingPerf.collectMs = Clock() - t0
 		missing = okM and m or nil
+		-- WHAT: The outside list's entry count and length in characters (one character = one byte in the saved file).
+		local o = missing and missing.o
+		missingPerf.outsideCount = o and select(2, o:gsub(";", "")) + 1 or 0
+		missingPerf.outsideChars = o and #o or 0
 	end
+	-- WHAT: Kept for `/gah timings`; saved with db.perf at logout (TimedOnEvent).
+	ns.perf.missing = missingPerf
 
 	return {
 		global = MakeRecord(nil, root),
@@ -1953,6 +1966,9 @@ local function TimedOnEvent(self, event, arg1, ...)
 		local db = InitDB()
 		db.perf = db.perf or {}
 		db.perf.logoutMs, db.perf.at = ns.perf.logoutMs, time()
+		-- WHAT: The missing lists' share of this logout (reset, collection, outside list size), when the scan ran.
+		-- WHY:  Issue #3: measured on the real data so the player can decide whether to trim the outside list.
+		if ns.perf.missing then db.perf.missing = ns.perf.missing end
 	end
 	if not ok then error(err, 0) end
 end
@@ -2066,6 +2082,14 @@ local function ShowTimings()
 	if saved and saved.logoutMs then
 		Print("  Last logout save: " .. ms(saved.logoutMs) .. " (+ " .. ms(saved.itemRefreshMs) .. " item refresh)" ..
 			(saved.at and (", " .. date("%Y-%m-%d %H:%M", saved.at)) or "") .. ". Logouts, character switches and /reload wait for it.")
+		-- WHAT: The missing lists' part of that save: the stale-number reset, the list collection, and the
+		--       outside-any-row list's size (entries and KB of list text; names are stored once and not counted).
+		-- WHY:  Issue #3: the numbers the player needs to decide whether to trim the outside list.
+		local mp = saved.missing
+		if mp then
+			Print("  Missing lists in it: " .. ms(mp.resetMs) .. " reset, " .. ms(mp.collectMs) .. " collecting. Outside any row: " ..
+				(mp.outsideCount or 0) .. " things, " .. string.format("%.1f KB", (mp.outsideChars or 0) / 1024) .. " per character.")
+		end
 	end
 	Print("  Everything else on the loading screen is the game and other addons (AllTheThings is the biggest). To compare, " ..
 		"turn off only Global Alt Helper on the AddOns screen and log in again.")

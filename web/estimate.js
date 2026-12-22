@@ -4,12 +4,14 @@
 //       gains, overall gain, the thing keys now counted as collected, a by-kind breakdown and `estimable` + reason out.
 //       A logged collection newer than the character's save that sits on one of its saved missing lists
 //       (MissingList.lua: missing = { z = zones, i = instances, p = professions }) raises that row, every ancestor
-//       row (sub-zone > zone > continent) and the overall progress by one. Totals never change.
+//       row (sub-zone > zone > continent) and the overall progress by one. One on the outside-any-row list
+//       (missing.o: World Drops, vendor headers, unlearned professions ...) raises the overall progress only.
+//       Totals never change.
 // WHY:  An alt's own state can't change while it's logged out; only account-wide collections made on other characters
 //       can, and GAH logs those. Adding them to the saved numbers spares the player a login per alt (PRD-001 story 1).
 //       Standalone with plain inputs/outputs so node tests cover it without a browser or the game (story 20).
-//       This slice matches exact things only (Unique-mode shared looks: issue #4) and only the zone / instance /
-//       profession lists (the "outside any row" list: issue #3).
+//       Exact things only (Unique-mode shared looks: issue #4). The outside list feeds only the overall number
+//       because it belongs to no row (issue #3).
 
 (function (root) {
 	'use strict';
@@ -39,6 +41,9 @@
 	// WHAT: The missing-list kinds and the row-key prefix each one feeds ('z:1429', 'i:36', 'p:171').
 	// WHY:  The same letters MissingList.lua saves under; model.js reads gains back with the same keys.
 	const LIST_KINDS = ['z', 'i', 'p'];
+	// WHAT: The outside-any-row list's key in `missing` and in the index below (a single list, not keyed by id).
+	// WHY:  MissingList.lua saves it as missing.o (issue #3); its matches raise the overall progress only.
+	const OUTSIDE = 'o';
 
 	// WHAT: Why a character can't be estimated: a short label (the "needs a login" chip) and a sentence (hover text).
 	// WHY:  The player must see which logins are still necessary and why (PRD-001 story 10).
@@ -101,18 +106,19 @@
 		return null;
 	}
 
-	// WHAT: Map thing key -> the rows ('z:<id>' etc.) whose own missing list holds it, once per list it's on.
+	// WHAT: Map thing key -> the rows ('z:<id>' etc.) whose own missing list holds it, once per list it's on; 'o' for
+	//       each time it's on the outside-any-row list.
 	// WHY:  One pass over the character's lists; each log entry is then a few map lookups.
 	function indexLists(missing) {
 		const idx = new Map();
+		const add = (k, list) => { if (!idx.has(k)) idx.set(k, []); idx.get(k).push(list); };
 		for (const kind of LIST_KINDS) {
 			for (const [id, s] of Object.entries((missing && missing[kind]) || {})) {
-				for (const k of keysOf(s)) {
-					if (!idx.has(k)) idx.set(k, []);
-					idx.get(k).push(kind + ':' + id);
-				}
+				for (const k of keysOf(s)) add(k, kind + ':' + id);
 			}
 		}
+		// WHAT: The outside list (a string; absent in saves made before issue #3).
+		if (missing && typeof missing[OUTSIDE] === 'string') for (const k of keysOf(missing[OUTSIDE])) add(k, OUTSIDE);
 		return idx;
 	}
 
@@ -175,8 +181,11 @@
 				hit = true;
 				keys.add(key);
 				for (const list of lists) {
-					// WHAT: +1 to the list's own row and every ancestor row; +1 overall per list occurrence.
-					for (const rowKey of withAncestors(list, zones)) {
+					// WHAT: +1 to the list's own row and every ancestor row (none for the outside list); +1 overall per
+					//       list occurrence.
+					// WHY:  ATT's overall total counts a thing once per place it lists it, rows and outside alike.
+					const rowKeys = list === OUTSIDE ? [] : withAncestors(list, zones);
+					for (const rowKey of rowKeys) {
 						result.rows[rowKey] = (result.rows[rowKey] || 0) + 1;
 						const kinds = result.rowKinds[rowKey] = result.rowKinds[rowKey] || {};
 						kinds[e.k] = (kinds[e.k] || 0) + 1;

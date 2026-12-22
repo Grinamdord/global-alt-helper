@@ -4,6 +4,9 @@
 
 For one character, the things ATT still counts as missing in one zone, dungeon/raid or profession, saved at each
 logout under the same headings ATT shows. A sub-zone's things are on the sub-zone's own list, not on its parent's.
+One more list, "outside any row", holds what ATT's overall number counts but no row does (World Drops, crafted items,
+vendors listed under a continent, professions the character hasn't learned). All of a character's lists together add
+up to its overall missing count.
 
 See also: Estimate.
 

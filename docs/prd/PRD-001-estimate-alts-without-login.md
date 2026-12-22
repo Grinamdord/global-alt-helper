@@ -150,7 +150,7 @@ how far off the estimates have been.
 |--------|---|-------|-------------|------------|
 | ✅ | 001 | [#1](https://github.com/Grinamdord/global-alt-helper/issues/1) | Fix the flight path key in missing lists | — |
 | ✅ | 002 | [#2](https://github.com/Grinamdord/global-alt-helper/issues/2) | Estimate stale alts from today's data | — |
-| ⬜ | 003 | [#3](https://github.com/Grinamdord/global-alt-helper/issues/3) | Outside-any-row missing list feeds the overall estimate | [#2](https://github.com/Grinamdord/global-alt-helper/issues/2) |
+| ✅ | 003 | [#3](https://github.com/Grinamdord/global-alt-helper/issues/3) | Outside-any-row missing list feeds the overall estimate | [#2](https://github.com/Grinamdord/global-alt-helper/issues/2) |
 | ⬜ | 004 | [#4](https://github.com/Grinamdord/global-alt-helper/issues/4) | Shared looks in Unique mode | [#2](https://github.com/Grinamdord/global-alt-helper/issues/2) |
 | ✅ | 005 | [#5](https://github.com/Grinamdord/global-alt-helper/issues/5) | Side panel hides things collected since the save | [#2](https://github.com/Grinamdord/global-alt-helper/issues/2) |
 | ⬜ | 006 | [#6](https://github.com/Grinamdord/global-alt-helper/issues/6) | Accuracy log for estimates | [#2](https://github.com/Grinamdord/global-alt-helper/issues/2) |

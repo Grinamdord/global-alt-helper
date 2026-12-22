@@ -87,6 +87,19 @@ eq('own collections (ts = save) ignored', r.overall, 0);
 // WHAT: Count mode is read from the saved mode text.
 eq('count mode unique', E.estimateCharacter(makeChar(), LOG([]), {}).countMode, 'unique');
 eq('count mode completionist', E.estimateCharacter(makeChar({ mode: 'Completionist Mode' }), LOG([]), {}).countMode, 'completionist');
+// WHAT: Issue #3: the outside-any-row list (missing.o). A Zephrali hood on it raises the overall number only; a look on
+//       both zone 1's list and the outside list counts once per list (zone chain + overall twice); a save without
+//       the list (made before issue #3) behaves as before.
+const withOutside = makeChar();
+withOutside.missing = Object.assign({}, withOutside.missing, { o: '3,v:311014;0,pet:2000;7,v:111' });
+r = E.estimateCharacter(withOutside, LOG([ent(2000, 'Transmog', 311014), ent(2000, 'BattlePets', 2000)]), {});
+eq('outside list: overall only, no rows', [r.overall, r.rows, r.breakdown], [2, {}, { Transmog: 1, BattlePets: 1 }]);
+eq('outside list: keys counted as collected', r.collectedKeys.sort(), ['pet:2000', 'v:311014']);
+r = E.estimateCharacter(withOutside, LOG([ent(2000, 'Transmog', 111)]), {});
+eq('outside + row lists: once per list', [r.rows, r.overall], [{ 'z:1': 1, 'z:9': 1, 'i:50': 1 }, 3]);
+r = E.estimateCharacter(makeChar(), LOG([ent(2000, 'Transmog', 311014)]), {});
+eq('no outside list saved: unmatched as before', [r.overall, r.unmatched], [0, 1]);
+
 // WHAT: A parent loop in the saved zones doesn't hang the ancestor walk.
 eq('zone loop stops', E._t.withAncestors('z:1', { 1: { parentMapID: 2 }, 2: { parentMapID: 1 } }), ['z:1', 'z:2']);
 

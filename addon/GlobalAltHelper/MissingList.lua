@@ -5,7 +5,8 @@ WHAT: During the logout scan (GlobalAltHelper.lua ScanDatabase), right after ATT
       percentages, walks each zone's, instance's and profession's ATT groups and records every collectible thing that
       isn't collected yet, under the headings ATT shows (Quests, Zone Drop, Rare > mob, Vendors > vendor ...).
       Saved as:
-        characters[key].missing = { z = {[mapID] = list}, i = {[instanceID] = list}, p = {[skillID] = list} }
+        characters[key].missing = { z = {[mapID] = list}, i = {[instanceID] = list}, p = {[skillID] = list}, o = list }
+          o = things the Main List counts that are under no zone, instance or profession row (issue #3)
           list = "h,k;h,k;..."  h = index into attHeads (0 = straight under the zone), k = thing key ("q:123")
         attThings = { [thing key] = name }     shared by every character (names stored once)
         attHeads  = { "Quests", "Rare > Hammerspine", ... }   shared heading paths
@@ -124,7 +125,15 @@ local function Children(group)
 		if type(d) == "table" and type(d.g) == "table" then return d.g end
 	end
 	local g = group.g
-	return type(g) == "table" and g or nil
+	if type(g) == "table" then return g end
+	-- WHAT: A lazy copy that hasn't been expanded: the children of the group it copies.
+	-- WHY:  ATT 5.5.8 src/Classes/Dynamic Categories.lua LazyCopyOnUpdate: an expanded Dynamic Category lists copies
+	--       that have no children until the player expands them, but take their numbers from `__lazySource` (and add
+	--       them to their parent). Without this, those things would count in ATT's total but be on no list (issue #3).
+	--       rawget: a plain field read, nothing created through ATT's class.
+	local src = rawget(group, "__lazySource")
+	if type(src) == "table" and src ~= group then return Children(src) end
+	return nil
 end
 
 -- WHAT: Walks one container (zone, instance or profession) and appends its missing things as "h,k" entries.
@@ -136,8 +145,11 @@ local function Walk(group, path, out, stop, heads, headIndex, things, pending)
 	if not g then return end
 	for i = 1, #g do
 		local c = g[i]
-		-- WHAT: Only groups counted in this pass with something left (total > progress), not ignored for sources.
-		if not stop[c] and not c.sourceIgnored and (c.total or 0) > (c.progress or 0) then
+		-- WHAT: Only groups counted in this pass with something left (total > progress), not ignored for sources, and
+		--       not one whose numbers ATT keeps out of its parent's (skipParentTotal).
+		-- WHY:  The same three rules ATT's UpdateGroup uses to add a group's numbers to its parent, so each list's length
+		--       matches the missing count of the row (or, for the outside list, of the overall total).
+		if not stop[c] and not c.sourceIgnored and not c.skipParentTotal and (c.total or 0) > (c.progress or 0) then
 			local name = NameOf(c)
 			local k = ThingKey(c)
 			if c.collectible and not c.collected and k then
@@ -163,9 +175,14 @@ local function Walk(group, path, out, stop, heads, headIndex, things, pending)
 end
 
 -- WHAT: The missing lists for one character: containers = { { kind = "z"|"i"|"p", id = number, group = ATT group } }.
---       Returns { z = {[id] = list}, i = {...}, p = {...} } and updates the shared names and headings in `db`.
--- WHY:  Called once per scan, after ATT's update pass (see the file header).
-function ns.MissingCollect(db, containers)
+--       Returns { z = {[id] = list}, i = {...}, p = {...}, o = list } and updates the shared names and headings in `db`.
+--       `root` (optional) = ATT's Main List root: everything it counts that is under no container goes on `o`, the
+--       "outside any row" list (World Drops, headers such as Azeroth > "Sold by vendors all over Azeroth", professions
+--       this character hasn't learned ...). Its headings start at the top category ("World Drops > ...").
+-- WHY:  Called once per scan, after ATT's update pass (see the file header). The `o` list lets the dashboard raise
+--       the overall estimate for things collected on other characters that are on no row (PRD-001 issue #3). Walked
+--       with the same rules and the same `stop` set, so the row lists plus `o` account for the overall missing count.
+function ns.MissingCollect(db, containers, root)
 	db.attThings = db.attThings or {}
 	db.attHeads = db.attHeads or {}
 	db.attPending = db.attPending or {}
@@ -195,6 +212,13 @@ function ns.MissingCollect(db, containers)
 			local ok = pcall(Walk, c.group, nil, out, stop, heads, headIndex, things, pending)
 			if ok and #out > 0 then result[c.kind][c.id] = table.concat(out, ";") end
 		end
+	end
+	-- WHAT: The outside-any-row list: the whole Main List, stopping at every container (their things are on their own
+	--       lists). pcall like each container: a failure here must not lose the row lists.
+	if type(root) == "table" then
+		local out = {}
+		local ok = pcall(Walk, root, nil, out, stop, heads, headIndex, things, pending)
+		if ok and #out > 0 then result.o = table.concat(out, ";") end
 	end
 	return result
 end

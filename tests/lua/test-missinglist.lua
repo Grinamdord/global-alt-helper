@@ -19,7 +19,8 @@ local function Update(group, parent)
 	if group.collectible then total = 1; if group.collected then progress = 1 end end
 	group.total, group.progress = total, progress
 	for _, c in ipairs(group.g or {}) do Update(c, group) end
-	if parent and not group.sourceIgnored then
+	-- WHAT: skipParentTotal keeps a group's numbers out of its parent's, as in ATT (DataHandling.lua UpdateGroup).
+	if parent and not group.sourceIgnored and not group.skipParentTotal then
 		parent.total = parent.total + group.total
 		parent.progress = parent.progress + group.progress
 	end
@@ -163,6 +164,75 @@ check("ThingKey: flightpathID -> f", ns.MissingThingKey({ key = "flightpathID", 
 local plain = { key = "suffix", suffix = "x", name = "Plain", g = { thing("recipeID", 904, "Copper Dagger", false) } }
 Update(plain); local prof3 = { key = "professionID", professionID = 165, g = { plain } }; prof3.total, prof3.progress = plain.total, plain.progress
 check("suffix group without a window uses its own children", keys(ns.MissingCollect(db, { { kind = "p", id = 165, group = prof3 } }).p[165]) == "r:904")
+
+-- WHAT: Issue #3: the outside-any-row list on a stub Main List. Rows: zone 10 (with sub-zone 11) under a continent
+--       header that carries a mapID field but isn't a row, instance 60, learned profession 171. Outside every row:
+--       the continent's "Sold by vendors all over Azeroth", World Drops, an unlearned profession, a lazy copy of a
+--       Dynamic Category. Not counted at all: a sourceIgnored category, a skipParentTotal group, a filtered-out thing
+--       with stale numbers.
+-- WHY:  The row lists plus the outside list must account for the overall missing count (root total - progress).
+do
+	local zA = { key = "mapID", mapID = 10, name = "Elwynn", g = { header("Zone Drop", { thing("itemID", 1001, "Elwynn Drop", false) }),
+		{ key = "mapID", mapID = 11, name = "Goldshire", g = { thing("questID", 1002, "Goldshire Quest", false) } } } }
+	local zSub = zA.g[2]
+	local vendors = header("Sold by vendors all over Azeroth", { header("Zephrali", {
+		thing("sourceID", 311014, "Zephrali Hood", false), thing("sourceID", 311015, "Zephrali Robe", true) }) })
+	local azeroth = { key = "headerID", headerID = -732, mapID = 947, name = "Azeroth", g = { zA, vendors } }
+	local zonesCat = header("Zones", { azeroth })
+	local i60 = { key = "instanceID", instanceID = 60, name = "Deadmines", g = { thing("itemID", 1003, "Deadmines Drop", false) } }
+	local learned = { key = "professionID", professionID = 171, name = "Alchemy", g = { thing("recipeID", 1004, "Learned Recipe", false) } }
+	local unlearned = { key = "professionID", professionID = 164, name = "Smithing", g = { thing("recipeID", 1005, "Unlearned Recipe", false) } }
+	local staleWD = thing("sourceID", 1006, "Other Class Drop", false, { skip = true, total = 4, progress = 0 })
+	local worldDrops = header("World Drops", { thing("sourceID", 1007, "World Drop Sword", false), thing("sourceID", 1008, "Owned", true), staleWD })
+	local ignoredCat = { name = "Ignored Copies", sourceIgnored = true, g = { thing("itemID", 1009, "Ignored", false) } }
+	local chain = { name = "Quest Chain", skipParentTotal = true, g = { thing("questID", 1010, "Chain Quest", false) } }
+	-- WHAT: A lazy copy (ATT LazyCopyOnUpdate): no children of its own, numbers from its source.
+	local lazySrc = header("Mounts Source", { thing("mountID", 1011, "Lazy Mount", false), thing("mountID", 1012, "Owned Mount", true) })
+	Update(lazySrc)
+	local lazy = { name = "Mounts", __lazySource = lazySrc }
+	local dyn = header("Dynamic", { lazy })
+	local mainRoot = { g = { zonesCat, header("Instances", { i60 }), header("Professions", { learned, unlearned }), worldDrops, ignoredCat, header("Other", { chain }), dyn } }
+
+	ns.MissingReset({ mainRoot })
+	check("outside: reset reaches every category", staleWD.total == 0 and staleWD.progress == 0, staleWD.total)
+	-- WHAT: The stub update, with the lazy copy taking its source's numbers as ATT does.
+	mainRoot.total, mainRoot.progress = 0, 0
+	local function UpdateLazy(group, parent)
+		if group.__lazySource then
+			group.total, group.progress = group.__lazySource.total, group.__lazySource.progress
+			parent.total, parent.progress = parent.total + group.total, parent.progress + group.progress
+			return
+		end
+		if group.skip then return end
+		local total, progress = 0, 0
+		if group.collectible then total = 1; if group.collected then progress = 1 end end
+		group.total, group.progress = total, progress
+		for _, c in ipairs(group.g or {}) do UpdateLazy(c, group) end
+		if parent and not group.sourceIgnored and not group.skipParentTotal then
+			parent.total, parent.progress = parent.total + group.total, parent.progress + group.progress
+		end
+	end
+	for _, c in ipairs(mainRoot.g) do UpdateLazy(c, mainRoot) end
+
+	local dbo = {}
+	local mo = ns.MissingCollect(dbo, {
+		{ kind = "z", id = 10, group = zA }, { kind = "z", id = 11, group = zSub },
+		{ kind = "i", id = 60, group = i60 }, { kind = "p", id = 171, group = learned },
+	}, mainRoot)
+	check("outside: list of things under no row", keys(mo.o) == "m:1011 r:1005 v:1007 v:311014", keys(mo.o))
+	check("outside: rows keep their own lists", keys(mo.z[10]) == "i:1001" and keys(mo.z[11]) == "q:1002" and keys(mo.i[60]) == "i:1003"
+		and keys(mo.p[171]) == "r:1004", keys(mo.z[10]))
+	local sum = #entries(mo.o)
+	for _, kind in ipairs({ "z", "i", "p" }) do for _, s in pairs(mo[kind]) do sum = sum + #entries(s) end end
+	check("outside: row lists + outside list = overall missing", sum == mainRoot.total - mainRoot.progress,
+		sum .. " vs " .. (mainRoot.total - mainRoot.progress))
+	check("outside: heading starts at the top category",
+		dbo.attHeads[headOf(mo.o, "v:311014")] == "Zones > Azeroth > Sold by vendors all over Azeroth > Zephrali", dbo.attHeads[headOf(mo.o, "v:311014")])
+	check("outside: World Drops heading", dbo.attHeads[headOf(mo.o, "v:1007")] == "World Drops", dbo.attHeads[headOf(mo.o, "v:1007")])
+	check("outside: lazy copy listed under its own name", dbo.attHeads[headOf(mo.o, "m:1011")] == "Dynamic > Mounts", dbo.attHeads[headOf(mo.o, "m:1011")])
+	-- WHAT: Without a root (an older caller) there is no outside list.
+	check("outside: none without a root", ns.MissingCollect(dbo, { { kind = "z", id = 10, group = zA } }).o == nil)
+end
 
 -- WHAT: The name fill: asks for unknown names, saves them when the game has them, gives up after 3 asks.
 GlobalAltHelper = { attThings = {}, attPending = { ["q:8"] = true, ["i:801"] = true, ["q:99"] = true } }
