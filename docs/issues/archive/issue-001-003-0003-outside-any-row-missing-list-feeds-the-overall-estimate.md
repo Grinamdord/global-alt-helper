@@ -1,6 +1,6 @@
 # Issue #0003: PRD-001: Outside-any-row missing list feeds the overall estimate
 
-**Status:** open
+**Status:** closed
 **Type:** HITL
 **PRD:** [PRD-001](docs/prd/PRD-001-estimate-alts-without-login.md)
 **PRD Issue #:** 003
