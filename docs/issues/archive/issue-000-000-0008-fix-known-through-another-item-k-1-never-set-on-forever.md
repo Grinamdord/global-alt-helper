@@ -1,6 +1,6 @@
 # Issue #0008: Fix: "known through another item" (k = 1) never set on Forever
 
-**Status:** open
+**Status:** closed
 **PRD:** N/A
 **GitHub:** https://github.com/Grinamdord/global-alt-helper/issues/8
 
