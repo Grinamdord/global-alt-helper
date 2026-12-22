@@ -1,6 +1,6 @@
 # Issue #0001: PRD-001: Fix the flight path key in missing lists
 
-**Status:** open
+**Status:** closed
 **Type:** AFK
 **PRD:** [PRD-001](docs/prd/PRD-001-estimate-alts-without-login.md)
 **PRD Issue #:** 001
