@@ -174,6 +174,7 @@ Third-party content, not covered by the MIT license:
 | `/gah import` | Paste the mail plan from the dashboard's Storage page ("Copy for game") |
 | `/gah mail` | Show or hide this character's mail checklist (it also opens by itself at a mailbox, with an **Alts** button to fill in the recipient) |
 | `/gah scanitems [stop\|status\|full]` | Scan every item ATT knows for the Sets and Weapons pages (`full` redoes everything) |
+| `/gah lookcheck <itemID>` | Show what the game says about one item's look (its sources and which are collected) and which saved items share it |
 | `/gah crafters` | List your saved crafters: each one's professions, skill and number of known recipes |
 | `/gah news` | Show this version's "what's new" window again |
 | `/gah dashboard` | A window with the dashboard's download link (GitHub, latest release) to copy. The dashboard isn't part of the CurseForge install; the options window and the first-login message show the link too. |

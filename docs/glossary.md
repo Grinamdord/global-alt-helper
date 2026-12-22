@@ -43,3 +43,12 @@ armour or weapon type and slot as collected too. In Completionist mode each item
 credits shared looks only for characters in Unique mode.
 
 See also: Estimate.
+
+---
+
+## Known through another item
+
+An item whose own look isn't collected, but whose look is collected through a different item that shares it (saved
+as `k = 1`; `k = 2` means the item's own look is collected). It counts as collected anywhere a Shared look counts.
+
+See also: Shared look.

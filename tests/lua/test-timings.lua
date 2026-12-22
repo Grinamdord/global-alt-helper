@@ -55,5 +55,13 @@ printed = {}
 SlashCmdList.GLOBALALTHELPER("timings")
 local all = table.concat(printed, "\n")
 check("timings printed", all:find("Load timings") ~= nil and all:find("Reading its saved file: %d+ ms") ~= nil and all:find("Last logout save") ~= nil, all)
+check("no shared-look line before ItemScan saved one", all:find("Shared%-look lists") == nil, all)
+
+-- WHAT: Issue #8: the item refresh's shared-look counts (saved by ItemScan.lua at logout) show in /gah timings.
+GlobalAltHelper.perf.sharedLooks = { asked = 40, empty = 40, hits = 0, shared = 167 }
+printed = {}
+SlashCmdList.GLOBALALTHELPER("timings")
+all = table.concat(printed, "\n")
+check("shared-look counts printed", all:find("Shared%-look lists at that logout: 40 of 40 empty, 0 with another collected source; 167 items marked") ~= nil, all)
 
 print(string.format("%d passed, %d failed", passes, fails))

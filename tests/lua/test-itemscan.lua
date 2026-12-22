@@ -234,5 +234,52 @@ ns.RefreshItemCollected()
 check("refresh fills source ID: collected item", db.items[701].src == 7001 and db.items[701].k == 2 and db.items[701].il == 20, db.items[701].src)
 check("refresh fills source ID: missing item", db.items[702].src == 7002 and db.items[702].k == 0, db.items[702].src)
 check("refresh: no look, no source ID", db.items[703].src == nil)
+
+-- WHAT: Issue #8: Brave's Axe shares look 65038 with the collected Worn Battleaxe, but the game's shared-look list
+--       comes back empty, so the game alone never gives k = 1. The logout refresh marks it from the item database.
+db.items[801] = { n = "Worn Battleaxe", ap = 81, k = 2 }
+db.items[802] = { n = "Brave's Axe", ap = 81, k = 0 }
+db.items[803] = { n = "Lonely Axe", ap = 83, k = 0 }          -- nobody has this look
+db.items[804] = { n = "Kept Look", ap = 84, k = 1 }           -- already known through another item
+looks[801] = { 81, 8102 }; looks[802] = { 81, 8101 }; looks[803] = { 83, 8301 }; looks[804] = { 84, 8401 }
+owned[8102] = true                                            -- shared[81] stays unset: the game's list is empty
+GlobalAltHelper.perf = nil
+fire("PLAYER_LOGOUT")
+check("look collected only through another item: k = 1", db.items[802].k == 1, db.items[802].k)
+check("own look collected stays 2", db.items[801].k == 2, db.items[801].k)
+check("no collected look stays 0", db.items[803].k == 0, db.items[803].k)
+check("k = 1 never drops back to 0", db.items[804].k == 1, db.items[804].k)
+local sl = GlobalAltHelper.perf and GlobalAltHelper.perf.sharedLooks
+check("logout saves the shared-look counts", sl and sl.asked >= 1 and sl.empty >= 1 and sl.shared >= 1, sl and (sl.asked .. "/" .. sl.empty .. "/" .. sl.shared))
+-- WHAT: Exactly one hit: the Disciple's Vest (shared[12] lists a collected source); Brave's Axe's empty list isn't one.
+check("only a full list with a collected source counts as a hit", sl and sl.hits == 1, sl and sl.hits)
+-- WHAT: An item with a look but no k yet still gets its first answer (only-raise must not skip nil).
+db.items[805] = { n = "Late Answer", ap = 85 }; looks[805] = { 85, 8501 }
+ns.RefreshItemCollected()
+check("look without k gets its first answer", db.items[805].k == 0, db.items[805].k)
+-- WHAT: A second refresh changes nothing for these items (no flip-flopping at each logout).
+db.items[802].k = 1
+local _, again = ns.RefreshItemCollected()
+check("second refresh: k = 1 kept, nothing re-marked", db.items[802].k == 1 and again.shared == 0, again and again.shared)
+
+-- WHAT: /gah lookcheck: usage on a bad id, then the game's answers and the saved look-mates for Brave's Axe.
+printed = {}
+ns.LookCheck("axe")
+check("lookcheck: usage on a bad id", printed[1] and printed[1]:find("Usage") ~= nil, printed[1])
+printed = {}
+ns.LookCheck("802")
+local out = table.concat(printed, "\n")
+check("lookcheck: look, source and saved k", out:find("Item 802 Brave's Axe: look 81, source 8101 %(game no, ATT no%)%. Saved k = 1") ~= nil, out)
+check("lookcheck: empty game list reported", out:find("shared%-look list: 0 sources") ~= nil, out)
+-- WHAT: Source 8102 was filled in by the logout refresh (issue #4's source ID fill-in).
+check("lookcheck: saved look-mate listed", out:find("Saved item 801 Worn Battleaxe: source 8102, k = 2") ~= nil, out)
+shared[81] = { 8101, 8102 }
+printed = {}
+ns.LookCheck("802")
+out = table.concat(printed, "\n")
+check("lookcheck: each listed source with its state", out:find("source 8102: game yes") ~= nil and out:find("source 8101 %(this item%): game no") ~= nil, out)
+printed = {}
+ns.LookCheck("104")
+check("lookcheck: item without a look", printed[1] and printed[1]:find("no look") ~= nil, printed[1])
 print(passes .. " passed, " .. fails .. " failed")
 

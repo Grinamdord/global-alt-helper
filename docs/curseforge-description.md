@@ -76,6 +76,7 @@ If WoW isn't in `C:\Program Files (x86)\World of Warcraft`, copy `data\settings.
 - `/gah ignore [name]` and `/gah unignore [name]`: hide or show a character. A hidden character's gold still counts in the total.
 - `/gah forget Name-Realm`: delete a character's saved data (or use **Characters...** on the dashboard).
 - `/gah scanitems`: the item scan (`stop`, `status`, `full` to redo everything).
+- `/gah lookcheck <itemID>`: what the game says about one item's look, and which saved items share it.
 - `/gah import` and `/gah mail`: paste the dashboard's mail plan, and show the mail checklist.
 - **Alts on the world map:** a small dot where each of your other characters logged out; hover for names and levels. Turn it off with the **Alts** box in the map's corner, or `/gah map`.
 - `/gah alts`: what the alt-upgrade tooltip found, and why.

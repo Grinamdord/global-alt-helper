@@ -2090,6 +2090,13 @@ local function ShowTimings()
 			Print("  Missing lists in it: " .. ms(mp.resetMs) .. " reset, " .. ms(mp.collectMs) .. " collecting. Outside any row: " ..
 				(mp.outsideCount or 0) .. " things, " .. string.format("%.1f KB", (mp.outsideChars or 0) / 1024) .. " per character.")
 		end
+		-- WHAT: The item refresh's shared-look answers from the game, and the items the item database marked instead.
+		-- WHY:  Issue #8: compares the game's logout answers with /gah lookcheck's during play.
+		local sl = saved.sharedLooks
+		if sl then
+			Print(string.format("  Shared-look lists at that logout: %d of %d empty, %d with another collected source; " ..
+				"%d items marked known through another item from the item database.", sl.empty or 0, sl.asked or 0, sl.hits or 0, sl.shared or 0))
+		end
 	end
 	Print("  Everything else on the loading screen is the game and other addons (AllTheThings is the biggest). To compare, " ..
 		"turn off only Global Alt Helper on the AddOns screen and log in again.")
@@ -2179,6 +2186,10 @@ SlashCmdList.GLOBALALTHELPER = function(msg)
 	elseif cmd == "scanitems" then
 		-- WHAT: Build or refresh the item database for the dashboard's Sets page (ItemScan.lua).
 		if ns.ScanItemsCommand then ns.ScanItemsCommand(arg) end
+	elseif cmd == "lookcheck" then
+		-- WHAT: The game's transmog answers for one item and the saved items sharing its look (ItemScan.lua).
+		-- WHY:  Issue #8: checks in game why an item isn't marked "known through another item".
+		if ns.LookCheck then ns.LookCheck(arg) end
 	elseif cmd == "mail" then
 		-- WHAT: Show / hide this character's mail checklist (MailTasks.lua).
 		if ns.ToggleMailTasks then ns.ToggleMailTasks() end
@@ -2203,6 +2214,6 @@ SlashCmdList.GLOBALALTHELPER = function(msg)
 		ShowTimings()
 
 	else
-		Print("Commands: /gah [scan] | options | save | auto [on|off] | minimap | ignore [name] | unignore [name] | ignored | forget [Name-Realm] | crafters | scanitems [stop|status|full] | mail | import | news | alts [item] | map | dashboard | timings")
+		Print("Commands: /gah [scan] | options | save | auto [on|off] | minimap | ignore [name] | unignore [name] | ignored | forget [Name-Realm] | crafters | scanitems [stop|status|full] | lookcheck <itemID> | mail | import | news | alts [item] | map | dashboard | timings")
 	end
 end

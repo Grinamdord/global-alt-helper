@@ -75,6 +75,14 @@ local function RequestItem(id)
 	if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
 end
 
+-- WHAT: Counts of Collected()'s shared-look lookups since the last ResetListStats: asked = lists requested, empty =
+--       lists that came back empty (or failed), hits = lists with another collected source (k = 1 from the game).
+-- WHY:  Issue #8: no item was ever saved with k = 1 on Forever. The logout refresh saves these counts (db.perf
+--       .sharedLooks, shown in /gah timings) so the game's logout answers can be compared with /gah lookcheck's
+--       answers during play.
+local listStats = { asked = 0, empty = 0, hits = 0 }
+local function ResetListStats() listStats = { asked = 0, empty = 0, hits = 0 } end
+
 -- WHAT: Whether the account has the item's look: 2 = this item's own look collected, 1 = the same look collected
 --       through another item, 0 = not collected. Also returns the appearance ID and the item's source ID (the same
 --       number ATT and the missing lists use, "v:<sourceID>"). nil when the item has no look (e.g. a ring), so it
@@ -89,11 +97,17 @@ local function Collected(id)
 	local has = T.PlayerHasTransmogItemModifiedAppearance
 	if has and select(2, pcall(has, sourceID)) == true then return 2, appearanceID, sourceID end
 	if appearanceID and T.GetAllAppearanceSources and has then
+		listStats.asked = listStats.asked + 1
 		local ok2, sources = pcall(T.GetAllAppearanceSources, appearanceID)
-		if ok2 and type(sources) == "table" then
+		if ok2 and type(sources) == "table" and #sources > 0 then
 			for _, s in ipairs(sources) do
-				if s ~= sourceID and select(2, pcall(has, s)) == true then return 1, appearanceID, sourceID end
+				if s ~= sourceID and select(2, pcall(has, s)) == true then
+					listStats.hits = listStats.hits + 1
+					return 1, appearanceID, sourceID
+				end
 			end
+		else
+			listStats.empty = listStats.empty + 1
 		end
 	end
 	return 0, appearanceID, sourceID
@@ -269,12 +283,34 @@ local function SaveATTMode(idb)
 	if ok and v ~= nil then idb.attCompletionist = v and true or false end
 end
 
+-- WHAT: Marks every saved item whose look is collected through another saved item: k = 0 → 1 when an item with the
+--       same appearance ID has k = 2. RETURNS how many items it changed.
+-- WHY:  Issue #8: on Forever the game's shared-look check (Collected's GetAllAppearanceSources pass) never gave k = 1,
+--       e.g. Brave's Axe stayed 0 beside the collected Worn Battleaxe (same look 65038). The item database holds every
+--       wearable item ATT knows, so the shared look can be read from it without asking the game. Same rule the
+--       dashboard's sets.js / hunting.js / craft-looks.js apply.
+local function ShareKnownLooks(items)
+	-- WHAT: Appearance IDs with at least one item whose own look is collected.
+	local known = {}
+	for _, it in pairs(items) do
+		if it.ap and it.k == 2 then known[it.ap] = true end
+	end
+	local changed = 0
+	for _, it in pairs(items) do
+		if it.ap and it.k == 0 and known[it.ap] then it.k = 1; changed = changed + 1 end
+	end
+	return changed
+end
+
 -- WHAT: Re-checks the collected state of every saved item that isn't fully collected yet.
+--       RETURNS the number of items changed, and { asked, empty, hits, shared } for this pass (see listStats;
+--       shared = items ShareKnownLooks marked).
 -- WHY:  Collecting a look while playing must show on the dashboard without a new full scan. It only asks the
 --       client's own collection (no server requests), so it is cheap enough to run at every logout.
 local function RefreshCollected()
 	local idb = GlobalAltHelper and GlobalAltHelper.itemDB
 	if not (idb and idb.items) then return 0 end
+	ResetListStats()
 	SaveATTMode(idb)
 	-- WHAT: ATT's item list, read once, for the second check below (CollectedByATT). nil when ATT isn't ready.
 	local app = _G.AllTheThings
@@ -297,11 +333,15 @@ local function RefreshCollected()
 			local k = Collected(id)
 			-- WHAT: The game's item-number answer isn't "own look collected": ask ATT's sources too (see CollectedByATT).
 			if k ~= 2 and container and CollectedByATT(container[id]) then k = 2 end
-			if k and k ~= it.k then it.k = k; changed = changed + 1 end
+			-- WHAT: Only ever raise k. WHY: A collected look stays collected; a game answer of 0 must not undo a
+			--       k = 1 that ShareKnownLooks set (issue #8), or the value would flip at every logout.
+			--       -1: an item with a look but no k yet (the game gave no source before) still gets its first answer.
+			if k and k > (it.k or -1) then it.k = k; changed = changed + 1 end
 		end
 	end
+	local shared = ShareKnownLooks(idb.items)
 	idb.collectedAt = time()
-	return changed
+	return changed + shared, { asked = listStats.asked, empty = listStats.empty, hits = listStats.hits, shared = shared }
 end
 ns.RefreshItemCollected = RefreshCollected
 
@@ -319,6 +359,9 @@ local function Finish(stopped, quiet)
 		idb.attVersion = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata("AllTheThings", "Version")) or nil
 		idb.gameVersion = (GetBuildInfo())
 		SaveATTMode(idb)
+		-- WHAT: Items fetched in this run get "known through another item" now (issue #8), not only at the next
+		--       logout. WHY: /gah scanitems status and the options window count k = 1 looks as collected.
+		ShareKnownLooks(idb.items)
 	end
 	local n = 0
 	for _ in pairs(idb.items) do n = n + 1 end
@@ -458,6 +501,56 @@ function ns.ScanItemsCommand(arg)
 	end
 end
 
+-- WHAT: `/gah lookcheck <itemID>`: prints, for one item, the game's transmog answers right now — its look and source,
+--       whether its own source is collected, every source the game lists for the look with the game's and ATT's
+--       collected state — then the saved k and the other saved items sharing the look.
+-- WHY:  Issue #8: proves in game why k = 1 was never saved (an empty shared-look list, or sources the game doesn't
+--       count as collected). Read-only: it changes nothing in the saved data.
+function ns.LookCheck(arg)
+	local id = tonumber(arg)
+	if not id then ns.Print("Usage: /gah lookcheck <itemID> (e.g. /gah lookcheck 5777 for Brave's Axe)."); return end
+	local T = C_TransmogCollection
+	if not (T and T.GetItemInfo) then ns.Print("This client has no transmog collection API."); return end
+	local items = (GlobalAltHelper and GlobalAltHelper.itemDB and GlobalAltHelper.itemDB.items) or {}
+	local saved = items[id]
+	local ok, ap, src = pcall(T.GetItemInfo, id)
+	if not (ok and src) then
+		ns.Print(string.format("Item %d: the game gives it no look%s.", id, saved and (" (saved as " .. tostring(saved.n) .. ")") or ""))
+		return
+	end
+	local has = T.PlayerHasTransmogItemModifiedAppearance
+	-- WHAT: The game's and ATT's collected state of one source, as text. WHY: Forever tracks some looks under its own
+	--       source numbers, which only ATT's saved collection may know (see CollectedByATT).
+	local wide = type(_G.ATTAccountWideData) == "table" and _G.ATTAccountWideData.Sources
+	local function state(s)
+		local g = has and select(2, pcall(has, s))
+		local a = type(wide) == "table" and wide[s]
+		return string.format("game %s, ATT %s", g == true and "yes" or "no", a == 1 and "yes" or "no")
+	end
+	ns.Print(string.format("Item %d%s: look %s, source %s (%s). Saved k = %s.", id,
+		saved and saved.n and (" " .. saved.n) or "", tostring(ap), tostring(src), state(src), tostring(saved and saved.k)))
+	local list
+	if ap and T.GetAllAppearanceSources then
+		local ok2, l = pcall(T.GetAllAppearanceSources, ap)
+		list = ok2 and type(l) == "table" and l or nil
+	end
+	if not list then
+		ns.Print("  The game's shared-look list: not available (no answer).")
+	else
+		ns.Print(string.format("  The game's shared-look list: %d source%s.", #list, #list == 1 and "" or "s"))
+		for _, s in ipairs(list) do ns.Print(string.format("    source %s%s: %s", tostring(s), s == src and " (this item)" or "", state(s))) end
+	end
+	-- WHAT: The item database's view: other saved items with the same look. WHY: ShareKnownLooks marks k = 1 from it.
+	local mates = 0
+	for otherID, it in pairs(items) do
+		if otherID ~= id and ap and it.ap == ap then
+			mates = mates + 1
+			ns.Print(string.format("  Saved item %s %s: source %s, k = %s.", tostring(otherID), tostring(it.n), tostring(it.src), tostring(it.k)))
+		end
+	end
+	if mates == 0 then ns.Print("  No other saved item shares this look.") end
+end
+
 -- ---------------------------------------------------------------------------------------------
 -- Events
 -- ---------------------------------------------------------------------------------------------
@@ -480,8 +573,11 @@ frame:SetScript("OnEvent", function(_, event, id, success)
 		-- WHAT: Collected state up to date in the file the dashboard reads. pcall: must never break logging out.
 		-- WHAT: Timed for `/gah timings` (db.perf.itemRefreshMs). WHY: It walks every saved item at each logout.
 		local t0 = ns.Clock and ns.Clock() or 0
-		pcall(RefreshCollected)
+		local ok, _, stats = pcall(RefreshCollected)
 		local db = ns.InitDB and ns.InitDB()
 		if db and ns.Clock then db.perf = db.perf or {}; db.perf.itemRefreshMs = ns.Clock() - t0 end
+		-- WHAT: The game's shared-look answers during this logout refresh (see listStats) and how many items the item
+		--       database marked instead. WHY: Issue #8: shows in /gah timings whether the lists come back empty at logout.
+		if db and ok and type(stats) == "table" then db.perf = db.perf or {}; db.perf.sharedLooks = stats end
 	end
 end)
