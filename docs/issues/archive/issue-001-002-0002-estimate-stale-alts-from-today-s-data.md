@@ -1,6 +1,6 @@
 # Issue #0002: PRD-001: Estimate stale alts from today's data
 
-**Status:** open
+**Status:** closed
 **Type:** AFK
 **PRD:** [PRD-001](docs/prd/PRD-001-estimate-alts-without-login.md)
 **PRD Issue #:** 002
