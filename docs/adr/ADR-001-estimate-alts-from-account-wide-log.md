@@ -4,6 +4,8 @@
 
 Accepted
 
+Amended 2026-12-23: an ATT update no longer stops an estimate (see Decision and Alternatives Considered).
+
 ## Context
 
 The dashboard's numbers for a character are only as fresh as its last logout. When another character collects
@@ -22,8 +24,15 @@ missing lists per zone, dungeon/raid and profession.
 The dashboard estimates a stale alt's numbers itself. A logged account-wide collection made after the alt's last save
 that sits on one of the alt's missing lists raises that row, every ancestor row and the overall progress by one.
 Totals never change. Estimated numbers are always marked as estimates, never shown as ATT's own count, and an alt the
-dashboard cannot estimate (an ATT update since its scan, a bulk log entry, a save from before the log began) keeps the
-"needs a login" flag. The estimate lives in one standalone dashboard module with plain inputs and outputs.
+dashboard cannot estimate (a bulk log entry, a save from before the log began) keeps the "needs a login" flag. The
+estimate lives in one standalone dashboard module with plain inputs and outputs.
+
+An alt last scanned with an older ATT version than the newest one any shown character was scanned with is still
+estimated. It is marked as on an older ATT in a separate note next to the "needs a login" count, not counted in it,
+and the note gives the update's size when it is known: the change in overall total between a character's last
+snapshot on the old version and its first on the new one (the addon records the ATT version in a history snapshot
+when it changes). An accuracy check whose base save and next scan straddle an ATT update is marked as such and still
+counts in the hit rate.
 
 ## Alternatives Considered
 
@@ -36,6 +45,11 @@ dashboard cannot estimate (an ATT update since its scan, a bulk log entry, a sav
   the alt's data. That is the same class of bug as incident-004 (ATT's numbers wrong until `/reload`). Rejected as too
   fragile; kept only as a fallback if estimates prove too inaccurate.
 - **Keep the "needs a login" flag and only make logins faster.** Still one login per alt; doesn't remove the chore.
+- **Stop estimating any alt scanned with an older ATT version** (the original rule, dropped 2026-12-23). One ATT
+  update on one character paused every other alt until each logged in, which brought the chore back. ATT updates
+  change totals slightly, but they don't change which things an alt has collected, so the gains an estimate adds stay
+  right. A rule that paused only on large updates was also dropped: the size isn't known until a character has been
+  scanned on both versions, so the rule couldn't be applied consistently.
 
 ## Consequences
 
@@ -47,3 +61,6 @@ dashboard cannot estimate (an ATT update since its scan, a bulk log entry, a sav
 - Heirlooms cannot be matched yet: the log holds the item ID while ATT keys heirlooms by a different ID.
 - An accuracy log (PRD-001 issue #6) compares each estimate with the next real scan, so the decision can be revisited
   with evidence.
+- After the amendment, an older-ATT alt's totals can be slightly off until its next login. On the player's data, ATT
+  5.5.8 to 5.5.9 changed Humaan-Paladin's total by +27 (5 rows) and Dwarph-Shamaan's by +29 (8 rows), about 0.25%.
+  The gains an estimate adds are unaffected.

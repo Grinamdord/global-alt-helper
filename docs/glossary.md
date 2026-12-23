@@ -26,13 +26,33 @@ See also: Estimate.
 
 A character's numbers worked out by the dashboard instead of scanned by ATT: its last saved numbers plus every entry in
 the Account-wide log since its last save that is on one of its Missing lists. Always shown as an estimate, never as
-ATT's own count. A character that can't be estimated (for example after an ATT update) still "needs a login".
+ATT's own count. A character that can't be estimated (for example a save from before the log began) still "needs a
+login". An ATT update does not stop an estimate: the character is marked Older ATT instead.
 
 Example:
 
 `
 saved 506 / 7466, +6 since (5 appearances, 1 pet)  ->  estimated 512 / 7466
 `
+
+See also: Older ATT.
+
+---
+
+## Older ATT
+
+A character last scanned with an older ATT version than the newest one any shown character was scanned with. Its
+Estimate still counts its gains correctly, but its totals may be slightly off, because the update can add or remove
+things that only a fresh scan picks up. It is shown with a separate note, not as "needs a login", and the note gives
+the update's size when it is known: the change in total for a character scanned on both versions.
+
+Example:
+
+`
+13 on older ATT  -  ATT 5.5.9 changed Humaan-Paladin's total by +27 (+0.2%)
+`
+
+See also: Estimate.
 
 ---
 
