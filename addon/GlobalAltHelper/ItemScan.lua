@@ -13,6 +13,7 @@ WHY:  User request: a database of every item set (including white/green sets wit
 Data: GlobalAltHelper.itemDB = {
         items = { [itemID] = { n, q, e, c, sc, il, rl, set, ic, ap, k, from, hunt } },   (see Record for each field)
         scannedAt, collectedAt, attVersion, gameVersion, total, missing,
+        dead = { [itemID] = true },   items the server hasn't answered; retried in the background, not the main pass
       }
 
 APIs (Retail-style ones exist on Forever; ATT's own Transmog.lua uses them there, see app.IsForever checks):
@@ -37,11 +38,21 @@ ns.loadedFiles["ItemScan.lua"] = true
 -- ---------------------------------------------------------------------------------------------
 
 -- WHAT: Throttle: at most MAX_INFLIGHT server requests waiting at once, checked every TICK seconds; at most
---       CACHED_PER_TICK already-cached items recorded per tick; a request unanswered after TIMEOUT seconds is retried,
---       up to TRIES times.
+--       CACHED_PER_TICK already-cached items recorded per tick; a request unanswered after TIMEOUT seconds is not
+--       waited for any longer: the item is handed to the background retry.
 -- WHY:  Asking the server for thousands of items at once can disconnect the player. A small window of outstanding
 --       requests keeps the rate polite, and the per-tick cap keeps the frame rate smooth while it runs.
-local MAX_INFLIGHT, TICK, CACHED_PER_TICK, TIMEOUT, TRIES = 20, 0.1, 100, 8, 3
+--       One short try, not several long ones: user report (2026-12-23): a friend's scan sat at 99% so long they killed
+--       it. Items the server never answers (73 of 10,901 on the user's account; likely ATT items Forever doesn't
+--       have, which sort last by item number) each held a request slot for 3 tries x 8s at the very end.
+local MAX_INFLIGHT, TICK, CACHED_PER_TICK, TIMEOUT = 20, 0.1, 100, 6
+
+-- WHAT: Background retry of unanswered items: at most BG_INFLIGHT requests at once, each waited on for BG_TIMEOUT
+--       seconds, every item asked once per round, BG_ROUNDS rounds. Items still unanswered are remembered
+--       (itemDB.dead) and go straight to the background at the next Update instead of the main pass.
+-- WHY:  User request: finish the scan as soon as the items that answer are saved, and keep trying the rest without
+--       holding anything up. A small, slow window stays polite to the server while the player plays.
+local BG_INFLIGHT, BG_TIMEOUT, BG_ROUNDS = 5, 15, 3
 
 -- WHAT: Equip slots that aren't gear (bags, ammo, quivers, relic-less "non-equip").
 -- WHY:  They have an equip slot but no look and never belong to a set.
@@ -228,8 +239,10 @@ ns.HuntOf = HuntOf
 -- Scan state
 -- ---------------------------------------------------------------------------------------------
 
-local scan        -- the running scan: { queue, pos, inflight = { [id] = { at, tries } }, groups, done, total, ... }
-local ticker      -- C_Timer ticker driving the scan
+local scan        -- the running main pass: { queue, pos, inflight = { [id] = at }, groups, done, total, deferred, dead, ... }
+local retry       -- the background retry: { ids, pos, round, inflight = { [id] = at }, pending = { [id] = true }, groups,
+                  --   missing = items not saved yet, saved = items saved by the retry }
+local ticker      -- C_Timer ticker driving both (one ticker, so it stops only when neither is running)
 
 -- WHAT: Tells the options window something changed (ns.OnItemScanProgress is set by GlobalAltHelper.lua).
 -- WHY:  The window's progress bar follows the scan live. pcall: a UI error must never stop the scan.
@@ -252,8 +265,11 @@ end
 --       ic icon, ap appearance ID, src source ID (PRD-001 issue #4: the dashboard's estimate links a logged look to
 --       the other items sharing it), k collected (2 own look, 1 same look via another item, 0 no, nil no look),
 --       from ATT's source paths, hunt zone drop / rare placements (HuntOf).
+-- WHAT: `groups` = ATT's listings of the item (for `from` / `hunt`); nil leaves them empty.
+-- WHY:  Passed in rather than read from the running scan, because the background retry saves items after the main
+--       pass has ended.
 -- RETURNS true when the item was cached and saved.
-local function Record(id)
+local function Record(id, groups)
 	local r = Info(id)
 	-- WHAT: r = { ok, name, link, quality, itemLevel, minLevel, type, subType, stack, equipLoc, icon, sell, classID,
 	--       subClassID, bindType, expansionID, setID, ... } (pcall's ok first, so every index is shifted by one).
@@ -264,8 +280,7 @@ local function Record(id)
 	items[id] = {
 		n = r[2], q = r[4], e = (r[10] or ""):gsub("^INVTYPE_", ""), c = r[13], sc = r[14],
 		il = r[5], rl = r[6], set = (setID and setID > 0) and setID or nil, ic = r[11],
-		ap = ap, src = src, k = k, from = scan and SourceOf(scan.groups[id]) or nil,
-		hunt = scan and HuntOf(scan.groups[id]) or nil,
+		ap = ap, src = src, k = k, from = SourceOf(groups), hunt = HuntOf(groups),
 	}
 	return true
 end
@@ -345,16 +360,67 @@ local function RefreshCollected()
 end
 ns.RefreshItemCollected = RefreshCollected
 
--- WHAT: Stops the scan (finished, stopped by the user, or failed) and prints the outcome.
-local function Finish(stopped, quiet)
-	if ticker then ticker:Cancel(); ticker = nil end
-	if not scan then return end
+local Step   -- the ticker's function, defined below (EnsureTicker needs it first)
+
+-- WHAT: Starts the shared ticker if it isn't running / stops it.
+local function EnsureTicker() if not ticker then ticker = C_Timer.NewTicker(TICK, Step) end end
+local function StopTicker() if ticker then ticker:Cancel(); ticker = nil end end
+
+-- WHAT: Counts the entries of a table keyed by item number.
+local function Count(t) local n = 0; for _ in pairs(t) do n = n + 1 end; return n end
+
+-- WHAT: The background retry saved `id` (or found it cached): no longer pending, no longer dead, one fewer missing.
+local function Recovered(id)
+	retry.inflight[id], retry.pending[id] = nil, nil
+	retry.missing, retry.saved = retry.missing - 1, retry.saved + 1
 	local idb = ItemDB()
-	-- WHAT: Items the server never answered (only meaningful for a finished scan; a stopped one resumes later).
-	local missing = stopped and 0 or scan.failed
+	if idb.dead then idb.dead[id] = nil end
+	idb.missing = retry.missing
+end
+
+-- WHAT: Ends the background retry. `stopped` = by the user or a new scan (quiet); otherwise it ran all its rounds and
+--       prints one line with the outcome.
+-- WHY:  The items still unanswered stay in itemDB.dead, so the next Update sends them straight to the background.
+local function EndRetry(stopped)
+	local r = retry
+	if not r then return end
+	retry = nil
 	if not stopped then
+		-- WHAT: Items saved late still get "known through another item" (issue #8), same as at the end of the main pass.
+		if r.saved > 0 then ShareKnownLooks(ItemDB().items) end
+		ns.Print(string.format("Item scan: background retry done: %d more item%s saved, %d the server never answered " ..
+			"(tried again in the background at the next Update).%s", r.saved, r.saved == 1 and "" or "s", r.missing,
+			r.saved > 0 and " /reload or log out to write them to disk." or ""))
+	end
+	if not scan then StopTicker() end
+	Notify()
+end
+
+-- WHAT: Starts the background retry for `ids` (item numbers), with ATT's listings in `groups`.
+local function StartRetry(ids, groups)
+	local pending = {}
+	for _, id in ipairs(ids) do pending[id] = true end
+	retry = { ids = ids, pos = 1, round = 1, inflight = {}, pending = pending, groups = groups, missing = #ids, saved = 0 }
+	ItemDB().missing = #ids
+	EnsureTicker()
+end
+
+-- WHAT: Ends the main pass (finished, or stopped by the user) and prints the outcome. A finished pass hands the items
+--       the server didn't answer to the background retry.
+local function Finish(stopped, quiet)
+	local s = scan
+	if not s then return end
+	scan = nil
+	local idb = ItemDB()
+	-- WHAT: Unanswered items: the ones that timed out in this pass, then the ones already dead before it.
+	local later = {}
+	if not stopped then
+		for _, id in ipairs(s.deferred) do later[#later + 1] = id end
+		for _, id in ipairs(s.dead) do later[#later + 1] = id end
+		-- WHAT: Item-number order. WHY: s.deferred follows the request table's order, which Lua leaves undefined.
+		table.sort(later)
 		-- WHAT: total = every wearable item ATT knows (saved before or now). WHY: The dashboard shows "x of y saved".
-		idb.total, idb.missing = scan.wearable, missing
+		idb.total, idb.missing = s.wearable, #later
 		idb.scannedAt = time()
 		idb.attVersion = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata("AllTheThings", "Version")) or nil
 		idb.gameVersion = (GetBuildInfo())
@@ -362,40 +428,44 @@ local function Finish(stopped, quiet)
 		-- WHAT: Items fetched in this run get "known through another item" now (issue #8), not only at the next
 		--       logout. WHY: /gah scanitems status and the options window count k = 1 looks as collected.
 		ShareKnownLooks(idb.items)
+		if #later > 0 then StartRetry(later, s.groups) end
 	end
-	local n = 0
-	for _ in pairs(idb.items) do n = n + 1 end
-	scan = nil
 	-- WHAT: quiet = the caller already said what happened (nothing needed fetching).
 	if not quiet then
 		ns.Print(string.format("Item scan %s: %d items saved%s. /reload or log out to write them to disk.",
-			stopped and "stopped" or "finished", n,
-			missing > 0 and string.format(", %d the server didn't answer (run /gah scanitems again to retry)", missing) or ""))
+			stopped and "stopped" or "finished", Count(idb.items),
+			#later > 0 and string.format(", %d the server hasn't answered yet: retrying those in the background " ..
+				"(no need to wait)", #later) or ""))
 	end
+	if not retry then StopTicker() end
 	Notify()
 end
 
--- WHAT: One step of the scan: retry timed-out requests, then record cached items and request uncached ones until
---       the per-tick limits are reached.
-local function Step()
-	if not scan then return end
-	local now = GetTime()
-	-- WHAT: Timed-out requests: try again (counts as a new request) or give up after TRIES.
-	for id, f in pairs(scan.inflight) do
-		if now - f.at > TIMEOUT then
-			if Record(id) then scan.inflight[id] = nil; scan.done = scan.done + 1
-			elseif f.tries >= TRIES then scan.inflight[id] = nil; scan.failed = scan.failed + 1; scan.done = scan.done + 1
-			else f.tries = f.tries + 1; f.at = now; RequestItem(id) end
+-- WHAT: The server didn't answer `id` in time in the main pass: counted as done for the progress bar, kept for the
+--       background retry, and marked dead until an answer comes (so a stop or logout before then skips it next time).
+local function Defer(id)
+	scan.inflight[id] = nil
+	scan.done = scan.done + 1
+	scan.deferred[#scan.deferred + 1] = id
+	ItemDB().dead[id] = true
+end
+
+-- WHAT: One step of the main pass: hand timed-out requests to the background, then record cached items and request
+--       uncached ones until the per-tick limits are reached.
+local function StepScan(now)
+	for id, at in pairs(scan.inflight) do
+		if now - at > TIMEOUT then
+			-- WHAT: The answer may have come without its event: save it now rather than retry it.
+			if Record(id, scan.groups[id]) then scan.inflight[id] = nil; scan.done = scan.done + 1 else Defer(id) end
 		end
 	end
-	local recorded, inflight = 0, 0
-	for _ in pairs(scan.inflight) do inflight = inflight + 1 end
+	local recorded, inflight = 0, Count(scan.inflight)
 	while scan.pos <= #scan.queue and recorded < CACHED_PER_TICK do
 		local id = scan.queue[scan.pos]
-		if Record(id) then
+		if Record(id, scan.groups[id]) then
 			recorded = recorded + 1; scan.done = scan.done + 1
 		elseif inflight < MAX_INFLIGHT then
-			scan.inflight[id] = { at = now, tries = 1 }; inflight = inflight + 1
+			scan.inflight[id] = now; inflight = inflight + 1
 			RequestItem(id)
 		else
 			break   -- request window full: wait for answers before moving on
@@ -408,7 +478,43 @@ local function Step()
 		ns.Print(string.format("Item scan: %d%% (%d / %d)", pct, scan.done, scan.total))
 		scan.nextReport = (math.floor(pct / 10) + 1) * 10
 	end
-	if scan.pos > #scan.queue and not next(scan.inflight) then Finish(false) else Notify() end
+	if scan.pos > #scan.queue and not next(scan.inflight) then Finish(false) end
+end
+
+-- WHAT: One step of the background retry: forget timed-out requests (asked again next round), ask for more up to the
+--       window, and at the end of a round start the next one with what's still pending, or end after BG_ROUNDS.
+local function StepRetry(now)
+	local r = retry
+	for id, at in pairs(r.inflight) do
+		if now - at > BG_TIMEOUT then
+			r.inflight[id] = nil
+			if Record(id, r.groups[id]) then Recovered(id) end
+		end
+	end
+	local inflight = Count(r.inflight)
+	while r.pos <= #r.ids and inflight < BG_INFLIGHT do
+		local id = r.ids[r.pos]
+		r.pos = r.pos + 1
+		if r.pending[id] then
+			if Record(id, r.groups[id]) then Recovered(id)
+			else r.inflight[id] = now; inflight = inflight + 1; RequestItem(id) end
+		end
+	end
+	if r.pos > #r.ids and not next(r.inflight) then
+		local left = {}
+		for _, id in ipairs(r.ids) do if r.pending[id] then left[#left + 1] = id end end
+		r.round = r.round + 1
+		if #left == 0 or r.round > BG_ROUNDS then EndRetry(false) else r.ids, r.pos = left, 1 end
+	end
+end
+
+-- WHAT: The ticker: advances the main pass and the background retry; stops when neither is left.
+-- WHY:  One ticker for both, so the main pass can end (and the player see "finished") while the retry carries on.
+Step = function()
+	local now = GetTime()
+	if scan then StepScan(now) end
+	if retry then StepRetry(now) end
+	if scan or retry then Notify() else StopTicker() end
 end
 
 -- WHAT: Starts (or resumes) the scan. `full` forgets the saved items first.
@@ -424,57 +530,77 @@ local function Start(full)
 		ns.Print("ATT's item list isn't available yet. Wait for ATT to finish loading and try again.")
 		return
 	end
+	-- WHAT: A background retry still running is dropped quietly. WHY: This scan's own list includes its items again.
+	EndRetry(true)
 	local idb = ItemDB()
+	-- WHAT: The previous dead list, rebuilt below from the items still wearable and unsaved. WHY: Items ATT dropped,
+	--       or that got saved since, don't linger in it. A full scan forgets it, so every item gets a main-pass try.
+	local oldDead = (not full and idb.dead) or {}
+	idb.dead = {}
 	if full then idb.items = {} end
-	scan = { queue = {}, pos = 1, inflight = {}, groups = {}, done = 0, failed = 0, nextReport = 10 }
-	-- WHAT: Wearable items only, decided from the instant info (no server request), each item once.
+	scan = { queue = {}, pos = 1, inflight = {}, groups = {}, done = 0, nextReport = 10, deferred = {}, dead = {} }
+	-- WHAT: Wearable items only, decided from the instant info (no server request), each item once. Unsaved items the
+	--       server didn't answer last time skip the main pass and go straight to the background retry.
 	for rawID, groups in pairs(container) do
 		local id = tonumber(rawID) and math.floor(tonumber(rawID))
 		if id and id > 0 and not scan.groups[id] then
 			local equipLoc, _, classID = InfoInstant(id)
 			if equipLoc and not SKIP_SLOTS[equipLoc] and KEEP_CLASS[classID] then
 				scan.groups[id] = groups
-				if not (idb.items[id] and idb.items[id].n) then scan.queue[#scan.queue + 1] = id end
+				if not (idb.items[id] and idb.items[id].n) then
+					if oldDead[id] then idb.dead[id] = true; scan.dead[#scan.dead + 1] = id
+					else scan.queue[#scan.queue + 1] = id end
+				end
 			end
 		end
 	end
 	-- WHAT: Item numbers in order. WHY: Steady, predictable progress, and items of one era load together.
 	table.sort(scan.queue)
+	table.sort(scan.dead)
 	scan.total = #scan.queue
 	local known = 0
 	for id in pairs(scan.groups) do if idb.items[id] and idb.items[id].n then known = known + 1 end end
-	scan.known, scan.wearable = known, known + scan.total
+	scan.known, scan.wearable = known, known + scan.total + #scan.dead
 	-- WHAT: Saved items get their collected state and source refreshed straight away (no server requests).
 	RefreshCollected()
 	for id, groups in pairs(scan.groups) do
 		local it = idb.items[id]
 		if it and it.n then it.from = SourceOf(groups); it.hunt = HuntOf(groups) end
 	end
+	-- WHAT: Text for the items going straight to the background, or "".
+	local later = #scan.dead > 0 and string.format(" %d the server didn't answer last time: retrying those in the " ..
+		"background.", #scan.dead) or ""
 	if scan.total == 0 then
-		ns.Print(string.format("Item scan: all %d wearable items are already saved; collected state refreshed. " ..
-			"/reload or log out to write it to disk.", known))
+		ns.Print(string.format("Item scan: all %d wearable items %s saved; collected state refreshed. " ..
+			"/reload or log out to write it to disk.%s", known, #scan.dead > 0 and "the server answered are" or "are already", later))
+		-- WHAT: Finish starts the background retry for scan.dead (and the ticker with it).
 		Finish(false, true)
 		return
 	end
 	ns.Print(string.format("Item scan started: %d wearable items to fetch%s. It runs in the background; " ..
-		"/gah scanitems stop to stop (it resumes where it left off).", scan.total,
-		known > 0 and string.format(" (%d already saved)", known) or ""))
-	ticker = C_Timer.NewTicker(TICK, Step)
+		"/gah scanitems stop to stop (it resumes where it left off).%s", scan.total,
+		known > 0 and string.format(" (%d already saved)", known) or "", later))
+	EnsureTicker()
 	Notify()
 end
 
--- WHAT: Progress for the options window: { running, done, total, looks, scannedAt }.
---       Running: done = items saved so far (before this run + this run), total = every wearable item ATT knows.
+-- WHAT: Progress for the options window: { running, done, total, looks, scannedAt, retrying }.
+--       Running: done = items saved so far (before this run + this run, timed-out ones included), total = saved
+--       before + this run's queue (items going straight to the background don't count, so the bar reaches 100%).
 --       Idle: done = items saved, total = the last finished scan's total (or done), looks = looks collected.
+--       retrying = items the background retry hasn't saved yet (nil when it isn't running).
 -- WHY:  The window's progress bar (GlobalAltHelper.lua). While running it is called every tick, so it uses the
 --       scan's counters instead of counting thousands of saved items each time.
 function ns.ItemScanProgress()
-	if scan then return { running = true, done = scan.known + scan.done, total = scan.wearable } end
+	local retrying = retry and retry.missing or nil
+	if scan then
+		return { running = true, done = scan.known + scan.done, total = scan.known + scan.total, retrying = retrying }
+	end
 	local idb = GlobalAltHelper and GlobalAltHelper.itemDB
 	local n, looks = 0, 0
 	for _, it in pairs(idb and idb.items or {}) do n = n + 1; if it.k == 2 or it.k == 1 then looks = looks + 1 end end
 	return { running = false, done = n, total = math.max(n, idb and idb.total or 0), looks = looks,
-		scannedAt = idb and idb.scannedAt }
+		scannedAt = idb and idb.scannedAt, retrying = retrying }
 end
 
 -- WHAT: Prints the scan's state.
@@ -485,6 +611,10 @@ local function Status()
 	if scan then
 		ns.Print(string.format("Item scan running: %d / %d.", scan.done, scan.total))
 	end
+	if retry then
+		ns.Print(string.format("Background retry: %d item%s the server hasn't answered yet (round %d of %d).",
+			retry.missing, retry.missing == 1 and "" or "s", math.min(retry.round, BG_ROUNDS), BG_ROUNDS))
+	end
 	ns.Print(string.format("Item database: %d items saved, %d looks collected%s.", n, collected,
 		idb and idb.scannedAt and (", last full pass " .. date("%Y-%m-%d %H:%M", idb.scannedAt)) or ", never finished"))
 end
@@ -493,7 +623,13 @@ end
 function ns.ScanItemsCommand(arg)
 	arg = (arg or ""):lower()
 	if arg == "stop" then
-		if scan then Finish(true) else ns.Print("No item scan is running.") end
+		-- WHAT: Stops the main pass and the background retry alike.
+		if scan or retry then
+			if scan then Finish(true) else ns.Print("Item scan: background retry stopped.") end
+			EndRetry(true)
+		else
+			ns.Print("No item scan is running.")
+		end
 	elseif arg == "status" then
 		Status()
 	else
@@ -562,11 +698,19 @@ frame:SetScript("OnEvent", function(_, event, id, success)
 	if event == "GET_ITEM_INFO_RECEIVED" then
 		-- WHAT: An answer to one of our requests: save it now and free its place in the request window.
 		if scan and id and scan.inflight[id] then
-			if Record(id) then
+			if Record(id, scan.groups[id]) then
 				scan.inflight[id] = nil; scan.done = scan.done + 1
 			elseif success == false then
-				-- WHAT: The server says the item doesn't exist: stop asking for it.
-				scan.inflight[id] = nil; scan.failed = scan.failed + 1; scan.done = scan.done + 1
+				-- WHAT: The server says the item doesn't exist: no more waiting in the main pass; the background retry asks
+				--       once more per round. WHY: Cheap (it answers "no" at once) and covers a server that only had a hiccup.
+				Defer(id)
+			end
+		elseif retry and id and retry.inflight[id] then
+			if Record(id, retry.groups[id]) then
+				Recovered(id)
+			elseif success == false then
+				-- WHAT: Still doesn't exist: stop asking this run (it stays dead, so the next Update asks again).
+				retry.inflight[id], retry.pending[id] = nil, nil
 			end
 		end
 	elseif event == "PLAYER_LOGOUT" then

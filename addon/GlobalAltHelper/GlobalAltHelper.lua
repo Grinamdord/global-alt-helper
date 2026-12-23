@@ -1514,6 +1514,13 @@ local function RefreshItemScan()
 	elseif p.done == 0 then
 		f.scanBar.text:SetText("Not scanned yet")
 		f.scanInfo:SetText("Takes a few minutes; you can keep playing.")
+	elseif p.retrying and p.retrying > 0 then
+		-- WHAT: Main pass done, background retry still asking for the items the server didn't answer.
+		-- WHY:  User report (2026-12-23): a scan stuck near 99% looked hung. Saying it's done and what's still going on
+		--       in the background tells the player they can carry on.
+		f.scanBar.text:SetText(string.format("Done  (%d items)", p.done))
+		f.scanInfo:SetText(string.format("Retrying %d slow item%s in the background; no need to wait.",
+			p.retrying, p.retrying == 1 and "" or "s"))
 	else
 		f.scanBar.text:SetText(string.format("%d%%  (%d items)", math.floor(frac * 100), p.done))
 		f.scanInfo:SetText(string.format("%d looks collected · %s", p.looks or 0,

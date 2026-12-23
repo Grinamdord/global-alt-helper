@@ -118,21 +118,46 @@ check("resume: nothing to fetch", printed[#printed]:find("already saved") ~= nil
 check("resume: refreshed collected", items[103].k == 2)
 check("resume: no requests", #requested == 0)
 
--- 5. Request window: 30 uncached items -> 20 requests at once; timeouts retry, then give up.
+-- 5. Request window: 30 uncached items -> 20 requests at once. A timed-out item isn't waited for again: the main pass
+--    finishes and the background retry asks for the unanswered ones, 5 at a time, for 3 rounds.
+-- WHY: User report (2026-12-23): a friend's scan sat at 99% for so long they killed it.
+local function deadCount() local n = 0; for _ in pairs(GlobalAltHelper.itemDB.dead or {}) do n = n + 1 end; return n end
 for id = 300, 329 do item(id, "INVTYPE_HEAD", 4, nil, {}); att(id) end
 ns.ScanItemsCommand("")
 tick()
 check("window of 20", #requested == 20, #requested)
 tick()
 check("still 20 while waiting", #requested == 20, #requested)
-now = now + 9; tick()                      -- 20 time out: re-requested (try 2); no room for more
-check("timed out re-requested", #requested == 40, #requested)
-now = now + 9; tick()                      -- try 3
-now = now + 9; tick()                      -- give up on the 20; the last 10 requested
-check("rest requested after giving up", #requested == 70, #requested)
-now = now + 9; tick(); now = now + 9; tick(); now = now + 9; tick()
-check("finished with misses", printed[#printed]:find("30 the server didn't answer") ~= nil, printed[#printed])
+now = now + 7; tick()                      -- the 20 time out once: handed on, not re-requested; the last 10 requested
+check("no main-pass retry; rest requested", #requested == 30, #requested)
+check("still running while the last 10 wait", ns.ItemScanProgress().running == true)
+now = now + 7; tick()                      -- the 10 time out: main pass finished; background asks for the first 5
+check("finished without waiting", printed[#printed]:find("finished: 7 items saved, 30 the server hasn't answered yet") ~= nil, printed[#printed])
+check("background asks 5 at once", #requested == 35 and requested[31] == 300 and requested[35] == 304, #requested)
+local p5 = ns.ItemScanProgress()
+check("progress: idle, retrying 30", p5.running == false and p5.retrying == 30, tostring(p5.running) .. " " .. tostring(p5.retrying))
+check("unanswered marked dead", deadCount() == 30, deadCount())
 check("missing count saved", GlobalAltHelper.itemDB.missing == 30)
+check("ticker keeps going for the background", ticker.cancelled ~= true)
+-- WHAT: One answer arrives in the background: saved with its ATT source path, no longer dead.
+full[300] = { "Late Helm", "link", 2, 10, 5, "Armor", "Cloth", 1, "INVTYPE_HEAD", 1300, 1, 4, 1, 2, 0, 0 }
+fire("GET_ITEM_INFO_RECEIVED", 300, true)
+check("background answer saved", items[300] and items[300].n == "Late Helm" and items[300].from ~= nil)
+check("background answer not dead", GlobalAltHelper.itemDB.dead[300] == nil and GlobalAltHelper.itemDB.missing == 29)
+-- WHAT: The rest never answer: 3 rounds (30 + 29 + 29 requests), then one line and the ticker stops.
+for _ = 1, 60 do now = now + 16; tick() end
+check("background: 3 rounds of requests", #requested == 30 + 30 + 29 + 29, #requested)
+check("background done message", printed[#printed]:find("background retry done: 1 more item saved, 29 the server never answered") ~= nil, printed[#printed])
+check("background: ticker stopped", ticker.cancelled == true)
+check("still-dead remembered", deadCount() == 29 and GlobalAltHelper.itemDB.missing == 29, deadCount())
+-- WHAT: The next Update skips the main pass for dead items and retries them in the background straight away.
+requested = {}
+ns.ScanItemsCommand("")
+check("update: dead go to the background", printed[#printed]:find("29 the server didn't answer last time") ~= nil, printed[#printed])
+tick()
+check("update: only background requests", #requested == 5 and requested[1] == 301, #requested)
+ns.ScanItemsCommand("stop")
+check("stop the background retry", printed[#printed]:find("background retry stopped") ~= nil and ticker.cancelled == true, printed[#printed])
 
 -- 6. Server says an item doesn't exist: dropped straight away.
 container = {}; for k in pairs(container) do container[k] = nil end
@@ -144,12 +169,13 @@ tick()
 fire("GET_ITEM_INFO_RECEIVED", 400, false)
 tick()
 check("non-existent item finishes the scan", printed[#printed]:find("finished") ~= nil and printed[#printed]:find("1 the server") ~= nil, printed[#printed])
+check("old dead items ATT no longer lists are forgotten", deadCount() == 1 and GlobalAltHelper.itemDB.dead[400], deadCount())
 
 -- 7. Stop mid-scan, then full rescan clears.
 item(401, "INVTYPE_LEGS", 4, nil, {}); att(401)
 ns.ScanItemsCommand("")
 ns.ScanItemsCommand("stop")
-check("stopped", printed[#printed]:find("stopped") ~= nil and printed[#printed]:find("didn't answer") == nil, printed[#printed])
+check("stopped", printed[#printed]:find("stopped") ~= nil and printed[#printed]:find("hasn't answered") == nil, printed[#printed])
 ns.ScanItemsCommand("stop")
 check("stop when idle", printed[#printed]:find("No item scan") ~= nil)
 GlobalAltHelper.itemDB.items[999] = { n = "Old" }
