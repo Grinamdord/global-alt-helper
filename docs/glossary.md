@@ -52,3 +52,11 @@ An item whose own look isn't collected, but whose look is collected through a di
 as `k = 1`; `k = 2` means the item's own look is collected). It counts as collected anywhere a Shared look counts.
 
 See also: Shared look.
+
+---
+
+## Item catalog
+
+The list of every wearable item's fixed details (name, slot, levels, look) that ships with the addon, built once from the maintainer's own item scan. It holds nothing about any player's collection. A new player's item database is filled from it instead of being downloaded item by item from the game server, and only items missing from it are fetched.
+
+See also: Known through another item.

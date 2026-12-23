@@ -237,10 +237,15 @@
 		const started = shown.filter(s => s.collected && s.collected < s.total).length;
 		const looks = shown.reduce((n, s) => n + s.collected, 0), allLooks = shown.reduce((n, s) => n + s.total, 0);
 		const perItem = S().getMode() === 'items';
-		const when = idb.scannedAt ? new Date(idb.scannedAt * 1000).toLocaleString() : 'not finished';
+		// WHAT: Where the item database came from: the last finished scan's date, else the addon's built-in catalog
+		//       (ItemScan.lua SeedFromCatalog, issue #9), else a scan that never finished.
+		// WHY:  A database filled from the catalog has no scan date but is complete; "not finished" would mislead.
+		const fromCatalog = idb.catalog && idb.catalog.added > 0;
+		const when = idb.scannedAt ? 'scanned ' + new Date(idb.scannedAt * 1000).toLocaleString()
+			: fromCatalog ? 'loaded from the built-in catalog' : 'scan not finished';
 		const summary = `<p class="st-summary"><b>${shown.length}</b> sets shown<span class="st-found"></span> · <b>${complete}</b> complete · <b>${started}</b> started · ` +
 			`<b>${looks}</b> / ${allLooks} ${perItem ? 'items' : 'looks'} collected` +
-			`<span class="st-note">Item database: ${Object.keys(idb.items).length.toLocaleString()} items, scanned ${esc(when)}; ` +
+			`<span class="st-note">Item database: ${Object.keys(idb.items).length.toLocaleString()} items, ${esc(when)}; ` +
 			`collected state as of the last logout.` +
 			(perItem ? ' A dim ✓ = look already known through another item, this item not collected yet.' : '') +
 			(S().attMode(idb) ? '' : ' Log in once with the updated addon so this page learns how ATT counts.') + `</span>` +
