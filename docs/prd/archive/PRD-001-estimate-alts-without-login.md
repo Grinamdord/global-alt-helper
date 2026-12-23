@@ -1,6 +1,7 @@
 # PRD-001: Estimate alts' ATT numbers without logging in
 
-**Status:** In Progress
+**Status:** Complete
+**Completed:** 2026-12-23
 **Docs Updated:** 2026-12-23
 **Date:** 2026-12-21
 **Author:** Synthesized from design session with Grinamdord
@@ -154,6 +155,14 @@ how far off the estimates have been.
 | ✅ | 004 | [#4](https://github.com/Grinamdord/global-alt-helper/issues/4) | Shared looks in Unique mode | [#2](https://github.com/Grinamdord/global-alt-helper/issues/2) |
 | ✅ | 005 | [#5](https://github.com/Grinamdord/global-alt-helper/issues/5) | Side panel hides things collected since the save | [#2](https://github.com/Grinamdord/global-alt-helper/issues/2) |
 | ✅ | 006 | [#6](https://github.com/Grinamdord/global-alt-helper/issues/6) | Accuracy log for estimates | [#2](https://github.com/Grinamdord/global-alt-helper/issues/2) |
+
+## ADR References
+
+* [ADR-001](../../adr/ADR-001-estimate-alts-from-account-wide-log.md): Estimate alts from the account-wide log and
+  missing lists, not by logging in or by swapping ATT state (issue #2; the PRD's core decision).
+* [ADR-002](../../adr/ADR-002-known-through-another-item-from-the-item-database.md): Mark "known through another
+  item" (k = 1) from the item database, and never lower a saved k (quick issue #8, the "Related Open Items" item below;
+  found while building module A in issue #4).
 
 ## Related Open Items
 
