@@ -1,6 +1,6 @@
 # Issue #0009: Ship a prebuilt item catalog so new players skip the item scan's server fetch
 
-**Status:** open
+**Status:** closed
 **PRD:** N/A
 **GitHub:** https://github.com/Grinamdord/global-alt-helper/issues/9
 
