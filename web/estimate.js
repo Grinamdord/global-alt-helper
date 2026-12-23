@@ -57,7 +57,8 @@
 	};
 
 	// WHAT: "h,k;h,k" -> the thing keys (k), skipping malformed parts.
-	// WHY:  Same list format missing-view.js decodes; only the keys matter here (headings are for the side panel).
+	// WHY:  Same list format missing-view.js decodes (its decode is the page's shared one); repeated here so this module
+	//       has no dependencies. Old key spellings are matched through KIND_KEYS rather than respelled.
 	function keysOf(s) {
 		const out = [];
 		for (const e of String(s || '').split(';')) {
@@ -248,11 +249,13 @@
 		return result;
 	}
 
-	// WHAT: Singular/plural words for the breakdown ("+2: 1 appearance, 1 pet").
-	// WHY:  Same words model.js uses for the staleness reasons, so the two read alike.
+	// WHAT: Singular/plural words for every logged kind, for the breakdown ("+2: 1 appearance, 1 pet").
+	// WHY:  The one word list: model.js's "needs a login" text uses describeBreakdown too, so the two read alike.
+	//       Heirlooms are never an estimate's gain (see KIND_KEYS) but do appear in the staleness text.
 	const KIND_WORDS = {
 		Transmog: ['appearance', 'appearances'], Recipes: ['recipe', 'recipes'], Mounts: ['mount', 'mounts'],
-		BattlePets: ['pet', 'pets'], Toys: ['toy', 'toys'], Titles: ['title', 'titles'], Illusions: ['illusion', 'illusions'],
+		BattlePets: ['pet', 'pets'], Toys: ['toy', 'toys'], Titles: ['title', 'titles'], Heirlooms: ['heirloom', 'heirlooms'],
+		Illusions: ['illusion', 'illusions'],
 		Achievements: ['achievement', 'achievements'], Reputations: ['reputation', 'reputations'], Quests: ['quest', 'quests'],
 		Exploration: ['area', 'areas'], FlightPaths: ['flight path', 'flight paths'],
 	};

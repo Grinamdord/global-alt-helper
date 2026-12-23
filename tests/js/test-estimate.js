@@ -213,6 +213,13 @@ const prim = mProf.sections[2].rows[0];
 eq('profession cell estimated', [prim.cells[mProf.chars.findIndex(c => c.name === 'Alt')].progress, prim.cells[mProf.chars.findIndex(c => c.name === 'Alt')].skillID], [4, 197]);
 // WHAT: The "needs a login" list = characters still stale = only the non-estimable ones.
 eq('needs-a-login list', model.chars.filter(ch => ch.stale).map(ch => ch.name), ['Old']);
+// WHAT: The chip's wording for what other characters collected ("1 appearance, 1 pet"), plus a bulk entry's part.
+// WHY:  Pins the words before model.js's staleness text and estimate.js's breakdown share one word list.
+eq('staleness reason words', model.chars[old].stale.reasons[0].text, 'New on other characters since its last save, usable by this one: 1 appearance, 1 pet');
+const dataBulk = JSON.parse(JSON.stringify(data));
+dataBulk.awLogs.a.entries.push(ent(2100, 'Heirlooms', 5), ent(2100, 'Heirlooms', 6), { ts: 2200, bulk: 40 });
+eq('staleness reason words with heirlooms and a bulk entry', M.buildModel(dataBulk, 'continent', 'name').chars.find(c => c.name === 'Old').stale.reasons[0].text,
+	'New on other characters since its last save, usable by this one: 2 heirlooms, 1 appearance, 1 pet, 40 items from an ATT refresh');
 
 // ------------------------------------------------------------------------------------------------
 // Real data (GAH_SAVED, see real-data.js): no estimated row exceeds its total.

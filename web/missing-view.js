@@ -28,7 +28,12 @@
 	// Data (pure; tested by tests/js/test-missing.js)
 	// ---------------------------------------------------------------------------------------------
 
+	// WHAT: The keyed missing lists (zones, instances, professions); the outside-any-row list `o` is a single string.
+	// WHY:  The same letters MissingList.lua saves under; exported so accuracy.js reads the lists the same way.
+	const LIST_KINDS = ['z', 'i', 'p'];
+
 	// WHAT: "h,k;h,k" -> [{h, k}].
+	// WHY:  The one decoder for the saved list format on the page (the panel here, accuracy.js's check).
 	function decode(s) {
 		const out = [];
 		for (const e of String(s || '').split(';')) {
@@ -312,7 +317,9 @@
 	}
 
 	if (typeof window !== 'undefined') window.addEventListener('resize', place);
-	const api = { cellAttrs, open, close, isOpen, sync, handleClick, handleToggle, handleInput, _t: { decode, zoneChildren, listFor, thingInfo, groupByHeading, canonicalKey, keySpellings, hideCollected, rowGain } };
+	// WHAT: decode / canonicalKey / LIST_KINDS are public, not test-only.
+	// WHY:  accuracy.js must treat old and new key spellings exactly as the panel does (one OLD_CODES table).
+	const api = { cellAttrs, open, close, isOpen, sync, handleClick, handleToggle, handleInput, decode, canonicalKey, LIST_KINDS, _t: { decode, zoneChildren, listFor, thingInfo, groupByHeading, canonicalKey, keySpellings, hideCollected, rowGain } };
 	root.AttMissView = api;
 	if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

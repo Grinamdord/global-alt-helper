@@ -17,12 +17,16 @@
 	const LS_KEY = 'attsum.accuracy';
 	// WHAT: How many past checks are kept per character. WHY: Enough for a hit rate; keeps the file small.
 	const MAX_CHECKS = 10;
-	const LIST_KINDS = ['z', 'i', 'p'];
 
-	// WHAT: A thing key in its current spelling ("flightpathID:12" -> "f:12").
+	// WHAT: The missing-list helpers of the side panel (missing-view.js): required in node, the page's global in the
+	//       browser (loaded before this file).
+	// WHY:  One decoder and one table of old key spellings for the panel and this check, so they can't drift apart.
+	const MV = (typeof module !== 'undefined' && module.exports) ? require('./missing-view.js') : root.AttMissView;
+
+	// WHAT: A thing key in its current spelling ("flightpathID:12" -> "f:12"), by missing-view.js's OLD_CODES table.
 	// WHY:  Saves made before issue #1 spelled flight paths the long way; the next save uses "f:", and the same flight
 	//       path must not look "gone" (falsely confirmed) just because its spelling changed.
-	const canonical = k => String(k).replace(/^flightpathID:/, 'f:');
+	const canonical = MV.canonicalKey;
 
 	// WHAT: Every thing key on a character's saved missing lists (zones, instances, professions, outside any row), in
 	//       canonical spelling; null when it has no lists at all.
@@ -30,8 +34,9 @@
 	function listedKeys(missing) {
 		if (!missing || typeof missing !== 'object') return null;
 		const out = new Set();
-		const eat = s => { for (const e of String(s || '').split(';')) { const i = e.indexOf(','); if (i > 0) out.add(canonical(e.slice(i + 1))); } };
-		for (const kind of LIST_KINDS) for (const s of Object.values(missing[kind] || {})) eat(s);
+		// WHAT: Adds one list's thing keys. WHY: The same decoding as the panel (MV.decode).
+		const eat = s => { for (const e of MV.decode(s)) out.add(canonical(e.k)); };
+		for (const kind of MV.LIST_KINDS) for (const s of Object.values(missing[kind] || {})) eat(s);
 		if (typeof missing.o === 'string') eat(missing.o);
 		return out;
 	}

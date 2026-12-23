@@ -155,24 +155,17 @@
 		return 0;
 	}
 
-	// WHAT: Sets ch.stale = { reasons: [...] } (or null) on each character: does its column probably need a login?
-	// WHY:  Logging into every alt just to refresh is tedious (user). An alt's numbers only change without playing it
-	//       when (a) something account-wide (appearance, recipe, mount...) was collected on another character, or
-	//       (b) ATT updated its database. (a) = the account's account-wide count grew since this character's save,
-	//       compared only among characters from the same file (= same WoW account). (b) = scanned with an older ATT
-	//       than the newest version seen. Entries saved before the addon recorded these fields can't be checked and say
-	//       so. "Stale" means "may be out of date": only the game knows whether a new appearance is usable by this alt.
+	// WHAT: The newest ATT version any of these characters was scanned with, or null when none recorded one.
+	// WHY:  One rule for "ATT updated since its scan", shared by the staleness chip (markStale) and the estimate's block
+	//       reason (applyEstimates), so the two can't disagree.
+	function newestAttVersion(chars) {
+		const versions = chars.map(ch => ch.raw.attVersion).filter(Boolean);
+		return versions.length ? versions.reduce((a, b) => compareVersions(a, b) >= 0 ? a : b) : null;
+	}
+
 	// WHAT: Lua arrays can arrive as arrays or as {1: .., 2: ..} objects from the parser; always give an array.
 	const asList = x => Array.isArray(x) ? x : (x && typeof x === 'object' ? Object.values(x) : []);
 
-	// WHAT: Singular/plural labels for the ATT categories logged in awLog (the `k` field = ATT setting name).
-	const THING_LABELS = {
-		Transmog: ['appearance', 'appearances'], Recipes: ['recipe', 'recipes'], Mounts: ['mount', 'mounts'],
-		BattlePets: ['pet', 'pets'], Toys: ['toy', 'toys'], Titles: ['title', 'titles'], Heirlooms: ['heirloom', 'heirlooms'],
-		Illusions: ['illusion', 'illusions'], Achievements: ['achievement', 'achievements'],
-		Reputations: ['reputation', 'reputations'], Quests: ['quest', 'quests'], Exploration: ['area', 'areas'],
-		FlightPaths: ['flight path', 'flight paths'],
-	};
 	// WHAT: Base profession skill IDs. WHY: A recipe needing one of these is skipped for characters without it; any other
 	//       required skill (e.g. a specialisation) isn't exported per character, so it's treated as usable (safe side).
 	const BASE_PROFESSIONS = new Set([129, 164, 165, 171, 182, 185, 186, 197, 202, 333, 356, 393, 755, 773, 794]);
@@ -194,22 +187,27 @@
 		return true;
 	}
 
-	// WHAT: "2 appearances, 1 mount" from the relevant log entries.
+	// WHAT: "2 appearances, 1 mount" from the relevant log entries, plus "N items from an ATT refresh" for bulk entries.
+	// WHY:  The words come from estimate.js describeBreakdown, so the chip and the estimate's hover text read alike.
 	function describeThings(entries) {
-		const counts = new Map();
+		const counts = {};
 		let bulk = 0;
 		for (const e of entries) {
 			if (e.bulk) { bulk += e.bulk; continue; }
-			counts.set(e.k, (counts.get(e.k) || 0) + 1);
+			counts[e.k] = (counts[e.k] || 0) + 1;
 		}
-		const parts = [...counts].sort((a, b) => b[1] - a[1]).map(([k, n]) => {
-			const l = THING_LABELS[k] || [k, k];
-			return `${n} ${n === 1 ? l[0] : l[1]}`;
-		});
-		if (bulk) parts.push(`${bulk} items from an ATT refresh`);
-		return parts.join(', ');
+		const words = Est.describeBreakdown(counts);
+		const refresh = bulk ? `${bulk} items from an ATT refresh` : '';
+		return [words, refresh].filter(Boolean).join(', ');
 	}
 
+	// WHAT: Sets ch.stale = { reasons: [...] } (or null) on each character: does its column probably need a login?
+	// WHY:  Logging into every alt just to refresh is tedious (user). An alt's numbers only change without playing it
+	//       when (a) something account-wide (appearance, recipe, mount...) was collected on another character, or
+	//       (b) ATT updated its database. (a) = the account's account-wide count grew since this character's save,
+	//       compared only among characters from the same file (= same WoW account). (b) = scanned with an older ATT
+	//       than the newest version seen. Entries saved before the addon recorded these fields can't be checked and say
+	//       so. "Stale" means "may be out of date": only the game knows whether a new appearance is usable by this alt.
 	function markStale(chars, awLogs = {}) {
 		const bySrc = new Map();
 		for (const ch of chars) {
@@ -217,8 +215,7 @@
 			if (!bySrc.has(src)) bySrc.set(src, []);
 			bySrc.get(src).push(ch);
 		}
-		const versions = chars.map(ch => ch.raw.attVersion).filter(Boolean);
-		const newestVersion = versions.length ? versions.reduce((a, b) => compareVersions(a, b) >= 0 ? a : b) : null;
+		const newestVersion = newestAttVersion(chars);
 		for (const [src, group] of bySrc) {
 			const counts = group.map(ch => ch.raw.accountWide).filter(n => typeof n === 'number');
 			const maxCount = counts.length ? Math.max(...counts) : null;
@@ -261,12 +258,11 @@
 	//       here (buildColumns drops them first), exactly as for staleness. History (ch.history) is never touched.
 	//       `items` = the item database's items (itemDB.items) for Unique-mode shared looks (issue #4), or null.
 	function applyEstimates(chars, awLogs, items) {
-		const versions = chars.map(ch => ch.raw.attVersion).filter(Boolean);
-		const newestAttVersion = versions.length ? versions.reduce((a, b) => compareVersions(a, b) >= 0 ? a : b) : null;
+		const newest = newestAttVersion(chars);
 		// WHAT: The shared-look index, built once for every character. WHY: ~10,000 items; one pass, not one per alt.
 		const shared = items ? Est.sharedLooks(items) : null;
 		for (const ch of chars) {
-			const est = Est.estimateCharacter(ch.raw, awLogs[ch.raw._src || ''] || null, { newestAttVersion, shared });
+			const est = Est.estimateCharacter(ch.raw, awLogs[ch.raw._src || ''] || null, { newestAttVersion: newest, shared });
 			ch.estimate = est;
 			if (est.estimable) {
 				// WHAT: Account-wide collections it can't use simply don't match its lists, so it is current as estimated.
