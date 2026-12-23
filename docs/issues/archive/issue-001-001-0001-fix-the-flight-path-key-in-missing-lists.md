@@ -2,7 +2,7 @@
 
 **Status:** closed
 **Type:** AFK
-**PRD:** [PRD-001](docs/prd/PRD-001-estimate-alts-without-login.md)
+**PRD:** [PRD-001](docs/prd/archive/PRD-001-estimate-alts-without-login.md)
 **PRD Issue #:** 001
 **GitHub:** https://github.com/Grinamdord/global-alt-helper/issues/1
 

@@ -51,10 +51,7 @@ Technical detail is in [Architecture](architecture.md).
 ## What's in Progress
 
 <!-- SUMMARY:in-progress:START -->
-### PRD-001: Estimate alts' ATT numbers without logging in
-
-All six issues are built and closed: estimates for stale alts, the "outside any row" list, shared looks in Unique
-mode, the side panel hiding collected things, and the accuracy log. What's left is the PRD's closeout.
+Nothing currently in progress.
 <!-- SUMMARY:in-progress:END -->
 
 ---
