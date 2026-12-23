@@ -1,7 +1,7 @@
 # PRD-001: Estimate alts' ATT numbers without logging in
 
 **Status:** In Progress
-**Docs Updated:** false
+**Docs Updated:** 2026-12-23
 **Date:** 2026-12-21
 **Author:** Synthesized from design session with Grinamdord
 
