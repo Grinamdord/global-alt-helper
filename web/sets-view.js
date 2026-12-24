@@ -198,6 +198,13 @@
 	}
 
 	// WHAT: Full HTML of the Sets view.
+	// WHAT: " ATT 5.5.10 is newer than your last item scan ..." for the summary note, or ''.
+	function scanHint(model, idb) {
+		const U = root.AttUpdate;
+		const text = U && model ? U.itemScanHintText(U.itemScanBehind(idb, model.newestAttVersion)) : '';
+		return text ? ' <b>' + esc(text) + '</b>' : '';
+	}
+
 	function html(model, tabId) {
 		const idb = model.itemDB;
 		if (!idb || !idb.items) {
@@ -248,7 +255,10 @@
 			`<span class="st-note">Item database: ${Object.keys(idb.items).length.toLocaleString()} items, ${esc(when)}; ` +
 			`collected state as of the last logout.` +
 			(perItem ? ' A dim ✓ = look already known through another item, this item not collected yet.' : '') +
-			(S().attMode(idb) ? '' : ' Log in once with the updated addon so this page learns how ATT counts.') + `</span>` +
+			(S().attMode(idb) ? '' : ' Log in once with the updated addon so this page learns how ATT counts.') +
+			// WHAT: The item-scan hint when ATT is newer than the item database (att-update.js itemScanBehind).
+			// WHY:  Sets and looks that update added aren't on this page until the next item scan.
+			scanHint(model, idb) + `</span>` +
 			// WHAT: "22 items not in ATT's sources, 22 not reported · Review…" (reported.js); nothing when there are none.
 			(root.AttReported ? root.AttReported.summaryHtml(idb.items) : '') + `</p>`;
 

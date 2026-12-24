@@ -420,7 +420,11 @@ local function ScanDatabase(app)
 		missingPerf.resetMs = Clock() - t0
 	end
 
+	-- WHAT: ATT's update pass, timed for `/gah timings` (missingPerf.updateMs).
+	-- WHY:  A Retail logout took 3.7 s with only 1.9 s accounted for (2026-12-24); this is the likely rest.
+	local tUpdate = Clock()
 	local ok, err = pcall(app.TopLevelUpdateGroup, root)
+	missingPerf.updateMs = Clock() - tUpdate
 	if not ok then return nil, "Database update failed: " .. tostring(err) end
 
 	-- WHAT: Zones keyed by UiMapID. Every zone is exported (even total 0) so all characters share identical rows.
@@ -499,7 +503,7 @@ local function ScanDatabase(app)
 		-- WHAT: The root as well, for the outside-any-row list (missing.o); the whole collection is timed.
 		-- WHY:  Issue #3: the player decides on trimming that list from its size and the logout time it costs.
 		local t0 = Clock()
-		local okM, m = pcall(ns.MissingCollect, InitDB(), containers, root)
+		local okM, m = pcall(ns.MissingCollect, InitDB(), containers, root, missingPerf)
 		missingPerf.collectMs = Clock() - t0
 		missing = okM and m or nil
 		-- WHAT: The outside list's entry count and length in characters (one character = one byte in the saved file).
@@ -2131,8 +2135,13 @@ local function ShowTimings()
 		-- WHY:  Issue #3: the numbers the player needs to decide whether to trim the outside list.
 		local mp = saved.missing
 		if mp then
-			Print("  Missing lists in it: " .. ms(mp.resetMs) .. " reset, " .. ms(mp.collectMs) .. " collecting. Outside any row: " ..
-				(mp.outsideCount or 0) .. " things, " .. string.format("%.1f KB", (mp.outsideChars or 0) / 1024) .. " per character.")
+			-- WHAT: The outside list's own share of the collection, when this save measured it (0.5.3 and later).
+			local outside = mp.outsideMs and (" (" .. ms(mp.outsideMs) .. " of it for the outside list)") or ""
+			Print("  Missing lists in it: " .. ms(mp.resetMs) .. " reset, " .. ms(mp.collectMs) .. " collecting" .. outside ..
+				". Outside any row: " .. (mp.outsideCount or 0) .. " things, " .. string.format("%.1f KB", (mp.outsideChars or 0) / 1024) .. " per character.")
+			-- WHAT: ATT's own update pass at that logout (the percentages come from it), when measured.
+			-- WHY:  Usually the biggest part of the logout; it is ATT's work, which this addon asks for once.
+			if mp.updateMs then Print("  ATT's update pass: " .. ms(mp.updateMs) .. ".") end
 		end
 		-- WHAT: The item refresh's shared-look answers from the game, and the items the item database marked instead.
 		-- WHY:  Issue #8: compares the game's logout answers with /gah lookcheck's during play.

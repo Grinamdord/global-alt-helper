@@ -103,6 +103,21 @@ eq('model: no size without a qualifying shown character', [model.attUpdate, U.no
 // ------------------------------------------------------------------------------------------------
 // Real data (GAH_SAVED, see real-data.js): report the size the dashboard would show.
 // ------------------------------------------------------------------------------------------------
+// ---- Item scan behind ATT (todo: "items newer than the last item scan aren't on the hunting lists") ----
+// WHAT: An item database scanned on an older ATT than the newest installed one gets a hint; same or newer gets none.
+eq('scan on older ATT', U.itemScanBehind({ items: {}, attVersion: '5.5.9' }, '5.5.10'), { scanned: '5.5.9', newest: '5.5.10' });
+eq('scan on the newest ATT', U.itemScanBehind({ items: {}, attVersion: '5.5.10' }, '5.5.10'), null);
+eq('scan on a newer ATT than any character', U.itemScanBehind({ items: {}, attVersion: '5.5.11' }, '5.5.10'), null);
+// WHAT: A database filled from the built-in catalog without a scan uses the catalog's ATT version.
+eq('catalog-only database', U.itemScanBehind({ items: {}, catalog: { attVersion: '5.5.8', added: 3 } }, '5.5.10'), { scanned: '5.5.8', newest: '5.5.10' });
+// WHAT: Unknown versions or no database: no hint (never a guess).
+eq('no recorded version', U.itemScanBehind({ items: {} }, '5.5.10'), null);
+eq('no newest version', U.itemScanBehind({ items: {}, attVersion: '5.5.9' }, null), null);
+eq('no database', U.itemScanBehind(null, '5.5.10'), null);
+eq('hint text', U.itemScanHintText({ scanned: '5.5.9', newest: '5.5.10' }),
+	"ATT 5.5.10 is newer than your last item scan (5.5.9): items it added aren't on the 🎯 lists or the Sets page until you press Update in the addon's window (or type /gah scanitems).");
+eq('no hint text', U.itemScanHintText(null), '');
+
 const real = require('./real-data.js')();
 if (real && real.characters) {
 	const rm = M.buildModel(real, 'continent', 'name');

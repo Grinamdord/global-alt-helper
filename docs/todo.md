@@ -58,6 +58,9 @@ Ideas picked for upcoming releases (2026-12-05). Each one: what it is, and what 
       saved file, startup handlers) and the last logout save. Measure in game, then fix whatever is actually slow.
       Suspects: AllTheThings itself (a required addon, 81 MB, installed by CurseForge for players who didn't have it),
       the 4.6 MB saved file (item database 1.6 MB, per-character missing lists 1.1 MB), and the logout scan.
+      2026-12-24: saved timings show Forever logout 0.5 s, Retail 3.7 s (missing lists 1.9 s, outside list 15,314 things).
+      The missing-list walk got cheaper (benchmark -34%) and `/gah timings` now splits out ATT's update pass and the
+      outside walk. Next: log out on Retail once, read `/gah timings`, and decide whether to trim the outside list.
 - [ ] Beta tester's crash (2026-12-19): AllTheThings was new to him. Ask him to log in with only ATT turned on.
       CurseForge description now warns players new to ATT (paste it at the next upload).
 
@@ -67,7 +70,8 @@ Ideas picked for upcoming releases (2026-12-05). Each one: what it is, and what 
       listed both Brave's Axe (158251) and Worn Battleaxe (160475), the latter collected, and ATT counted Brave's Axe
       as collected through it. So the bug is GAH's own, probably the logout refresh getting an empty list from the
       game. Shared looks for the estimate use the game's data (player's choice). Fix: issue #8.
-- [ ] Items newer than the last item scan aren't on the 🎯 lists until `/gah scanitems` runs; consider a hint.
+- [x] Items newer than the last item scan aren't on the 🎯 lists until `/gah scanitems` runs: the hunting panel and
+      the Sets page now say so when ATT is newer than the item scan (att-update.js itemScanBehind, 2026-12-24).
 - [ ] Check the update notice in game with a guild or group member on another version (needs a second player).
 - [ ] 0.4 ideas: an in-game collections window for sets; guild-only, opt-in community features.
 

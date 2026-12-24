@@ -64,4 +64,19 @@ SlashCmdList.GLOBALALTHELPER("timings")
 all = table.concat(printed, "\n")
 check("shared-look counts printed", all:find("Shared%-look lists at that logout: 40 of 40 empty, 0 with another collected source; 167 items marked") ~= nil, all)
 
+-- WHAT: The logout breakdown (2026-12-24): ATT's update pass and the outside-any-row walk show on their own.
+-- WHY:  A Retail logout took 3.7 s and only 1.9 s of it was accounted for; these say where the rest goes.
+GlobalAltHelper.perf.missing = { resetMs = 226, collectMs = 1670, outsideMs = 900, updateMs = 1500, outsideCount = 15314, outsideChars = 231383 }
+printed = {}
+SlashCmdList.GLOBALALTHELPER("timings")
+all = table.concat(printed, "\n")
+check("ATT update pass printed", all:find("ATT's update pass: 1%.5 s") ~= nil, all)
+check("outside walk printed", all:find("1%.7 s collecting %(900 ms of it for the outside list%)") ~= nil, all)
+-- WHAT: An older save without the new fields still prints the old line, without the new parts.
+GlobalAltHelper.perf.missing = { resetMs = 27, collectMs = 288, outsideCount = 2094, outsideChars = 28824 }
+printed = {}
+SlashCmdList.GLOBALALTHELPER("timings")
+all = table.concat(printed, "\n")
+check("older save: no update-pass line", all:find("ATT's update pass") == nil and all:find("288 ms collecting%.") ~= nil, all)
+
 print(string.format("%d passed, %d failed", passes, fails))
