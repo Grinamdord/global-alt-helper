@@ -61,7 +61,7 @@ full shape; the parts the dashboard depends on most:
 | `attThings`, `attHeads`, `attPending` | Shared names for thing keys, shared headings, names still to fetch | Logout; background name fetch |
 | `awLog` | Account-wide collections per session: `{ ts, k, id, f, c, races, r, sk }`, or `{ ts, bulk = n }` when too many to list. Trimmed once every character has saved past an entry | Each logout (every character, ignored ones too) |
 | `itemDB.items[itemID]` | Wearable items ATT knows: name, quality, slot, type (`c`/`sc`), levels, set, icon, appearance `ap`, source `src`, collected state `k` (2 own look, 1 through another item, 0 not), ATT source path | `/gah scanitems`; `k` and `src` refreshed at logout |
-| `history["Name-Realm"]` | One snapshot per save; first holds every row, later ones only changed rows | Each save |
+| `history["Name-Realm"]` | One snapshot per save `{ ts, d, p, t, rows, v? }`; first holds every row, later ones only changed rows. `v` is ATT's version, stored only when it differs from the newest earlier snapshot that has one | Each save |
 | `perf` | Load and logout timings, including the missing-list reset/collect times and outside-list size | Logout |
 | Other | `ignored`, `inventory`, `kills`, `altMap`, `upgrades`, crafters, mail tasks, `config`, `meta` | By their own modules |
 
@@ -107,8 +107,9 @@ files render HTML strings, and `app.js` wires them up.
 | Module | Role |
 |--------|------|
 | `lua-parse.js` | Parses the SavedVariables file into plain objects |
-| `model.js` | Builds the Table's columns (characters by faction and race) and rows (zones, instances, professions), totals, staleness, and applies estimates (`applyEstimates`) |
+| `model.js` | Builds the Table's columns (characters by faction and race) and rows (zones, instances, professions), totals, staleness, and applies estimates (`applyEstimates`); flags older-ATT characters (`model.olderAtt`) and attaches the ATT update's size (`model.attUpdate`) |
 | `estimate.js` | Estimates a stale alt's numbers from the account-wide log and its missing lists (see Estimates) |
+| `att-update.js` | Measures the newest ATT update's size from characters' histories (`updateSize`) and words the note (`noteText`) |
 | `accuracy.js` | Keeps each estimate as a pending check and compares it with the alt's next real scan |
 | `app.js` | Loading, tabs per flavour, Table rendering, hover cards, toolbar, polling |
 | `missing-view.js` | "What's still missing" side panel; hides things collected since the save for estimated rows |
@@ -138,13 +139,22 @@ gains, the overall gain, `collectedKeys`, `keyLists` and a breakdown by kind.
 - **Unique mode:** a logged appearance also counts every other source of the same look on the alt's lists, if it has
   the same type and slot (or is cosmetic), like ATT's own Unique filter. Completionist counts only the exact source.
 - **Blocked** (the alt keeps "needs a login", with the reason): no log, save older than the log, no missing lists or
-  filters saved, ATT version older than the newest installed, or a bulk log entry since the save. An ATT update
-  therefore pauses every alt's estimate until it logs in.
+  filters saved, or a bulk log entry since the save.
+- **Older ATT** (ADR-001, amended 2026-12-23): an alt scanned with an older ATT version than the newest any shown
+  character was scanned with is still estimated; the result carries `olderAtt: { scanned, newest }`. Its gains stay
+  right but its totals may be slightly off, so it is listed in a muted "N on older ATT" note next to the "needs a
+  login" chip and gets a dim ◦ name marker. An alt with no recorded version isn't flagged.
+- **Update size** (`att-update.js`): carrying each history's recorded `v` forward, the first shown character whose
+  snapshot just before its first one on the newest version is on a known, different version gives the change in
+  overall total. The note then reads e.g. "ATT 5.5.10 changed Humaan Rowgue's total by +27 (+0.4%)". The size is only
+  shown, never applied. History saved before versions were recorded can't give a size.
 - **Display:** estimated cells are marked, the hover card shows saved → estimated and the breakdown, and History stays
   on real scans.
 - **Accuracy check** (`accuracy.js`): each estimate's counted keys are kept per tab and character. When the alt's
   save timestamp moves on, each key is checked against the new real missing lists (still missing = wrong); the last
-  10 checks per character show on its hover card.
+  10 checks per character show on its hover card. A pending check stores its base save's `attVersion`; a check whose
+  next scan is on a different version gets `attUpdated` and the line "ATT updated in between", and still counts in
+  the hit rate.
 <!-- ARCH:estimates:END -->
 
 ---
@@ -195,7 +205,8 @@ The helper ignores command-line flags it doesn't know and starts on its default 
 |---------|---------|------|
 | Per-character ATT numbers (zones, instances, professions, overall) | `GlobalAltHelper.lua`; `lua-parse.js`, `model.js`, `app.js` | — |
 | Missing lists and "What's still missing" panel | `MissingList.lua`; `missing-view.js` | — |
-| Needs a login (staleness) | `GlobalAltHelper.lua` (`awLog`); `model.js` | ADR-001 |
+| Needs a login (alts that can't be estimated) | `GlobalAltHelper.lua` (`awLog`); `model.js`, `app.js` | ADR-001 |
+| Older-ATT note and ATT update size | `GlobalAltHelper.lua` (history `v`); `estimate.js`, `att-update.js`, `model.js`, `app.js` | ADR-001 |
 | Estimates for stale alts | `MissingList.lua` (outside list), `ItemScan.lua` (`src`); `estimate.js`, `model.js`, `app.js`, `missing-view.js` | ADR-001 |
 | Estimate accuracy log | `accuracy.js`, `app.js`, `serve.py` | ADR-001 |
 | History chart and trend line | `GlobalAltHelper.lua` (`history`); `history.js` | — |
@@ -216,6 +227,6 @@ The helper ignores command-line flags it doesn't know and starts on its default 
 <!-- ARCH:adr-index:START -->
 | ADR | Decision |
 |-----|----------|
-| [ADR-001](adr/ADR-001-estimate-alts-from-account-wide-log.md) | Estimate stale alts from the account-wide log and missing lists, not by logging in or swapping ATT state |
+| [ADR-001](adr/ADR-001-estimate-alts-from-account-wide-log.md) | Estimate stale alts from the account-wide log and missing lists, not by logging in or swapping ATT state. Amended 2026-12-23: an ATT update no longer stops an estimate; the alt is marked Older ATT |
 | [ADR-002](adr/ADR-002-known-through-another-item-from-the-item-database.md) | Mark "known through another item" (`k = 1`) from the item database, and never lower a saved `k` |
 <!-- ARCH:adr-index:END -->

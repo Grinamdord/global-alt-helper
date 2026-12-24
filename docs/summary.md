@@ -25,9 +25,12 @@ Clicking a box opens "What's still missing" there, under ATT's own headings, wit
 collects something account-wide (an appearance, pet, mount, toy, recipe, title), the dashboard now estimates each alt
 that can use it: the affected rows and the overall % go up, the numbers are marked as estimates, and the hover card
 shows what the gain is made of. The missing-things panel leaves out what's been collected since. Only alts the
-dashboard can't estimate, for example after an ATT update, keep the "needs a login" chip, with the reason. When an
-estimated alt is next logged in, the dashboard checks the estimate against the real numbers and shows the track record
-on the alt's hover card.
+dashboard can't estimate, for example a save from before the log began, keep the "needs a login" chip, with the
+reason. Updating ATT doesn't stop the estimates: alts last scanned with an older ATT are listed in a quiet "on older
+ATT" note instead, since their totals may be slightly off until their next login, and once a character has been
+scanned on both versions the note says how much the update changed its total. When an estimated alt is next logged
+in, the dashboard checks the estimate against the real numbers and shows the track record on the alt's hover card,
+noting when ATT was updated in between.
 
 **More views.**
 - **History:** a chart of every character's progress over time.

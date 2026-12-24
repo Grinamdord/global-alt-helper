@@ -1,7 +1,7 @@
 # PRD-002: Keep estimating alts across ATT updates
 
 **Status:** In Progress
-**Docs Updated:** false
+**Docs Updated:** 2026-12-24
 **Date:** 2026-12-23
 **Author:** Synthesized from design session with Grinamdord
 
