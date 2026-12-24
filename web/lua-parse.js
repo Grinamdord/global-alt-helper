@@ -172,9 +172,15 @@
 			// WHAT: Entries are separated by ',' or ';' and may have a trailing separator.
 			if (this.peek() === ',' || this.peek() === ';') this.pos++;
 		}
-		if (!hasKeys) return arr;
+		// WHAT: A positional nil (read as null) means "no entry" in Lua, but still takes up its index.
+		// WHY:  WoW writes a table with small, close integer keys as a list with nil gaps (Retail zones keyed by map ID:
+		//       1 = Durotar, then five nils, 7 = Mulgore). Kept as null, those gaps crashed code that expects every entry
+		//       to be a record (the Retail tab froze, 2026-12-24). Such a table becomes an object of only its real
+		//       entries, under their Lua indexes; lists without gaps stay arrays as before.
+		const hasGaps = arr.some(v => v === null);
+		if (!hasKeys && !hasGaps) return arr;
 		// WHAT: Mixed tables keep positional entries under numeric keys starting at 1, like Lua.
-		arr.forEach((v, i) => { obj[i + 1] = v; });
+		arr.forEach((v, i) => { if (v !== null) obj[i + 1] = v; });
 		return obj;
 	};
 
