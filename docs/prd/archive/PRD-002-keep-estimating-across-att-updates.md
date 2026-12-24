@@ -1,6 +1,7 @@
 # PRD-002: Keep estimating alts across ATT updates
 
-**Status:** In Progress
+**Status:** Complete
+**Completed:** 2026-12-24
 **Docs Updated:** 2026-12-24
 **Date:** 2026-12-23
 **Author:** Synthesized from design session with Grinamdord
@@ -169,5 +170,10 @@ None. The only open issue belongs to a different initiative and should stay sepa
 - Humaan-Rawrrior's total flickers between 11,186 and 11,187 without any ATT update. A size check that compared only
   consecutive snapshots would pick up noise like this, which is one reason the size is tied to a recorded version
   change.
-- The glossary and ADR-001 edits for this PRD sit on branch `att-update-rule-docs` (worktree
-  `C:\Users\mlind\Desktop\GlobalAltHelper-att-docs`), branched from master, together with this PRD.
+- The work was done on branch `prd-002-keep-estimating-across-att-updates` (first named `att-update-rule-docs`), in
+  a separate worktree, because the main folder was shared with another session.
+
+## ADR References
+
+* ADR-001: Estimate alts from the account-wide log and missing lists, not by logging in or by swapping ATT state
+  (amended 2026-12-23 for this PRD: an ATT update no longer stops an estimate; the alt is marked Older ATT)
