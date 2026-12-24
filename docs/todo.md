@@ -27,14 +27,14 @@ Ideas picked for upcoming releases (2026-12-05). Each one: what it is, and what 
       the top of the CurseForge description.
 - [x] Dashboard restart replaces a running dashboard (serve.py: exclusive port on Windows, stops the old server).
 - [x] GitHub release `v0.4.1` (both zips).
-- [ ] Upload the 0.4.1 addon zip to CurseForge (changelog covers 0.4.0 + 0.4.1) and paste the updated description.
+- [x] Upload the 0.4.1 addon zip to CurseForge (changelog covers 0.4.0 + 0.4.1) and paste the updated description.
 - [ ] Check in game: the options window's Dashboard section and `/gah dashboard` window (link box selects and copies).
 
-## 0.5.0 (2026-12-24; if CurseForge never got 0.4.1, its changelog there covers 0.4.0 to 0.5.0)
+## 0.5.0 (2026-12-24)
 - [x] Estimates for alts not logged in (PRD-001) and across ATT updates (PRD-002); accuracy track record.
 - [x] Expected kills on the hunting panel; `/gah timings`; `/gah lookcheck`; crafting page scores like GearQuest's tooltip.
 - [x] README and CurseForge description updated.
-- [ ] GitHub release `v0.5.0` (both zips).
+- [x] GitHub release `v0.5.0` (both zips).
 - [ ] Upload the 0.5.0 addon zip to CurseForge and paste the updated description.
 
 ## Next release
