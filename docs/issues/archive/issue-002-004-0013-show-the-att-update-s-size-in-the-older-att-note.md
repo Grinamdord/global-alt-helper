@@ -1,6 +1,6 @@
 # Issue #13: Show the ATT update's size in the older-ATT note
 
-**Status:** open
+**Status:** closed
 **Type:** AFK
 **PRD:** [PRD-002](docs/prd/PRD-002-keep-estimating-across-att-updates.md)
 **PRD Issue #:** 004
