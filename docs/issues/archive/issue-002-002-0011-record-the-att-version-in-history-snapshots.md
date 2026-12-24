@@ -2,7 +2,7 @@
 
 **Status:** closed
 **Type:** HITL
-**PRD:** [PRD-002](docs/prd/PRD-002-keep-estimating-across-att-updates.md)
+**PRD:** [PRD-002](docs/prd/archive/PRD-002-keep-estimating-across-att-updates.md)
 **PRD Issue #:** 002
 **GitHub:** https://github.com/Grinamdord/global-alt-helper/issues/11
 
