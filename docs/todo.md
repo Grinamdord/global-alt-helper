@@ -34,7 +34,7 @@ Ideas picked for upcoming releases (2026-12-05). Each one: what it is, and what 
 - [x] Item-scan hint on the hunting panel and Sets page; cheaper missing-list walk; `/gah timings` shows ATT's update pass
       and the outside list. Checked in game on Forever (timings lines present); Retail logout not yet measured.
 - [x] GitHub release `v0.5.3` (both zips).
-- [ ] Upload the 0.5.3 addon zip to CurseForge and paste the updated description.
+- [x] Upload the 0.5.3 addon zip to CurseForge and paste the updated description.
 
 ## 0.5.2 (2026-12-24)
 - [x] Merge item-catalog: prebuilt item catalog (#9, ADR-003) and the item scan's background retry.
