@@ -865,7 +865,12 @@
 			// WHAT: Two sibling grid cells per character: coloured name, then its scanned version (full text on hover).
 			`<span class="who" style="color:${esc(ch.color)}" title="${esc(olderAttText(ch.olderAtt))}">${esc(ch.name)}</span>` +
 			`<span class="why">ATT ${esc(ch.olderAtt.scanned)}</span>`).join('');
-		return `<span class="stale-chip older-chip" tabindex="0">${list.length} on older ATT` +
+		// WHAT: The update's size after the count when it is known (model.attUpdate, att-update.js noteText); '' otherwise.
+		// WHY:  Issue #13: tells the player how much the update moved a total, i.e. how far off the older-ATT totals may be.
+		const size = window.AttUpdate ? AttUpdate.noteText(model.attUpdate) : '';
+		// WHAT: " - " separator as in the glossary's example ("13 on older ATT - ATT 5.5.9 changed ...").
+		const sizeHtml = size ? ` - ${esc(size)}` : '';
+		return `<span class="stale-chip older-chip" tabindex="0">${list.length} on older ATT${sizeHtml}` +
 			`<span class="stale-pop older-pop"><b>Scanned with an older ATT than ${esc(newest)}; totals may be slightly off until a login:</b>${items}</span></span>`;
 	}
 

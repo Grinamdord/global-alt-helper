@@ -11,6 +11,8 @@
 	// WHAT: The estimate module (estimate.js): required in node, the page's global in the browser (loaded before this).
 	// WHY:  Stale alts show estimated numbers (PRD-001 D); the module stays standalone and testable on its own.
 	const Est = (typeof module !== 'undefined' && module.exports) ? require('./estimate.js') : root.AttEstimate;
+	// WHAT: The ATT-update-size module (att-update.js), loaded the same way. WHY: model.attUpdate feeds the older-ATT note.
+	const AttUpd = (typeof module !== 'undefined' && module.exports) ? require('./att-update.js') : root.AttUpdate;
 
 	// ------------------------------------------------------------------------------------------------
 	// Constants
@@ -641,6 +643,10 @@
 			// WHY:  PRD-002: the toolbar's "N on older ATT" note counts and lists them. Ignored characters are already
 			//       out (buildColumns), exactly as for the "needs a login" chip.
 			olderAtt: chars.filter(ch => ch.olderAtt),
+			// WHAT: The newest ATT update's size ({ from, to, character, delta, percent } or null, att-update.js), measured
+			//       on the first shown character (column order) with history on both sides of the change.
+			// WHY:  PRD-002 / issue #13: the older-ATT note says how big the update was. Shown only, never applied to totals.
+			attUpdate: AttUpd.updateSize(chars, newestAttVersion(chars)),
 			raceGroups: groups,
 			totalRow: makeRow('total', 'Total', chars, ch => ch.global),
 			sections: [
