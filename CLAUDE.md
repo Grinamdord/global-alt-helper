@@ -1,0 +1,38 @@
+# GlobalAltHelper — project rules
+
+Project-level rules for Claude, layered on the global `~/.claude/CLAUDE.md` (this file wins where they conflict).
+Each rule came from incident reports in `docs/incidents/archive/` (numbers in brackets).
+
+## Working rules (from incidents)
+
+1. **Game-facing code is untested until seen in game.** Tests stub the game, so anything that touches the client is
+   unverified until seen in game: frames and focus, events, protected or Blizzard UI calls, pasted text, and other
+   addons' APIs (ATT, GearQuest). Report such work as "untested in game" with a concrete in-game check, such as a
+   `/dump` or the exact click to try, and never report it as done from stub tests.
+   [004, 017, 019, 021, 023, 032]
+2. **New saved fields: check the dashboard's merge.** The served dashboard merges each saved file field by field
+   (`web/app.js`), so a new top-level field or record field can be dropped there. For any new saved field, check that
+   merge and test through the served page, not only `buildModel` on a parsed file. [011, 026]
+3. **Check against real data and the user's own reference.** Verify features on the user's real saved files, not only
+   synthetic fixtures (gold for level-1 characters, every class and race). Match the number the user actually compares
+   in game (ATT's Mini List, their reference addon) and the wording of the request. Look things up (Forever's race
+   list, Wowhead's Forever data, ATT's source) instead of assuming, and count from the local data before recommending
+   something. [001, 002, 005, 006, 007, 008, 012, 013, 014, 018, 022, 029, 031]
+4. **Search before naming or re-implementing.** Before registering a slash command or global, grep ATT's source and
+   the other installed addons for the name. Before writing a helper, check whether the addon already has one (for
+   example `BagContainers()` in Inventory.lua). [003, 020]
+5. **This machine is live.**
+   - Both WoW AddOns folders (`_retail_` and `_forever_`) are links to this folder's `addon/GlobalAltHelper`, so
+     changing this folder changes what the game loads. Do addon work in a worktree, and merge into this folder only
+     after the in-game check (or the issue's in-game acceptance criteria) has passed.
+   - Any run of `web/serve.py` without `--port` takes over port 8765 and stops the user's dashboard; that includes
+     `--help`. Use `--port <other> --no-browser` for checks.
+   - A check that guards a destructive step must stop it (fail the command), not just print, and closing the browser
+     tab doesn't stop the dashboard. [033, 034, 035]
+6. **Diagnosis.** Call a cause a candidate until it explains every symptom and the result has been repeated; one
+   before/after sample proves nothing for an intermittent fault. An error inside a check is never "harmless"; it means
+   the check is incomplete. Test with the real load pattern: parallel requests, a cold cache. Only report steps as done
+   if a tool call actually ran them. [015, 016, 024, 025, 028]
+7. **Releases and either/or questions.** Before any push or release, list the open pre-release items in `docs/todo.md`
+   and ask which to finish first. Phrase either/or questions by action ("ship as 0.3.0" / "ship as 0.3.1"), never
+   yes/no, and ask again when the reply fits both. [027, 030]
