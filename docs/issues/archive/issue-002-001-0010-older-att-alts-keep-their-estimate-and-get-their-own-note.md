@@ -1,6 +1,6 @@
 # Issue #10: Older-ATT alts keep their estimate and get their own note
 
-**Status:** open
+**Status:** closed
 **Type:** AFK
 **PRD:** [PRD-002](docs/prd/PRD-002-keep-estimating-across-att-updates.md)
 **PRD Issue #:** 001
