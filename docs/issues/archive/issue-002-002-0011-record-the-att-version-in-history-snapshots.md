@@ -1,6 +1,6 @@
 # Issue #11: Record the ATT version in history snapshots
 
-**Status:** open
+**Status:** closed
 **Type:** HITL
 **PRD:** [PRD-002](docs/prd/PRD-002-keep-estimating-across-att-updates.md)
 **PRD Issue #:** 002
