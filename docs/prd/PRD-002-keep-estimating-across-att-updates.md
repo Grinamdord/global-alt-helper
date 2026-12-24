@@ -117,7 +117,7 @@ An ATT update never stops an Estimate. An alt last scanned with an older ATT is 
 | ✅ | 001 | [#10](https://github.com/Grinamdord/global-alt-helper/issues/10) | Older-ATT alts keep their estimate and get their own note | — |
 | ✅ | 002 | [#11](https://github.com/Grinamdord/global-alt-helper/issues/11) | Record the ATT version in history snapshots | — |
 | ✅ | 003 | [#12](https://github.com/Grinamdord/global-alt-helper/issues/12) | Mark accuracy checks that span an ATT update | — |
-| ⬜ | 004 | [#13](https://github.com/Grinamdord/global-alt-helper/issues/13) | Show the ATT update's size in the older-ATT note | [#10](https://github.com/Grinamdord/global-alt-helper/issues/10), [#11](https://github.com/Grinamdord/global-alt-helper/issues/11) |
+| ✅ | 004 | [#13](https://github.com/Grinamdord/global-alt-helper/issues/13) | Show the ATT update's size in the older-ATT note | [#10](https://github.com/Grinamdord/global-alt-helper/issues/10), [#11](https://github.com/Grinamdord/global-alt-helper/issues/11) |
 
 ---
 
