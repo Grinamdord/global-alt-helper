@@ -118,21 +118,46 @@ check("resume: nothing to fetch", printed[#printed]:find("already saved") ~= nil
 check("resume: refreshed collected", items[103].k == 2)
 check("resume: no requests", #requested == 0)
 
--- 5. Request window: 30 uncached items -> 20 requests at once; timeouts retry, then give up.
+-- 5. Request window: 30 uncached items -> 20 requests at once. A timed-out item isn't waited for again: the main pass
+--    finishes and the background retry asks for the unanswered ones, 5 at a time, for 3 rounds.
+-- WHY: User report (2026-12-23): a friend's scan sat at 99% for so long they killed it.
+local function deadCount() local n = 0; for _ in pairs(GlobalAltHelper.itemDB.dead or {}) do n = n + 1 end; return n end
 for id = 300, 329 do item(id, "INVTYPE_HEAD", 4, nil, {}); att(id) end
 ns.ScanItemsCommand("")
 tick()
 check("window of 20", #requested == 20, #requested)
 tick()
 check("still 20 while waiting", #requested == 20, #requested)
-now = now + 9; tick()                      -- 20 time out: re-requested (try 2); no room for more
-check("timed out re-requested", #requested == 40, #requested)
-now = now + 9; tick()                      -- try 3
-now = now + 9; tick()                      -- give up on the 20; the last 10 requested
-check("rest requested after giving up", #requested == 70, #requested)
-now = now + 9; tick(); now = now + 9; tick(); now = now + 9; tick()
-check("finished with misses", printed[#printed]:find("30 the server didn't answer") ~= nil, printed[#printed])
+now = now + 7; tick()                      -- the 20 time out once: handed on, not re-requested; the last 10 requested
+check("no main-pass retry; rest requested", #requested == 30, #requested)
+check("still running while the last 10 wait", ns.ItemScanProgress().running == true)
+now = now + 7; tick()                      -- the 10 time out: main pass finished; background asks for the first 5
+check("finished without waiting", printed[#printed]:find("finished: 7 items saved, 30 the server hasn't answered yet") ~= nil, printed[#printed])
+check("background asks 5 at once", #requested == 35 and requested[31] == 300 and requested[35] == 304, #requested)
+local p5 = ns.ItemScanProgress()
+check("progress: idle, retrying 30", p5.running == false and p5.retrying == 30, tostring(p5.running) .. " " .. tostring(p5.retrying))
+check("unanswered marked dead", deadCount() == 30, deadCount())
 check("missing count saved", GlobalAltHelper.itemDB.missing == 30)
+check("ticker keeps going for the background", ticker.cancelled ~= true)
+-- WHAT: One answer arrives in the background: saved with its ATT source path, no longer dead.
+full[300] = { "Late Helm", "link", 2, 10, 5, "Armor", "Cloth", 1, "INVTYPE_HEAD", 1300, 1, 4, 1, 2, 0, 0 }
+fire("GET_ITEM_INFO_RECEIVED", 300, true)
+check("background answer saved", items[300] and items[300].n == "Late Helm" and items[300].from ~= nil)
+check("background answer not dead", GlobalAltHelper.itemDB.dead[300] == nil and GlobalAltHelper.itemDB.missing == 29)
+-- WHAT: The rest never answer: 3 rounds (30 + 29 + 29 requests), then one line and the ticker stops.
+for _ = 1, 60 do now = now + 16; tick() end
+check("background: 3 rounds of requests", #requested == 30 + 30 + 29 + 29, #requested)
+check("background done message", printed[#printed]:find("background retry done: 1 more item saved, 29 the server never answered") ~= nil, printed[#printed])
+check("background: ticker stopped", ticker.cancelled == true)
+check("still-dead remembered", deadCount() == 29 and GlobalAltHelper.itemDB.missing == 29, deadCount())
+-- WHAT: The next Update skips the main pass for dead items and retries them in the background straight away.
+requested = {}
+ns.ScanItemsCommand("")
+check("update: dead go to the background", printed[#printed]:find("29 the server didn't answer last time") ~= nil, printed[#printed])
+tick()
+check("update: only background requests", #requested == 5 and requested[1] == 301, #requested)
+ns.ScanItemsCommand("stop")
+check("stop the background retry", printed[#printed]:find("background retry stopped") ~= nil and ticker.cancelled == true, printed[#printed])
 
 -- 6. Server says an item doesn't exist: dropped straight away.
 container = {}; for k in pairs(container) do container[k] = nil end
@@ -144,12 +169,13 @@ tick()
 fire("GET_ITEM_INFO_RECEIVED", 400, false)
 tick()
 check("non-existent item finishes the scan", printed[#printed]:find("finished") ~= nil and printed[#printed]:find("1 the server") ~= nil, printed[#printed])
+check("old dead items ATT no longer lists are forgotten", deadCount() == 1 and GlobalAltHelper.itemDB.dead[400], deadCount())
 
 -- 7. Stop mid-scan, then full rescan clears.
 item(401, "INVTYPE_LEGS", 4, nil, {}); att(401)
 ns.ScanItemsCommand("")
 ns.ScanItemsCommand("stop")
-check("stopped", printed[#printed]:find("stopped") ~= nil and printed[#printed]:find("didn't answer") == nil, printed[#printed])
+check("stopped", printed[#printed]:find("stopped") ~= nil and printed[#printed]:find("hasn't answered") == nil, printed[#printed])
 ns.ScanItemsCommand("stop")
 check("stop when idle", printed[#printed]:find("No item scan") ~= nil)
 GlobalAltHelper.itemDB.items[999] = { n = "Old" }
@@ -281,5 +307,112 @@ check("lookcheck: each listed source with its state", out:find("source 8102: gam
 printed = {}
 ns.LookCheck("104")
 check("lookcheck: item without a look", printed[1] and printed[1]:find("no look") ~= nil, printed[1])
+
+-- 11. Built-in item catalog (issue #9): Update and logout fill the database from ItemCatalog.lua instead of the server.
+-- WHAT: A fresh account. 901 = in the catalog and in ATT (uncached: only the catalog can supply it); 902 = in ATT, not
+--       in the catalog (must still be fetched); 903 = in the catalog, not in ATT (skipped); 101 = already saved with
+--       its own name and k = 2 (must not be overwritten).
+ns.OnItemScanProgress = nil
+GlobalAltHelper.itemDB = { items = { [101] = { n = "Disciple's Gloves", ap = 11, k = 2 } } }
+container = {}
+att(101)
+item(901, "INVTYPE_HEAD", 4, nil, {}); att(901); looks[901] = { 91, 9101 }; owned[9101] = true
+item(902, "INVTYPE_CHEST", 4, nil, {}); att(902)
+item(903, "INVTYPE_LEGS", 4, nil, {})
+AllTheThings.SearchForFieldContainer = function() return container end
+local catalogLoads = 0
+local function catalog(locale)
+	return { addonVersion = "9.9", locale = locale, count = 3, attVersion = "5.5.8",
+		fields = { "n", "q", "e", "c", "sc", "il", "rl", "set", "ic", "ap", "src" },
+		load = function()
+			catalogLoads = catalogLoads + 1
+			return {
+				[901] = { "Cat Helm", 2, "HEAD", 4, 1, 20, 15, nil, 1901, 91, 9101 },
+				[903] = { "Cat Legs", 2, "LEGS", 4, 1, 20, 15 },
+				[101] = { "Catalog Gloves", 1, "HAND", 4, 1, 5, 1, nil, 1101, 11, 201 },
+			}
+		end }
+end
+ns.ItemCatalog = catalog("enUS")
+
+-- WHAT: Another client language: no catalog, the normal scan asks the server for 901 too.
+function GetLocale() return "deDE" end
+check("catalog: other language not offered", ns.ItemCatalogPending() == nil)
+requested = {}
+ns.ScanItemsCommand("")
+tick()
+check("catalog: other language scans normally", #requested == 2 and catalogLoads == 0, #requested)
+check("catalog: other language not seeded", GlobalAltHelper.itemDB.items[901] == nil)
+ns.ScanItemsCommand("stop")
+
+-- WHAT: enGB uses the enUS catalog: 901 saved from it with ATT's path, 902 fetched, 903 and 101 left alone.
+function GetLocale() return "enGB" end
+check("catalog: offered before loading", ns.ItemCatalogPending() == 3, ns.ItemCatalogPending())
+requested = {}
+printed = {}
+ns.ScanItemsCommand("")
+local seededLine = table.concat(printed, "\n")
+check("catalog: Update says it loaded", seededLine:find("1 items loaded from the built%-in catalog") ~= nil, seededLine)
+check("catalog: only the rest is fetched", seededLine:find("1 wearable items to fetch") ~= nil, seededLine)
+tick()
+local ci = GlobalAltHelper.itemDB.items
+check("catalog: only non-catalog item requested", #requested == 1 and requested[1] == 902, #requested)
+check("catalog: static fields saved", ci[901] and ci[901].n == "Cat Helm" and ci[901].e == "HEAD" and ci[901].il == 20 and ci[901].ic == 1901 and ci[901].src == 9101 and ci[901].set == nil)
+check("catalog: source path from this player's ATT", ci[901].from and ci[901].from[1] == "Elwynn Forest > Vendors > Some Vendor", ci[901].from and ci[901].from[1])
+check("catalog: collected state from the game", ci[901].k == 2, ci[901].k)
+check("catalog: item ATT doesn't list skipped", ci[903] == nil)
+check("catalog: saved item not overwritten", ci[101].n == "Disciple's Gloves" and ci[101].k == 2, ci[101].n)
+local stamp = GlobalAltHelper.itemDB.catalog
+check("catalog: stamped once loaded", stamp and stamp.version == "9.9" and stamp.added == 1, stamp and stamp.added)
+check("catalog: not offered again", ns.ItemCatalogPending() == nil)
+ns.ScanItemsCommand("stop")
+check("catalog: window says where items came from", ns.ItemScanProgress().fromCatalog == true)
+
+-- WHAT: The same catalog version isn't loaded again (Update or logout), even if an item went missing since.
+ci[901] = nil
+catalogLoads = 0
+fire("PLAYER_LOGOUT")
+check("catalog: once per version", ci[901] == nil and catalogLoads == 0, catalogLoads)
+
+-- WHAT: A rebuilt catalog with the same addon version but a different item count counts as new.
+ns.ItemCatalog.count = 4
+catalogLoads = 0
+fire("PLAYER_LOGOUT")
+check("catalog: rebuilt catalog loads again", ci[901] and ci[901].n == "Cat Helm" and catalogLoads == 1, catalogLoads)
+ns.ItemCatalog.count = 3
+
+-- WHAT: ATT not ready at logout (empty item list): nothing seeded, and the catalog isn't marked loaded.
+GlobalAltHelper.itemDB = nil
+local realContainer = container
+AllTheThings.SearchForFieldContainer = function() return {} end
+fire("PLAYER_LOGOUT")
+check("catalog: ATT not ready doesn't stamp", GlobalAltHelper.itemDB.catalog == nil and ns.ItemCatalogPending() == 3)
+AllTheThings.SearchForFieldContainer = function() return realContainer end
+
+-- WHAT: A player who never presses Update gets the database at their first logout, collected state included.
+GlobalAltHelper.itemDB = nil
+fire("PLAYER_LOGOUT")
+local li = GlobalAltHelper.itemDB and GlobalAltHelper.itemDB.items or {}
+check("catalog: logout seeds a fresh account", li[901] and li[901].n == "Cat Helm" and li[901].k == 2, li[901] and li[901].k)
+
+-- WHAT: A full scan ignores the catalog: everything comes from the server again.
+requested = {}
+ns.ScanItemsCommand("full")
+tick()
+-- WHAT: 901 (catalog item) is requested from the server; 101 is cached in the game so it needs no request.
+local asked = {}; for _, id in ipairs(requested) do asked[id] = true end
+check("catalog: full scan skips it", #requested == 2 and asked[901] and asked[902] and GlobalAltHelper.itemDB.catalog == nil, #requested)
+ns.ScanItemsCommand("stop")
+
+-- WHAT: A broken catalog never breaks Update or logout; the scan just runs without it.
+ns.ItemCatalog = catalog("enUS"); ns.ItemCatalog.load = function() error("bad catalog") end
+GlobalAltHelper.itemDB = nil
+check("catalog: broken one doesn't break logout", pcall(fire, "PLAYER_LOGOUT"))
+requested = {}
+check("catalog: broken one doesn't break Update", pcall(ns.ScanItemsCommand, ""))
+tick()
+check("catalog: broken one falls back to the server", #requested == 2, #requested)
+ns.ScanItemsCommand("stop")
+ns.ItemCatalog = nil
 print(passes .. " passed, " .. fails .. " failed")
 

@@ -1527,11 +1527,25 @@ local function RefreshItemScan()
 		f.scanInfo:SetText("Scanning… /reload or log out afterwards to save it.")
 	elseif p.done == 0 then
 		f.scanBar.text:SetText("Not scanned yet")
-		f.scanInfo:SetText("Takes a few minutes; you can keep playing.")
+		-- WHAT: With a usable built-in catalog the first press loads it instead of downloading (issue #9).
+		-- WHY:  Only before the first scan: for a filled database the catalog's count isn't how many it would add.
+		f.scanInfo:SetText(p.catalogPending
+			and string.format("Loads %d items from the built-in catalog; no download.", p.catalogPending)
+			or "Takes a few minutes; you can keep playing.")
+	elseif p.retrying and p.retrying > 0 then
+		-- WHAT: Main pass done, background retry still asking for the items the server didn't answer.
+		-- WHY:  User report (2026-12-23): a scan stuck near 99% looked hung. Saying it's done and what's still going on
+		--       in the background tells the player they can carry on.
+		f.scanBar.text:SetText(string.format("Done  (%d items)", p.done))
+		f.scanInfo:SetText(string.format("Retrying %d slow item%s in the background; no need to wait.",
+			p.retrying, p.retrying == 1 and "" or "s"))
 	else
 		f.scanBar.text:SetText(string.format("%d%%  (%d items)", math.floor(frac * 100), p.done))
-		f.scanInfo:SetText(string.format("%d looks collected · %s", p.looks or 0,
-			p.scannedAt and ("scanned " .. date("%Y-%m-%d %H:%M", p.scannedAt)) or "not finished: press Update"))
+		-- WHAT: Where the items came from: the last finished scan, else the built-in catalog, else an unfinished scan.
+		-- WHY:  Issue #9: a database filled only from the catalog has no scan date, but it isn't an unfinished scan.
+		local origin = (p.scannedAt and ("scanned " .. date("%Y-%m-%d %H:%M", p.scannedAt)))
+			or (p.fromCatalog and "from the built-in catalog") or "not finished: press Update"
+		f.scanInfo:SetText(string.format("%d looks collected · %s", p.looks or 0, origin))
 	end
 end
 ns.OnItemScanProgress = RefreshItemScan
@@ -1796,7 +1810,7 @@ local ADDON_VERSION = "0.5.1"
 -- WHY:  A file added by an update loads only after a full client restart, not /reload. A file on this list that
 --       didn't mark itself = the update is only half loaded, so the window says to restart. Works for any future
 --       release without a per-release "restart needed" flag. Keep in step with the .toc (build-release.ps1 checks).
-local ADDON_FILES = { "GlobalAltHelper.lua", "Inventory.lua", "Crafting.lua", "Upgrades.lua", "ItemScan.lua", "MailTasks.lua", "Kills.lua", "MissingList.lua", "VersionCheck.lua", "AltMap.lua" }
+local ADDON_FILES = { "GlobalAltHelper.lua", "Inventory.lua", "Crafting.lua", "Upgrades.lua", "ItemCatalog.lua", "ItemScan.lua", "MailTasks.lua", "Kills.lua", "MissingList.lua", "VersionCheck.lua", "AltMap.lua" }
 ns.loadedFiles = ns.loadedFiles or {}
 ns.loadedFiles["GlobalAltHelper.lua"] = true
 

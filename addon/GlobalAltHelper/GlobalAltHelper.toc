@@ -33,6 +33,7 @@ GlobalAltHelper.lua
 Inventory.lua
 Crafting.lua
 Upgrades.lua
+ItemCatalog.lua
 ItemScan.lua
 MailTasks.lua
 Kills.lua
