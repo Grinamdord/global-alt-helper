@@ -151,16 +151,9 @@
 	}
 
 	// WHAT: Compares dotted version strings numerically ("5.4.19" < "5.4.20"); non-numeric parts compare as text.
-	function compareVersions(a, b) {
-		const pa = String(a).split(/[.\-]/), pb = String(b).split(/[.\-]/);
-		for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-			const x = pa[i] || '0', y = pb[i] || '0';
-			const nx = Number(x), ny = Number(y);
-			const c = (isNaN(nx) || isNaN(ny)) ? x.localeCompare(y) : nx - ny;
-			if (c) return c;
-		}
-		return 0;
-	}
+	// WHY:  estimate.js's function, not a copy: the newest ATT version (here) and the estimate's "older than the
+	//       newest" check must use the same rule. Still exported from this module for app.js and the update notice.
+	const compareVersions = Est.compareVersions;
 
 	// WHAT: The newest ATT version any of these characters was scanned with, or null when none recorded one.
 	// WHY:  The single source for "older than the newest" (PRD-002): applyEstimates passes it to the estimate, whose
@@ -633,6 +626,10 @@
 		// WHAT: Number of distinct known expansions among zones.
 		// WHY:  The "group zones by expansion" switch is only offered when it would actually split zones (Retail).
 		const zoneExpansions = new Set([...zoneMeta.values()].filter(z => z.level === 'zone' && z.expansionID != null).map(z => z.expansionID));
+		// WHAT: The newest ATT version any shown character was scanned with, worked out once for the model.
+		// WHY:  The same value applyEstimates used (the order of chars doesn't change it); exposed so the update size and
+		//       the tests read the model's own answer instead of recomputing it.
+		const newest = newestAttVersion(chars);
 		return {
 			canGroupByExpansion: zoneExpansions.size > 1,
 			chars,
@@ -643,10 +640,12 @@
 			// WHY:  PRD-002: the toolbar's "N on older ATT" note counts and lists them. Ignored characters are already
 			//       out (buildColumns), exactly as for the "needs a login" chip.
 			olderAtt: chars.filter(ch => ch.olderAtt),
+			// WHAT: The newest ATT version any shown character was scanned with, or null (newestAttVersion).
+			newestAttVersion: newest,
 			// WHAT: The newest ATT update's size ({ from, to, character, delta, percent } or null, att-update.js), measured
 			//       on the first shown character (column order) with history on both sides of the change.
 			// WHY:  PRD-002 / issue #13: the older-ATT note says how big the update was. Shown only, never applied to totals.
-			attUpdate: AttUpd.updateSize(chars, newestAttVersion(chars)),
+			attUpdate: AttUpd.updateSize(chars, newest),
 			raceGroups: groups,
 			totalRow: makeRow('total', 'Total', chars, ch => ch.global),
 			sections: [

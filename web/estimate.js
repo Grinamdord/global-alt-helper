@@ -81,7 +81,8 @@
 	}
 
 	// WHAT: Simple dotted-version comparison ("5.5.8" < "5.5.10"); text parts compare as text.
-	// WHY:  Same rule as model.js compareVersions; repeated so the module stays standalone.
+	// WHY:  The one copy: model.js uses this function (exported below) for the newest ATT version, so "newest" and
+	//       "older than the newest" (olderAttOf) can't disagree. Kept here so this module stays standalone.
 	function compareVersions(a, b) {
 		const pa = String(a).split(/[.\-]/), pb = String(b).split(/[.\-]/);
 		for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
@@ -281,7 +282,7 @@
 		}).join(', ');
 	}
 
-	const api = { estimateCharacter, describeBreakdown, sharedLooks, KIND_KEYS, REASONS, _t: { keysOf, withAncestors, countModeOf, indexLists, sameLookSources, slotOf } };
+	const api = { estimateCharacter, describeBreakdown, sharedLooks, compareVersions, KIND_KEYS, REASONS, _t: { keysOf, withAncestors, countModeOf, indexLists, sameLookSources, slotOf } };
 	if (typeof module !== 'undefined' && module.exports) module.exports = api;
 	else root.AttEstimate = api;
 })(typeof window !== 'undefined' ? window : globalThis);

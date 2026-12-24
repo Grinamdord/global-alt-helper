@@ -109,8 +109,10 @@ if (real && real.characters) {
 	// WHAT: Every recorded version per shown character, for the log line. WHY: Shows why a size is or isn't known.
 	const recorded = rm.chars.map(c => [c.name, c.history.filter(p => p.attVersion).map(p => p.attVersion)]).filter(([, v]) => v.length);
 	eq('real: size is null or well formed', rm.attUpdate === null || (typeof rm.attUpdate.delta === 'number' && !!rm.attUpdate.from), true);
-	// WHAT: The newest scanned ATT version among the shown characters (same rule as model.js newestAttVersion).
-	const newest = rm.chars.map(c => c.raw.attVersion).filter(Boolean).reduce((a, b) => (a && M.compareVersions(a, b) >= 0 ? a : b), null);
+	// WHAT: The model's own newest ATT version among the shown characters (model.newestAttVersion).
+	// WHY:  Reads the value the update size was measured against, instead of recomputing it here.
+	const newest = rm.newestAttVersion;
+	eq('real: model exposes the newest ATT version', newest === null || typeof newest === 'string', true);
 	console.log(`real: newest ATT ${newest}; recorded versions: ` +
 		(recorded.map(([n, v]) => `${n} ${v.join(' > ')}`).join(', ') || 'none') +
 		`; update size: ${rm.attUpdate ? U.noteText(rm.attUpdate) : 'none'}`);
