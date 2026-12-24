@@ -156,8 +156,8 @@
 	}
 
 	// WHAT: The newest ATT version any of these characters was scanned with, or null when none recorded one.
-	// WHY:  One rule for "ATT updated since its scan", shared by the staleness chip (markStale) and the estimate's block
-	//       reason (applyEstimates), so the two can't disagree.
+	// WHY:  The single source for "older than the newest" (PRD-002): applyEstimates passes it to the estimate, whose
+	//       Older ATT flag feeds the older-ATT note and name marker, so every place that shows it agrees.
 	function newestAttVersion(chars) {
 		const versions = chars.map(ch => ch.raw.attVersion).filter(Boolean);
 		return versions.length ? versions.reduce((a, b) => compareVersions(a, b) >= 0 ? a : b) : null;
@@ -203,11 +203,11 @@
 
 	// WHAT: Sets ch.stale = { reasons: [...] } (or null) on each character: does its column probably need a login?
 	// WHY:  Logging into every alt just to refresh is tedious (user). An alt's numbers only change without playing it
-	//       when (a) something account-wide (appearance, recipe, mount...) was collected on another character, or
-	//       (b) ATT updated its database. (a) = the account's account-wide count grew since this character's save,
-	//       compared only among characters from the same file (= same WoW account). (b) = scanned with an older ATT
-	//       than the newest version seen. Entries saved before the addon recorded these fields can't be checked and say
+	//       when something account-wide (appearance, recipe, mount...) was collected on another character: the
+	//       account's account-wide count grew since this character's save, compared only among characters from the same
+	//       file (= same WoW account). Entries saved before the addon recorded these fields can't be checked and say
 	//       so. "Stale" means "may be out of date": only the game knows whether a new appearance is usable by this alt.
+	//       An ATT update is not a staleness reason (PRD-002): the estimate's Older ATT flag covers it (applyEstimates).
 	function markStale(chars, awLogs = {}) {
 		const bySrc = new Map();
 		for (const ch of chars) {
@@ -215,7 +215,6 @@
 			if (!bySrc.has(src)) bySrc.set(src, []);
 			bySrc.get(src).push(ch);
 		}
-		const newestVersion = newestAttVersion(chars);
 		for (const [src, group] of bySrc) {
 			const counts = group.map(ch => ch.raw.accountWide).filter(n => typeof n === 'number');
 			const maxCount = counts.length ? Math.max(...counts) : null;
@@ -241,9 +240,6 @@
 					const n = maxCount - own;
 					reasons.push({ kind: 'account', gain: n, text: `${n} account-wide collection${n === 1 ? '' : 's'} (appearances, recipes, mounts…) made on other characters since its last save (any armour/weapon type; log in once to check only what it can use)` });
 				}
-				if (newestVersion && ch.raw.attVersion && compareVersions(ch.raw.attVersion, newestVersion) < 0) {
-					reasons.push({ kind: 'version', text: `Scanned with ATT ${ch.raw.attVersion}; ATT ${newestVersion} is now installed` });
-				}
 				ch.stale = reasons.length ? { reasons } : null;
 			}
 		}
@@ -252,7 +248,8 @@
 	// WHAT: Runs the estimate (estimate.js) for every shown character with its own WoW account's log, and updates
 	//       staleness to match: ch.estimate = the module's result; ch.global = estimated overall progress; an estimable
 	//       character no longer "needs a login" (ch.stale = null); a stale one that can't be estimated keeps its reasons
-	//       and gets ch.stale.blocked = { reason, short, text } (why it can't be estimated).
+	//       and gets ch.stale.blocked = { reason, short, text } (why it can't be estimated). ch.olderAtt = the estimate's
+	//       Older ATT flag ({ scanned, newest } or null), set estimable or not.
 	// WHY:  PRD-001 D: the Table, totals and the All characters column use estimated progress for estimable stale alts,
 	//       and the "needs a login" chip lists only the alts the dashboard can't estimate. Ignored characters never get
 	//       here (buildColumns drops them first), exactly as for staleness. History (ch.history) is never touched.
@@ -264,6 +261,8 @@
 		for (const ch of chars) {
 			const est = Est.estimateCharacter(ch.raw, awLogs[ch.raw._src || ''] || null, { newestAttVersion: newest, shared });
 			ch.estimate = est;
+			// WHAT: Copy the Older ATT flag onto the character. WHY: The note, name marker and hover card read it there.
+			ch.olderAtt = est.olderAtt;
 			if (est.estimable) {
 				// WHAT: Account-wide collections it can't use simply don't match its lists, so it is current as estimated.
 				ch.stale = null;
@@ -633,6 +632,10 @@
 			// WHAT: Gold held by ignored (hidden) characters: [{ name, gold }], gold null when none is saved yet.
 			// WHY:  User: a bank alt is hidden from the table but its money still belongs in the gold total.
 			hiddenGold: hiddenGold(data),
+			// WHAT: The shown characters on an older ATT than the newest (ch.olderAtt), in column order.
+			// WHY:  PRD-002: the toolbar's "N on older ATT" note counts and lists them. Ignored characters are already
+			//       out (buildColumns), exactly as for the "needs a login" chip.
+			olderAtt: chars.filter(ch => ch.olderAtt),
 			raceGroups: groups,
 			totalRow: makeRow('total', 'Total', chars, ch => ch.global),
 			sections: [

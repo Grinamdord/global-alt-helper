@@ -1,7 +1,8 @@
 // Tests: estimating stale alts from the account-wide log (web/estimate.js) and the Table's use of it (web/model.js):
 // matched / unmatched entries, sub-zone > zone > continent propagation, instance and profession rows, every
 // not-estimable reason, ignored characters, a second WoW account's log, totals unchanged, history untouched, the
-// "needs a login" list. Plus a --real pass: no estimated row's progress exceeds its total.
+// "needs a login" list, the Older ATT flag and list (PRD-002). Plus a --real pass: no estimated row's progress exceeds
+// its total, and no alt is stale only because of its ATT version.
 // Usage: node tests/js/test-estimate.js (real-data pass: node tests/run-all.js --real)
 const E = require('../../web/estimate.js');
 const M = require('../../web/model.js');
@@ -144,7 +145,29 @@ eq('zone loop stops', E._t.withAncestors('z:1', { 1: { parentMapID: 2 }, 2: { pa
 const reasonOf = (raw, log, opts) => { const x = E.estimateCharacter(raw, log, opts); return [x.estimable, x.reason, x.overall]; };
 eq('bulk entry since the save', reasonOf(makeChar(), LOG([ent(2000, 'Transmog', 333), { ts: 2000, bulk: 400 }]), {}), [false, 'bulk', 0]);
 eq('bulk entry before the save is fine', reasonOf(makeChar(), LOG([{ ts: 900, bulk: 400 }]), {})[0], true);
-eq('older ATT than the newest', reasonOf(makeChar({ attVersion: '5.5.7' }), LOG([ent(2000, 'Transmog', 333)]), { newestAttVersion: '5.5.8' }), [false, 'version', 0]);
+// WHAT: An older ATT never blocks (PRD-002): same gains as on the newest version, plus the Older ATT flag.
+const OLD_OPTS = { newestAttVersion: '5.5.8' };
+const olderLog = () => LOG([ent(2000, 'Transmog', 333)]);
+r = E.estimateCharacter(makeChar({ attVersion: '5.5.7' }), olderLog(), OLD_OPTS);
+const rNewest = E.estimateCharacter(makeChar(), olderLog(), OLD_OPTS);
+eq('older ATT is estimated', [r.estimable, r.reason, r.overall], [true, null, 1]);
+eq('older ATT: same gains as on the newest version', [r.rows, r.breakdown, r.collectedKeys], [rNewest.rows, rNewest.breakdown, rNewest.collectedKeys]);
+eq('older ATT flag carries scanned and newest version', r.olderAtt, { scanned: '5.5.7', newest: '5.5.8' });
+eq('newest version: no flag', rNewest.olderAtt, null);
+eq('newer than the given newest: no flag', E.estimateCharacter(makeChar({ attVersion: '5.5.10' }), olderLog(), OLD_OPTS).olderAtt, null);
+eq('no version recorded: no flag, still estimated', (x => [x.estimable, x.olderAtt])(E.estimateCharacter(makeChar({ attVersion: undefined }), olderLog(), OLD_OPTS)), [true, null]);
+eq('no newest version known: no flag', E.estimateCharacter(makeChar({ attVersion: '5.5.7' }), olderLog(), {}).olderAtt, null);
+eq('older ATT with a non-numeric part (5.5.0a < 5.5.9)', E.estimateCharacter(makeChar({ attVersion: '5.5.0a' }), olderLog(), { newestAttVersion: '5.5.9' }).olderAtt, { scanned: '5.5.0a', newest: '5.5.9' });
+eq('no version reason is left', Object.keys(E.REASONS).includes('version'), false);
+// WHAT: Every other block reason still blocks an older-ATT alt, and the flag is still set on the blocked result.
+// WHY:  Issue #10: an alt both on an older ATT and unestimable for another reason stays in the "need a login" chip.
+const oldChar = over => makeChar(Object.assign({ attVersion: '5.5.7' }, over));
+const blockedOld = (raw, log) => { const x = E.estimateCharacter(raw, log, OLD_OPTS); return [x.estimable, x.reason, x.overall, !!x.olderAtt]; };
+eq('older ATT + no log', blockedOld(oldChar(), null), [false, 'no-log', 0, true]);
+eq('older ATT + saved before the log', blockedOld(oldChar({ lastUpdated: 400 }), olderLog()), [false, 'before-log', 0, true]);
+eq('older ATT + no lists', blockedOld(oldChar({ missing: undefined }), olderLog()), [false, 'no-lists', 0, true]);
+eq('older ATT + no filters', blockedOld(oldChar({ filters: undefined }), olderLog()), [false, 'no-filters', 0, true]);
+eq('older ATT + bulk entry', blockedOld(oldChar(), LOG([ent(2000, 'Transmog', 333), { ts: 2000, bulk: 400 }])), [false, 'bulk', 0, true]);
 eq('same ATT version is fine', reasonOf(makeChar(), LOG([]), { newestAttVersion: '5.5.8' })[0], true);
 eq('save older than the log start', reasonOf(makeChar({ lastUpdated: 400 }), LOG([ent(2000, 'Transmog', 333)]), {}), [false, 'before-log', 0]);
 eq('no missing lists', reasonOf(makeChar({ missing: undefined }), LOG([]), {}), [false, 'no-lists', 0]);
@@ -156,14 +179,17 @@ eq('reason text present', typeof E.estimateCharacter(makeChar(), null, {}).reaso
 // Model: the Table uses estimates
 // ------------------------------------------------------------------------------------------------
 
-// WHAT: Account A (file a): an estimable stale alt, a non-estimable one (older ATT) and an ignored bank alt whose own
-//       collection (logged at 2000) raises the others. Account B (file b) logs v:111 for its own characters only.
+// WHAT: Account A (file a): an estimable stale alt, an older-ATT one (still estimable, PRD-002), one on an older ATT
+//       that can't be estimated for another reason (no missing lists), and an ignored bank alt, also on an older ATT,
+//       whose own collection (logged at 2000) raises the others. Account B (file b) logs v:111 for its own characters
+//       only.
 const data = {
 	ignored: { 'Bank-Realm': true },
 	characters: {
 		'Alt-Realm': Object.assign(makeChar({ name: 'Alt' }), { _src: 'a' }),
 		'Old-Realm': Object.assign(makeChar({ name: 'Old', attVersion: '5.5.7', lastUpdated: 1500 }), { _src: 'a' }),
-		'Bank-Realm': Object.assign(makeChar({ name: 'Bank', lastUpdated: 2000 }), { _src: 'a' }),
+		'Both-Realm': Object.assign(makeChar({ name: 'Both', attVersion: '5.5.7', lastUpdated: 1500, missing: undefined }), { _src: 'a' }),
+		'Bank-Realm': Object.assign(makeChar({ name: 'Bank', attVersion: '5.5.6', lastUpdated: 2000 }), { _src: 'a' }),
 		'Fresh-Realm': Object.assign(makeChar({ name: 'Fresh', lastUpdated: 2000 }), { _src: 'a' }),
 		'Other-Realm': Object.assign(makeChar({ name: 'Other', lastUpdated: 1200 }), { _src: 'b' }),
 	},
@@ -183,7 +209,7 @@ const zoneRow = id => {
 	}
 	return null;
 };
-const alt = byName('Alt'), old = byName('Old'), other = byName('Other'), fresh = byName('Fresh');
+const alt = byName('Alt'), old = byName('Old'), both = byName('Both'), other = byName('Other'), fresh = byName('Fresh');
 eq('ignored character is not a column', byName('Bank'), -1);
 // WHAT: Alt gains v:333 (sub-sub-zone 3) and pet 7 (sub-zone 2): zone 3 +1, zone 2 +2, zone 1 +2, continent +2.
 // WHAT: The Table shows one sub-zone level under each zone, so sub-sub-zone 3's gain is checked on the estimate itself.
@@ -193,12 +219,20 @@ eq('estimated cell keeps saved + gain', zoneRow(1).cells[alt].est.saved + '+' + 
 eq('totals unchanged', [2, 1, 9].map(id => zoneRow(id).cells[alt].total), [20, 100, 500]);
 eq('overall estimated (Total row)', [model.totalRow.cells[alt].progress, model.totalRow.cells[alt].total, !!model.totalRow.cells[alt].est], [102, 1000, true]);
 eq('saved overall kept', model.chars[alt].savedGlobal.progress, 100);
-eq('All characters column sums estimated cells and is marked', [zoneRow(1).total.progress, !!zoneRow(1).total.est], [12 + 10 + 10 + 11, true]);
+eq('All characters column sums estimated cells and is marked', [zoneRow(1).total.progress, !!zoneRow(1).total.est], [12 + 12 + 10 + 10 + 11, true]); // Alt, Old (older ATT, estimated), Both, Fresh, Other
 eq('estimable stale alt no longer needs a login', model.chars[alt].stale, null);
 eq('history untouched', model.chars[alt].history.map(s => s.progress), [100]);
-// WHAT: Old (older ATT) is not estimated and keeps its "needs a login" flag with the reason.
-eq('non-estimable alt keeps saved numbers', [zoneRow(1).cells[old].progress, !!zoneRow(1).cells[old].est], [10, false]);
-eq('non-estimable alt is stale with its reason', model.chars[old].stale && model.chars[old].stale.blocked.reason, 'version');
+// WHAT: Old (older ATT, saved at 1500) is estimated like Alt (v:333 + pet 7 logged at 2000), no longer stale, flagged.
+eq('older-ATT alt is estimated', [[2, 1, 9].map(id => zoneRow(id).cells[old].progress), !!zoneRow(1).cells[old].est], [[7, 12, 52], true]);
+eq('older-ATT alt no longer needs a login', model.chars[old].stale, null);
+eq('older-ATT alt is flagged', model.chars[old].olderAtt, { scanned: '5.5.7', newest: '5.5.8' });
+eq('newest-ATT alt is not flagged', [model.chars[alt].olderAtt, model.chars[fresh].olderAtt], [null, null]);
+// WHAT: Both (older ATT + no missing lists) is not estimated and keeps its "needs a login" flag with the other reason.
+eq('non-estimable alt keeps saved numbers', [zoneRow(1).cells[both].progress, !!zoneRow(1).cells[both].est], [10, false]);
+eq('non-estimable alt is stale with its reason', model.chars[both].stale && model.chars[both].stale.blocked.reason, 'no-lists');
+eq('no staleness reason for the ATT version', model.chars.flatMap(ch => ch.stale ? ch.stale.reasons.map(x => x.kind) : []).includes('version'), false);
+// WHAT: The older-ATT list = shown characters on an older ATT, estimable or not; the ignored Bank (5.5.6) is left out.
+eq('older-ATT list', model.olderAtt.map(ch => ch.name).sort(), ['Both', 'Old']);
 // WHAT: Fresh saved after the log entries: nothing to add, not stale, not marked.
 eq('up-to-date alt unchanged', [zoneRow(1).cells[fresh].progress, !!zoneRow(1).cells[fresh].est, model.chars[fresh].stale], [10, false, null]);
 // WHAT: Other (account b) gains only from b's log (v:111 on zone 1 and dungeon 50), never from a's v:333 / pet 7.
@@ -212,13 +246,13 @@ const mProf = M.buildModel(dataProf, 'continent', 'name');
 const prim = mProf.sections[2].rows[0];
 eq('profession cell estimated', [prim.cells[mProf.chars.findIndex(c => c.name === 'Alt')].progress, prim.cells[mProf.chars.findIndex(c => c.name === 'Alt')].skillID], [4, 197]);
 // WHAT: The "needs a login" list = characters still stale = only the non-estimable ones.
-eq('needs-a-login list', model.chars.filter(ch => ch.stale).map(ch => ch.name), ['Old']);
+eq('needs-a-login list', model.chars.filter(ch => ch.stale).map(ch => ch.name), ['Both']);
 // WHAT: The chip's wording for what other characters collected ("1 appearance, 1 pet"), plus a bulk entry's part.
 // WHY:  Pins the words before model.js's staleness text and estimate.js's breakdown share one word list.
-eq('staleness reason words', model.chars[old].stale.reasons[0].text, 'New on other characters since its last save, usable by this one: 1 appearance, 1 pet');
+eq('staleness reason words', model.chars[both].stale.reasons[0].text, 'New on other characters since its last save, usable by this one: 1 appearance, 1 pet');
 const dataBulk = JSON.parse(JSON.stringify(data));
 dataBulk.awLogs.a.entries.push(ent(2100, 'Heirlooms', 5), ent(2100, 'Heirlooms', 6), { ts: 2200, bulk: 40 });
-eq('staleness reason words with heirlooms and a bulk entry', M.buildModel(dataBulk, 'continent', 'name').chars.find(c => c.name === 'Old').stale.reasons[0].text,
+eq('staleness reason words with heirlooms and a bulk entry', M.buildModel(dataBulk, 'continent', 'name').chars.find(c => c.name === 'Both').stale.reasons[0].text,
 	'New on other characters since its last save, usable by this one: 2 heirlooms, 1 appearance, 1 pet, 40 items from an ATT refresh');
 
 // ------------------------------------------------------------------------------------------------
@@ -246,8 +280,19 @@ if (real && real.characters) {
 	}
 	eq('real: no estimated row exceeds its total', over, []);
 	const est = rm.chars.filter(ch => ch.estimate && ch.estimate.estimable && ch.estimate.overall > 0);
+	// WHAT: No alt is stale only because of its ATT version: no 'version' staleness reason, and every older-ATT alt that
+	//       still needs a login has another block reason (PRD-002 / issue #10).
+	// WHY:  The real file has characters on several ATT versions (5.5.9, 5.5.8, 5.5.0a when this was written).
+	const staleByVersion = rm.chars.filter(ch => ch.stale && (ch.stale.reasons.some(x => x.kind === 'version') || (ch.olderAtt && !ch.stale.blocked)))
+		.map(ch => ch.name);
+	eq('real: no alt is stale only because of its ATT version', staleByVersion, []);
+	eq('real: older-ATT list matches the flags', rm.olderAtt.length, rm.chars.filter(ch => ch.olderAtt).length);
+	// WHAT: The older-ATT count per scanned version, for the log line below.
+	const byVersion = {};
+	for (const ch of rm.olderAtt) byVersion[ch.olderAtt.scanned] = (byVersion[ch.olderAtt.scanned] || 0) + 1;
 	console.log(`real: ${rm.chars.length} shown characters, ${est.length} estimated with gains, ${cellsChecked} estimated cells checked; ` +
-		`needs a login: ${rm.chars.filter(ch => ch.stale).length}`);
+		`needs a login: ${rm.chars.filter(ch => ch.stale).length}; on older ATT: ${rm.olderAtt.length}` +
+		(rm.olderAtt.length ? ` (newest ${rm.olderAtt[0].olderAtt.newest}; ${Object.entries(byVersion).map(([v, n]) => `${n} on ${v}`).join(', ')})` : ''));
 	for (const ch of est) console.log(`real:   ${ch.name}: +${ch.estimate.overall} overall (${E.describeBreakdown(ch.estimate.breakdown)}), ${ch.estimate.unmatched} log entries on no list`);
 	for (const ch of rm.chars.filter(c => c.stale)) console.log(`real:   needs a login: ${ch.name} (${ch.stale.blocked ? ch.stale.blocked.short : 'no block reason'})`);
 }

@@ -52,7 +52,9 @@
 		'before-log': ['saved before the log', 'Saved before the account-wide log began, so what other characters collected since is unknown.'],
 		'no-lists': ['no lists saved', 'No missing lists saved for it yet (log it in and out once with this addon version).'],
 		'no-filters': ['no filters saved', 'Its ATT filters were not saved yet (log it in and out once with this addon version).'],
-		'version': ['ATT updated', 'Scanned with an older ATT than the one now installed; its totals may have changed.'],
+		// WHAT: No 'version' reason: an older ATT is a flag on the result (olderAttOf), never a block.
+		// WHY:  ADR-001 amended 2026-12-23 / PRD-002: an ATT update changes totals slightly, not which things an alt
+		//       has collected, so the gains stay right and the alt is still estimated.
 		'bulk': ['ATT refresh', 'An ATT refresh on another character logged too many collections to list them one by one.'],
 	};
 
@@ -93,18 +95,26 @@
 
 	// WHAT: The first reason this character can't be estimated, or null when it can. `since` = log entries newer than
 	//       its save.
-	// WHY:  Order = most fundamental first, so the chip names the one thing a login would fix.
-	function blockReason(raw, log, since, newestAttVersion) {
+	// WHY:  Order = most fundamental first, so the chip names the one thing a login would fix. The ATT version is not
+	//       a reason (see olderAttOf).
+	function blockReason(raw, log, since) {
 		if (!log) return 'no-log';
 		const saved = raw.lastUpdated || 0;
 		if (typeof log.start !== 'number' || saved < log.start) return 'before-log';
 		if (!raw.missing || typeof raw.missing !== 'object') return 'no-lists';
 		if (!raw.filters) return 'no-filters';
-		// WHAT: Older ATT than the newest any character was scanned with (or no version recorded while one is known).
-		// WHY:  An ATT update can change totals and lists, which the log can't account for (PRD-001 out of scope).
-		if (newestAttVersion && (!raw.attVersion || compareVersions(raw.attVersion, newestAttVersion) < 0)) return 'version';
 		if (since.some(e => e.bulk)) return 'bulk';
 		return null;
+	}
+
+	// WHAT: { scanned, newest } when the character was scanned with an older ATT than the newest any shown character
+	//       was scanned with; null otherwise (same version, newer, or no version recorded on either side).
+	// WHY:  PRD-002: such an alt is estimated but marked Older ATT, because its totals may be slightly off until its
+	//       next login. A save with no recorded version isn't known to be older, so it isn't flagged (the rule
+	//       model.js markStale used for its "ATT updated" signal before this flag replaced it).
+	function olderAttOf(raw, newestAttVersion) {
+		if (!newestAttVersion || !raw.attVersion) return null;
+		return compareVersions(raw.attVersion, newestAttVersion) < 0 ? { scanned: raw.attVersion, newest: newestAttVersion } : null;
 	}
 
 	// WHAT: Map thing key -> the rows ('z:<id>' etc.) whose own missing list holds it, once per list it's on; 'o' for
@@ -190,18 +200,22 @@
 	//   opts = { newestAttVersion, countMode, shared } (the newest ATT version any shown character was scanned with; the
 	//          count mode 'unique' / 'completionist', read from the saved mode text when not given; the shared-look
 	//          index from sharedLooks, used in Unique mode only)
-	// Returns { estimable, reason, reasonShort, reasonText, countMode, rows, rowKinds, overall, collectedKeys, keyLists,
-	//           breakdown, matched, unmatched }. rows/rowKinds/breakdown are plain objects; gains are 0 when not estimable.
-	//           keyLists = { thing key: [the lists it was on: 'z:1429', 'i:36', 'p:171', 'o'] } (accuracy.js checks them).
+	// Returns { estimable, reason, reasonShort, reasonText, olderAtt, countMode, rows, rowKinds, overall, collectedKeys,
+	//           keyLists, breakdown, matched, unmatched }. rows/rowKinds/breakdown are plain objects; gains are 0 when not
+	//           estimable. keyLists = { thing key: [the lists it was on: 'z:1429', 'i:36', 'p:171', 'o'] } (accuracy.js
+	//           checks them). olderAtt = { scanned, newest } or null (olderAttOf), set whether or not it is estimable.
 	function estimateCharacter(raw, log, opts) {
 		const o = opts || {};
 		const r = raw || {};
 		const saved = r.lastUpdated || 0;
 		// WHAT: Entries collected after this character's save (its own collections share its save time, so they're out).
 		const since = log ? asList(log.entries).filter(e => e && typeof e.ts === 'number' && e.ts > saved) : [];
-		const reason = blockReason(r, log, since, o.newestAttVersion);
+		const reason = blockReason(r, log, since);
 		const result = {
 			estimable: !reason, reason, reasonShort: reason ? REASONS[reason][0] : null, reasonText: reason ? REASONS[reason][1] : null,
+			// WHAT: The Older ATT flag, independent of the block reason.
+			// WHY:  An alt both on an older ATT and blocked for another reason is still listed in the older-ATT note.
+			olderAtt: olderAttOf(r, o.newestAttVersion),
 			countMode: o.countMode || countModeOf(r.mode), rows: {}, rowKinds: {}, overall: 0, collectedKeys: [], keyLists: {}, breakdown: {},
 			matched: 0, unmatched: 0,
 		};
