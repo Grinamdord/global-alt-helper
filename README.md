@@ -172,7 +172,7 @@ Third-party content, not covered by the MIT license:
 | `/gah forget [Name-Realm]` | Delete a character's saved data |
 | `/gah import` | Paste the mail plan from the dashboard's Storage page ("Copy for game") |
 | `/gah mail` | Show or hide this character's mail checklist (it also opens by itself at a mailbox, with an **Alts** button to fill in the recipient) |
-| `/gah scanitems [stop\|status\|full]` | Scan every item ATT knows for the Sets and Weapons pages (`full` redoes everything). On an English client the first scan loads the addon's built-in item catalog instead of asking the server, and only fetches what the catalog lacks. Items the server is slow to answer are retried in the background. |
+| `/gah scanitems [stop\|status\|full]` | Scan every item ATT knows for the Sets and Weapons pages (`full` redoes everything). On an English WoW: Forever client the first scan loads the addon's built-in item catalog instead of asking the server, and only fetches what the catalog lacks. Items the server is slow to answer are retried in the background. |
 | `/gah lookcheck <itemID>` | Show what the game says about one item's look (its sources and which are collected) and which saved items share it |
 | `/gah crafters` | List your saved crafters: each one's professions, skill and number of known recipes |
 | `/gah timings` | How much of the last loading screen and logout this addon took (its code, reading its saved file, its startup work, the logout save) |
