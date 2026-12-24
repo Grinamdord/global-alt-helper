@@ -30,6 +30,12 @@ Ideas picked for upcoming releases (2026-12-05). Each one: what it is, and what 
 - [x] Upload the 0.4.1 addon zip to CurseForge (changelog covers 0.4.0 + 0.4.1) and paste the updated description.
 - [ ] Check in game: the options window's Dashboard section and `/gah dashboard` window (link box selects and copies).
 
+## 0.5.3 (2026-12-24)
+- [x] Item-scan hint on the hunting panel and Sets page; cheaper missing-list walk; `/gah timings` shows ATT's update pass
+      and the outside list. Checked in game on Forever (timings lines present); Retail logout not yet measured.
+- [ ] GitHub release `v0.5.3` (both zips).
+- [ ] Upload the 0.5.3 addon zip to CurseForge and paste the updated description.
+
 ## 0.5.2 (2026-12-24)
 - [x] Merge item-catalog: prebuilt item catalog (#9, ADR-003) and the item scan's background retry.
 - [x] Check in game on a full restart: Update fills the item list from the catalog without server requests; the options window offers the catalog and then says "from the built-in catalog"; Sets, hunting and crafting pages look right (issue #9's two open criteria).

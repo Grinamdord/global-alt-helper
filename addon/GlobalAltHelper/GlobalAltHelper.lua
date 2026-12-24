@@ -1808,7 +1808,7 @@ end
 -- WHAT: This code's version. Keep equal to the .toc's "## Version" (tools/build-release.ps1 checks).
 -- WHY:  WoW reads .toc files only at client start: after an update and a /reload, the game's metadata still reports
 --       the old version while the new code runs, so the code carries its own.
-local ADDON_VERSION = "0.5.2"
+local ADDON_VERSION = "0.5.3"
 
 -- WHAT: Every Lua file the .toc lists; each marks itself in ns.loadedFiles.
 -- WHY:  A file added by an update loads only after a full client restart, not /reload. A file on this list that
@@ -1820,6 +1820,10 @@ ns.loadedFiles["GlobalAltHelper.lua"] = true
 
 -- WHAT: Change notes per version, newest first: { version, { line, ... } }.
 local CHANGES = {
+	{ "0.5.3", {
+		"Dashboard: when AllTheThings is newer than your last item scan, the hunting panel and the Sets page say so; press Update in the addon's window to add the items it brought.",
+		"Logout: the missing lists are built with less work, and /gah timings now also shows ATT's own update pass and the outside-any-row list's share.",
+	} },
 	{ "0.5.2", {
 		"Built-in item catalog (WoW: Forever, English clients): the Sets and Weapons pages' item list now comes with the addon, so the first Update fills it straight away without asking the server; Update then only fetches items the catalog doesn't have. Needs a full game restart (new file).",
 		"Item scan: it no longer sits at 99%. Items the server is slow to answer are retried in the background while you play; the window says \"Done\" and how many are still being retried.",

@@ -28,7 +28,7 @@ AllTheThings shows the character you're logged in on. Global Alt Helper saves ea
 - **Every weapon, shield and off-hand look**, collected or not, with a filter for what each class can use. Items that share a look are grouped, since you only need one of them.
 - **Filters** for character, quality, level, set bonus, completed / not completed, and a search box.
 - **Counts like your ATT.** In ATT's Unique mode (the default), items that share a look count once; in Completionist mode ("+Sources"), each item counts. The dashboard follows whichever your ATT uses.
-- **Hunting lists per zone and dungeon.** A 🎯 marker next to a zone or dungeon in the main table shows how many looks are still to collect there from drops and rare mobs. Click it for the list grouped by the mob to kill, each with a map of where it spawns, a TomTom `/way` line to copy, and how many of that mob you've killed and how often it dropped what you need (the addon counts the mobs you loot), plus Wowhead's drop chance as expected kills ("about 1 in 23 kills").
+- **Hunting lists per zone and dungeon.** A 🎯 marker next to a zone or dungeon in the main table shows how many looks are still to collect there from drops and rare mobs. Click it for the list grouped by the mob to kill, each with a map of where it spawns, a TomTom `/way` line to copy, and how many of that mob you've killed and how often it dropped what you need (the addon counts the mobs you loot), plus Wowhead's drop chance as expected kills ("about 1 in 23 kills"). After an AllTheThings update, the list tells you when to press Update so new items show up.
 
 ### 3D preview (WoW: Forever)
 
