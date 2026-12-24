@@ -34,7 +34,7 @@ Ideas picked for upcoming releases (2026-12-05). Each one: what it is, and what 
 - [x] Merge item-catalog: prebuilt item catalog (#9, ADR-003) and the item scan's background retry.
 - [x] Check in game on a full restart: Update fills the item list from the catalog without server requests; the options window offers the catalog and then says "from the built-in catalog"; Sets, hunting and crafting pages look right (issue #9's two open criteria).
 - [x] GitHub release `v0.5.2` (both zips).
-- [ ] Upload the 0.5.2 addon zip to CurseForge.
+- [x] Upload the 0.5.2 addon zip to CurseForge.
 
 ## 0.5.1 (2026-12-24)
 - [x] Fix: the dashboard's Retail tab froze (lua-parse kept nil gaps in Retail zone lists as null).
