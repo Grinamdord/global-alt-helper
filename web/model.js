@@ -115,7 +115,12 @@
 			.filter(s => s && typeof s.t === 'number' && (typeof s.ts === 'number' || typeof s.d === 'string'))
 			.map(s => {
 				const t = typeof s.ts === 'number' ? s.ts * 1000 : new Date(s.d + 'T00:00:00').getTime();
-				return { t, progress: s.p || 0, total: s.t, percent: percent(s.p || 0, s.t) };
+				const point = { t, progress: s.p || 0, total: s.t, percent: percent(s.p || 0, s.t) };
+				// WHAT: The ATT version the addon recorded on this snapshot (`v`), only on snapshots where it changed.
+				// WHY:  PRD-002: measuring an ATT update's size needs the snapshots on each side of a version change.
+				//       Named attVersion here because the History chart already uses `v` for its plotted values.
+				if (typeof s.v === 'string') point.attVersion = s.v;
+				return point;
 			})
 			.sort((a, b) => a.t - b.t);
 	}

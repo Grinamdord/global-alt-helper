@@ -193,7 +193,11 @@ const data = {
 		'Fresh-Realm': Object.assign(makeChar({ name: 'Fresh', lastUpdated: 2000 }), { _src: 'a' }),
 		'Other-Realm': Object.assign(makeChar({ name: 'Other', lastUpdated: 1200 }), { _src: 'b' }),
 	},
-	history: { 'Alt-Realm': [{ ts: 1000, p: 100, t: 1000 }] },
+	// WHAT: Old's history records the ATT version only where it changed (5.5.6, then 5.5.7), out of order on purpose.
+	history: {
+		'Alt-Realm': [{ ts: 1000, p: 100, t: 1000 }],
+		'Old-Realm': [{ ts: 1500, p: 100, t: 1010, v: '5.5.7' }, { ts: 900, p: 90, t: 1000, v: '5.5.6' }, { ts: 950, p: 95, t: 1000 }],
+	},
 	awLogs: {
 		a: LOG([ent(2000, 'Transmog', 333), ent(2000, 'BattlePets', 7)]),
 		b: LOG([ent(1300, 'Transmog', 111)]),
@@ -217,6 +221,13 @@ eq('sub-sub-zone gain in the estimate', model.chars[alt].estimate.rows['z:3'], 1
 eq('estimated zone cells', [2, 1, 9].map(id => zoneRow(id).cells[alt].progress), [7, 12, 52]);
 eq('estimated cell keeps saved + gain', zoneRow(1).cells[alt].est.saved + '+' + zoneRow(1).cells[alt].est.gain, '10+2');
 eq('totals unchanged', [2, 1, 9].map(id => zoneRow(id).cells[alt].total), [20, 100, 500]);
+// WHAT: Issue #11: the snapshot's ATT version (`v`) comes through as attVersion, sorted by time, absent where unrecorded.
+// WHY:  The ATT-update size (#13) compares snapshots on either side of a version change.
+eq('history keeps the recorded ATT version', model.chars[old].history.map(s => [s.total, s.attVersion || null]),
+	[[1000, '5.5.6'], [1000, null], [1010, '5.5.7']]);
+// WHAT: History saved before the addon recorded versions loads exactly as before, with no attVersion.
+eq('history without versions is unchanged', model.chars[alt].history.map(s => [s.t, s.progress, s.total, 'attVersion' in s]),
+	[[1000000, 100, 1000, false]]);
 eq('overall estimated (Total row)', [model.totalRow.cells[alt].progress, model.totalRow.cells[alt].total, !!model.totalRow.cells[alt].est], [102, 1000, true]);
 eq('saved overall kept', model.chars[alt].savedGlobal.progress, 100);
 eq('All characters column sums estimated cells and is marked', [zoneRow(1).total.progress, !!zoneRow(1).total.est], [12 + 12 + 10 + 10 + 11, true]); // Alt, Old (older ATT, estimated), Both, Fresh, Other

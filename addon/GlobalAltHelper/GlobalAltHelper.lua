@@ -721,7 +721,8 @@ end
 --       when the numbers didn't change. An unchanged save stores only ts/d/p/t (an empty `rows`), so it stays small.
 --       Counts (not just %) are stored so ATT adding content (total grows, % drops) isn't mistaken for lost progress.
 --       Must run before the character entry is replaced, because the diff is taken against that old entry.
-local function RecordHistory(db, key, result)
+--       `attVersion` = ATT's version at this save (GetATTVersion, passed in because it is defined further down), or nil.
+local function RecordHistory(db, key, result, attVersion)
 	local list = db.history[key] or {}
 	db.history[key] = list
 	local previous = db.characters[key]
@@ -737,7 +738,19 @@ local function RecordHistory(db, key, result)
 		for letter, section in pairs(rows) do if not next(section) then rows[letter] = nil end end
 	end
 	-- WHAT: `d` (local date) is kept alongside `ts` for readability of the file; the dashboard uses `ts`.
-	list[#list + 1] = { ts = time(), d = date("%Y-%m-%d"), p = p, t = t, rows = rows }
+	local snap = { ts = time(), d = date("%Y-%m-%d"), p = p, t = t, rows = rows }
+	-- WHAT: Record ATT's version as `v` only when it differs from the newest earlier snapshot that records one (or
+	--       none does yet). A snapshot without `v` is on the same version as the last one that has it.
+	-- WHY:  PRD-002: the dashboard measures an ATT update's size by comparing a character's last snapshot on the old
+	--       version with its first on the new one. Storing it only on change keeps the saved file from growing.
+	if attVersion then
+		local lastVersion
+		for i = #list, 1, -1 do
+			if list[i].v then lastVersion = list[i].v; break end
+		end
+		if attVersion ~= lastVersion then snap.v = attVersion end
+	end
+	list[#list + 1] = snap
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -1104,7 +1117,8 @@ end
 local function WriteCharacter(app, result, reason)
 	local db = InitDB()
 	-- WHAT: History first, behind pcall. WHY: It diffs against the old entry; a history bug must never block the save.
-	pcall(RecordHistory, db, GetCharacterKey(), result)
+	--       GetATTVersion is called inside the pcall'd function too, so a failure there can't block the save either.
+	pcall(function() RecordHistory(db, GetCharacterKey(), result, GetATTVersion()) end)
 	local className, classFile = UnitClass("player")
 	local raceName, raceFile = UnitRace("player")
 	local currentMapID = ResolveCurrentZone(app, result.zones)
