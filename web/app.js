@@ -623,11 +623,15 @@
 			// WHY:  The column header says at a glance that the column is estimated, not scanned (PRD-001 story 2).
 			const estMark = !ch.stale && ch.estimate && ch.estimate.estimable && ch.estimate.overall > 0
 				? '<span class="est-mark" title="Estimated: includes what other characters collected since its last save">≈</span>' : '';
+			// WHAT: Dim "◦" before the name when it was scanned with an older ATT than the newest (model.js ch.olderAtt).
+			// WHY:  PRD-002 story 5: spot older-ATT alts at a glance without them looking urgent like the amber "↻"; they
+			//       are still estimated. A different glyph so it can sit next to "↻" on an alt that also needs a login.
+			const olderMark = ch.olderAtt ? `<span class="older-mark" title="${esc(olderAttText(ch.olderAtt))}">◦</span>` : '';
 			// WHAT: Thin rested-XP bar along the bottom of the name cell (full width = 1.5 levels, WoW's cap).
 			// WHY:  Shows at a glance which levelling alt has the most rest banked; numbers are in the hover card.
 			const r = ch.rested;
 			const bar = r && !r.max ? `<span class="rbar"><i style="width:${r.capPct.toFixed(1)}%"></i></span>` : '';
-			return `<th class="char${rs}" style="color:${esc(ch.color)}" data-char="${col.idx}">${stale}${estMark}${esc(ch.name)}${warn}${bar}</th>`;
+			return `<th class="char${rs}" style="color:${esc(ch.color)}" data-char="${col.idx}">${stale}${olderMark}${estMark}${esc(ch.name)}${warn}${bar}</th>`;
 		}).join('');
 		const totals = model.columns.map(col => {
 			const cls = col.raceStart ? ' race-start' : '';
@@ -729,6 +733,25 @@
 		];
 	}
 
+	// WHAT: "Scanned with ATT 5.5.8; ATT 5.5.9 is newer" from an Older ATT flag ({ scanned, newest }, model.js ch.olderAtt).
+	// WHY:  One wording for the name marker's tooltip and the hover card (PRD-002 story 10).
+	const olderAttText = o => `Scanned with ATT ${o.scanned}; ATT ${o.newest} is newer`;
+
+	// WHAT: The hover card's "Data" value: the staleness reasons and block reason when it needs a login, "Estimated..."
+	//       when its numbers include an estimate, else "Up to date"; plus a dim older-ATT line when ch.olderAtt is set.
+	// WHY:  The older-ATT line replaces "Up to date" rather than following it, since its totals may be slightly off
+	//       until its next login (glossary: Older ATT); it is dim, not amber, because no login is needed to estimate it.
+	function dataRowHtml(ch) {
+		const older = ch.olderAtt ? `<span class="older-text">◦ ${esc(olderAttText(ch.olderAtt))}, so its totals may be slightly off until its next login</span>` : '';
+		if (ch.stale) {
+			return ch.stale.reasons.map(r => `<span class="warn">↻ ${esc(r.text)}</span>`).join('<br>') +
+				(ch.stale.blocked ? `<br><span class="warn">Can't estimate: ${esc(ch.stale.blocked.text)}</span>` : '') +
+				(older ? '<br>' + older : '');
+		}
+		if (ch.global && ch.global.est) return 'Estimated from other characters\' collections (no login needed)' + (older ? '<br>' + older : '');
+		return older || 'Up to date';
+	}
+
 	// WHAT: Hover card for a character header.
 	function cardHtml(ch) {
 		const s = ch.stats || {}, d = ch.derived || {};
@@ -746,10 +769,8 @@
 			['Last scan', esc(fmtDate(ch.lastUpdated) || '—')],
 			// WHAT: Whether this column probably needs a login, and why (model.js markStale).
 			// WHAT: For a stale character that can't be estimated, also why not (stale.blocked); an estimated one says so.
-			['Data', ch.stale
-				? ch.stale.reasons.map(r => `<span class="warn">↻ ${esc(r.text)}</span>`).join('<br>') +
-					(ch.stale.blocked ? `<br><span class="warn">Can't estimate: ${esc(ch.stale.blocked.text)}</span>` : '')
-				: ch.global && ch.global.est ? 'Estimated from other characters\' collections (no login needed)' : 'Up to date'],
+			// WHAT: Plus, for an older-ATT character, a dim line naming both ATT versions (dataRowHtml).
+			['Data', dataRowHtml(ch)],
 			['Location', esc([s.zone, s.subzone].filter(Boolean).join(' – ') || '—') + (s.lastSeen ? ` <span style="color:var(--muted)">(${esc(fmtDate(s.lastSeen))})</span>` : '')],
 			['Gold', esc(fmtGold(s.gold) || '—')],
 			...restedRows(ch.rested),
@@ -807,17 +828,16 @@
 		if (!list.length) return '';
 		const weight = ch => {
 			const r = ch.stale.reasons;
-			return r.some(x => x.kind === 'unknown') ? -1 : r.reduce((n, x) => n + (x.gain || 0) + (x.kind === 'version' ? 1 : 0), 0);
+			return r.some(x => x.kind === 'unknown') ? -1 : r.reduce((n, x) => n + (x.gain || 0), 0);
 		};
 		list.sort((a, b) => weight(b) - weight(a));
 		const items = list.map(ch => {
 			const r = ch.stale.reasons;
 			// WHAT: The reason it can't be estimated (model.js stale.blocked) first, then the staleness signals.
 			// WHY:  The chip lists only alts the dashboard can't estimate (PRD-001 story 10/11); the reason says what a login
-			//       fixes. 'ATT updated' isn't repeated when it is both the block reason and a staleness reason.
+			//       fixes. An older ATT is never a reason here (PRD-002): those alts are in the older-ATT note instead.
 			const blocked = ch.stale.blocked;
-			const signals = r.filter(x => !(blocked && blocked.reason === 'version' && x.kind === 'version'))
-				.map(x => x.kind === 'account' ? `+${x.gain}` : x.kind === 'version' ? 'ATT updated' : 'not checked yet');
+			const signals = r.map(x => x.kind === 'account' ? `+${x.gain}` : 'not checked yet');
 			const short = [blocked && blocked.short].concat(signals).filter(Boolean).join(', ');
 			// WHAT: One popover row per character: coloured name cell, then the short reason(s); full reasons on hover.
 			// WHY:  Two sibling cells (no wrapper) so the popover's CSS grid lines every reason up in one column.
@@ -827,6 +847,26 @@
 		// WHY:  tabindex lets keyboard users open it too; the toolbar's 5-second redraws can't leave it stuck open.
 		return `<span class="stale-chip" tabindex="0">↻ ${list.length} need${list.length === 1 ? 's' : ''} a login` +
 			`<span class="stale-pop"><b>Can't be estimated; log in and out to refresh:</b>${items}</span></span>`;
+	}
+
+	// WHAT: Small dim toolbar note ("13 on older ATT") whose hover/focus popover lists the shown characters scanned with
+	//       an older ATT than the newest (model.js model.olderAtt), each with the version it was scanned with, oldest
+	//       version first. '' when there are none.
+	// WHY:  PRD-002 stories 3/4: those alts are still estimated, so they are kept out of the "need a login" chip, but
+	//       the player can still see which ones a login would rescan with the new ATT. Same CSS-only popover as the chip
+	//       (stale-chip / stale-pop classes), in muted colours so it reads as a note, not a warning.
+	function olderAttNoteHtml(model) {
+		const list = (model.olderAtt || []).slice();
+		if (!list.length) return '';
+		const newest = list[0].olderAtt.newest;
+		// WHAT: Oldest scanned version first, then name. WHY: The alts furthest behind are the most worth a login.
+		list.sort((a, b) => AttModel.compareVersions(a.olderAtt.scanned, b.olderAtt.scanned) || a.name.localeCompare(b.name));
+		const items = list.map(ch =>
+			// WHAT: Two sibling grid cells per character: coloured name, then its scanned version (full text on hover).
+			`<span class="who" style="color:${esc(ch.color)}" title="${esc(olderAttText(ch.olderAtt))}">${esc(ch.name)}</span>` +
+			`<span class="why">ATT ${esc(ch.olderAtt.scanned)}</span>`).join('');
+		return `<span class="stale-chip older-chip" tabindex="0">${list.length} on older ATT` +
+			`<span class="stale-pop older-pop"><b>Scanned with an older ATT than ${esc(newest)}; totals may be slightly off until a login:</b>${items}</span></span>`;
 	}
 
 	// WHAT: Top-level render of toolbar + content for the active tab.
@@ -873,7 +913,9 @@
 				// WHAT: Row sort switch (within each group).
 				`<select id="sort"><option value="name"${sortBy === 'name' ? ' selected' : ''}>Sort: Name</option><option value="level"${sortBy === 'level' ? ' selected' : ''}>Sort: Level</option></select>` +
 				// WHAT: "Needs a login" chip (staleChipHtml), on the Table view where the ↻ column markers are.
-				(model.chars.length ? staleChipHtml(model) : '') : '') +
+				(model.chars.length ? staleChipHtml(model) : '') +
+				// WHAT: "N on older ATT" note right after it (olderAttNoteHtml). WHY: Its own count, never mixed into the chip's.
+				olderAttNoteHtml(model) : '') +
 			linkLightHtml() +
 			`<span class="fileinfo">${fileInfo}${state.link === 'live' && t.fileName ? ' · updates automatically' : ''}</span>` +
 			// WHAT: File controls only when the page was opened directly from disk (no serve.py).

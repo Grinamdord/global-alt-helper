@@ -80,6 +80,18 @@ button.tab.active { background: var(--accent); color: #0b1220; border-color: var
 .stale-pop b { grid-column: 1 / -1; color: #ffcc55; margin-bottom: 2px; }
 .stale-pop .who { font-weight: 600; cursor: help; }
 .stale-pop .why { color: #b8ad88; }
+/* WHAT: The "N on older ATT" note (app.js olderAttNoteHtml): same pill and popover layout as the chip above, in muted
+         grey instead of amber, with a small gap from the chip.
+   WHY:  PRD-002: older-ATT alts are still estimated, so the note must read as information, not as a warning. */
+.older-chip { margin-left: 6px; background: #1f232a; border-color: #3a404b; color: var(--muted); font-weight: 400; }
+.older-chip:hover, .older-chip:focus-within, .older-chip:focus { border-color: var(--muted); }
+.older-pop { background: #1f232a; border-color: #3a404b; color: #c9ced6; }
+.older-pop b { color: #c9ced6; font-weight: 600; }
+.older-pop .why { color: var(--muted); }
+/* WHAT: Dim "◦" marker before an older-ATT character's name, and the hover card's older-ATT line.
+   WHY:  Muted and not bold, so it reads as less urgent than the amber "↻" (PRD-002 story 5). */
+.matrix tr.names th.char .older-mark { color: var(--muted); margin-right: 4px; font-weight: 400; cursor: help; }
+.card .older-text { color: var(--muted); }
 /* WHAT: "↻" marker before a stale character's name. */
 .matrix tr.names th.char .stale { color: #ffcc55; margin-right: 4px; font-weight: 700; }
 /* WHAT: "≈" marker before an estimated character's name (its numbers include an estimate, model.js applyEstimates).
