@@ -155,6 +155,13 @@
 		return (error ? `<p class="hp-hint">Couldn't look up the mobs (${esc(error)}); is the dashboard server running?</p>` : '') + html;
 	}
 
+	// WHAT: The item-scan hint paragraph, or '' (no hint, or att-update.js not loaded).
+	function scanHintHtml(model) {
+		const U = root.AttUpdate;
+		const text = U && model ? U.itemScanHintText(U.itemScanBehind(model.itemDB, model.newestAttVersion)) : '';
+		return text ? `<p class="hp-hint">${esc(text)}</p>` : '';
+	}
+
 	// WHAT: Redraws the panel for the open zone: lists first, then item mobs, then mob maps (each lookup cached).
 	let drawSeq = 0;
 	async function draw() {
@@ -166,7 +173,10 @@
 		const head = `<div class="v3-head"><span class="v3-title">${esc(st.label)}</span><button class="v3-close" data-hunt-close title="Close">×</button></div>` +
 			`<p class="hp-sum">${n} look${n === 1 ? '' : 's'} left to hunt: ${isDungeon(st.mapID) ? 'boss and trash drops' : 'zone drops and rare mobs'}. ` +
 			`World drops, quest rewards and vendor items aren't listed. Dots show where each mob spawns. Kill counts are your ` +
-			`own, counted by the addon since ${esc(sinceText(st.model && st.model.kills))}; expected kills come from Wowhead's drop chances.</p>`;
+			`own, counted by the addon since ${esc(sinceText(st.model && st.model.kills))}; expected kills come from Wowhead's drop chances.</p>` +
+			// WHAT: The item-scan hint when ATT is newer than the item database (att-update.js itemScanBehind).
+			// WHY:  Items that update added can't be on this list until the next item scan.
+			scanHintHtml(st.model);
 		const render = (loading, error) => { const body = el.querySelector('.hp-body'); if (body) body.innerHTML = bodyHtml(list, loading, error); };
 		el.innerHTML = head + `<div class="hp-body"></div>`;
 		// WHAT: Wowhead's source for every item: the mob for items without a known one (zone drops, rares known only by

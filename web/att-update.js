@@ -67,7 +67,32 @@
 		return `ATT ${size.to} changed ${size.character}'s total by ${count}${pct}`;
 	}
 
-	const api = { updateSize, noteText };
+	// WHAT: The ATT version comparison shared with estimate.js ("the one copy"); Node loads it, the browser has it as a global.
+	const Est = (typeof module !== 'undefined' && module.exports) ? require('./estimate.js') : root.AttEstimate;
+
+	// WHAT: { scanned, newest } when the item database was built on an older ATT than the newest installed one, else
+	//       null. The database's version is its last scan's (itemDB.attVersion), or the built-in catalog's when it was
+	//       only filled from that (itemDB.catalog.attVersion). Unknown versions give null.
+	// WHY:  Items an ATT update added aren't in the item database until the next item scan, so they're missing from the
+	//       hunting lists and the Sets page (todo, "consider a hint"). The versions are already saved, so the hint is
+	//       exact, never a guess.
+	function itemScanBehind(idb, newest) {
+		if (!idb || typeof newest !== 'string') return null;
+		const scanned = typeof idb.attVersion === 'string' ? idb.attVersion
+			: idb.catalog && typeof idb.catalog.attVersion === 'string' ? idb.catalog.attVersion : null;
+		if (!scanned || Est.compareVersions(scanned, newest) >= 0) return null;
+		return { scanned, newest };
+	}
+
+	// WHAT: The hint's sentence for itemScanBehind's result; '' when it is null.
+	// WHY:  One sentence for both places it shows (the hunting panel and the Sets page), and for the tests.
+	function itemScanHintText(behind) {
+		if (!behind) return '';
+		return `ATT ${behind.newest} is newer than your last item scan (${behind.scanned}): items it added aren't on the 🎯 lists ` +
+			`or the Sets page until you press Update in the addon's window (or type /gah scanitems).`;
+	}
+
+	const api = { updateSize, noteText, itemScanBehind, itemScanHintText };
 	if (typeof module !== 'undefined' && module.exports) module.exports = api;
 	else root.AttUpdate = api;
 })(typeof window !== 'undefined' ? window : globalThis);
