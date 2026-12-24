@@ -30,6 +30,11 @@ Ideas picked for upcoming releases (2026-12-05). Each one: what it is, and what 
 - [x] Upload the 0.4.1 addon zip to CurseForge (changelog covers 0.4.0 + 0.4.1) and paste the updated description.
 - [ ] Check in game: the options window's Dashboard section and `/gah dashboard` window (link box selects and copies).
 
+## 0.5.1 (2026-12-24)
+- [x] Fix: the dashboard's Retail tab froze (lua-parse kept nil gaps in Retail zone lists as null).
+- [x] GitHub release `v0.5.1` (both zips).
+- [ ] Upload the 0.5.1 addon zip to CurseForge (version bump only; the changelog says to update the dashboard).
+
 ## 0.5.0 (2026-12-24)
 - [x] Estimates for alts not logged in (PRD-001) and across ATT updates (PRD-002); accuracy track record.
 - [x] Expected kills on the hunting panel; `/gah timings`; `/gah lookcheck`; crafting page scores like GearQuest's tooltip.

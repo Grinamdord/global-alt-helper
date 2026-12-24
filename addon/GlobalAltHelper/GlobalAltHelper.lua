@@ -1790,7 +1790,7 @@ end
 -- WHAT: This code's version. Keep equal to the .toc's "## Version" (tools/build-release.ps1 checks).
 -- WHY:  WoW reads .toc files only at client start: after an update and a /reload, the game's metadata still reports
 --       the old version while the new code runs, so the code carries its own.
-local ADDON_VERSION = "0.5.0"
+local ADDON_VERSION = "0.5.1"
 
 -- WHAT: Every Lua file the .toc lists; each marks itself in ns.loadedFiles.
 -- WHY:  A file added by an update loads only after a full client restart, not /reload. A file on this list that
@@ -1802,6 +1802,9 @@ ns.loadedFiles["GlobalAltHelper.lua"] = true
 
 -- WHAT: Change notes per version, newest first: { version, { line, ... } }.
 local CHANGES = {
+	{ "0.5.1", {
+		"Fix: the dashboard froze when you switched to the Retail tab (it read some Retail zones as empty). The addon itself is unchanged; update the dashboard.",
+	} },
 	{ "0.5.0", {
 		"Dashboard: alts you haven't logged in lately get estimated numbers. When another character collects something account-wide an alt can use (a look, mount, pet, toy, recipe, title), its rows and overall % go up, marked as estimates; the hover card shows what the gain is made of and, after the alt's next login, how close past estimates were.",
 		"Dashboard: updating ATT no longer stops the estimates. Alts last saved on an older ATT get a quiet \"on older ATT\" note, which also says how much the update changed a character's total.",
