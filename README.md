@@ -42,21 +42,20 @@ What it shows:
   - The hover card shows the % into the level, rested XP as % of a level, and when it will be full.
   - Max-level characters have no bar.
 - **Hover card:** hover a character name to see their level, last scan, location, gold, XP and rested XP, guild, deaths, item level, zones and instances at 100%, closest and furthest zone, profession levels, and progress over time (items collected in the last 7 and 30 days, and since tracking began).
-- **Needs a login (↻):** an amber chip in the toolbar ("↻ 3 need a login") lists, on hover, the characters whose numbers are probably out of date, and their names get a ↻ marker. The hover card's *Data* line says why, e.g. "2 appearances, 1 mount". A character is flagged when:
-  - another character of the same WoW account collected something account-wide (appearances, recipes, mounts, pets, toys, titles, per ATT's settings) since its last save **that this character can use**; or
-  - it was scanned with an older ATT version than the one now installed.
+- **Estimates for alts you haven't logged in:** a character's saved numbers are only as fresh as its last logout. When another character of the same WoW account collects something account-wide (appearances, recipes, mounts, pets, toys, titles, per ATT's settings) **that this character can use**, the dashboard adds it to this character's numbers as an estimate:
+  - The affected rows and the overall % go up and are marked as estimates. The hover card's *Data* line says what the gain is made of, e.g. "+3 since (2 appearances, 1 mount)".
+  - "Can use" follows ATT's own filters for that character: armour and weapon types for its class, plus class, race, faction and profession limits. A mail piece doesn't count for a mage, and a Blacksmithing recipe only for blacksmiths.
+  - The missing-things panel (below) leaves out what has been collected since.
+  - At the character's next login, the dashboard compares the estimate with the real numbers and keeps a track record in the hover card's *Accuracy* row ("4 checks · 9 of 10 confirmed").
+- **Needs a login (↻):** an amber chip in the toolbar ("↻ 3 need a login") lists, on hover, the characters the dashboard can't estimate, and their names get a ↻ marker. The hover card's *Data* line says why. For example, a character saved before the addon logged account-wide collections can't be estimated until its next login. Characters saved before staleness tracking show "not checked yet".
+- **On older ATT (◦):** after you update AllTheThings, alts last saved with the older ATT keep their estimates. A muted note next to the chip ("2 on older ATT") lists them on hover, and their names get a dim ◦. Their totals may be slightly off until their next login, because an ATT update can add or remove things. Once one character has been saved on both versions, the note says how much the update changed its total ("ATT 5.5.10 changed Name's total by +27 (+0.4%)"). Estimate checks that span an ATT update are marked "ATT updated in between" on the hover card.
 
-  "Can use" follows ATT's own filters for that character: armour and weapon types for its class, plus class, race, faction and profession limits. A mail piece doesn't flag a mage, and a Blacksmithing recipe only flags blacksmiths.
-  - The addon logs each logout's new account-wide collections with these details.
-  - A character saved before the log existed falls back to counting every new collection, of any type, until its next login.
-  - Characters saved before staleness tracking show "not checked yet".
-
-  Log in and out with the character to refresh.
+  Log in and out with a character to replace its estimates with real numbers.
 - **What's still missing (click a box):** click any single character box (a zone, sub-zone, dungeon/raid or profession) to open a side panel listing what ATT still counts as missing there, under ATT's own headings (Quests, Zone Drop, Rare › mob, All Recipes › Classic…), with a search box and foldable headings.
   - The list matches the box's numbers: its length is the total minus what's collected. A zone's list holds its own things; each sub-zone's are on the sub-zone's row.
   - Saved at each logout, so it's as current as the character's last logout. Group-summary boxes don't open a list.
   - Names that the game hadn't loaded at logout (ATT shows "Retrieving data") are fetched slowly in the background while you play.
-- **Hunting lists (🎯):** a marker next to a zone counts the looks still to collect there from zone drops and rare mobs. Click it for the list grouped by mob, with a spawn map, a TomTom `/way` line, and your kill count and drop rate for each mob (the addon counts the mobs you loot).
+- **Hunting lists (🎯):** a marker next to a zone counts the looks still to collect there from zone drops and rare mobs. Click it for the list grouped by mob, with a spawn map, a TomTom `/way` line, and your kill count and drop rate for each mob (the addon counts the mobs you loot). Each item also shows Wowhead's drop chance as expected kills: "about 1 in 23 kills · 9 in 10 hunters have it by 52".
 - **Update notice:** a green banner when a newer Global Alt Helper is out, for the addon (you update it in the CurseForge app) or the dashboard (download from the GitHub release). The helper asks GitHub's public "latest release" page at most every 6 hours and sends nothing about you. In game, the addon also hears about newer versions from guildmates and group members who use it (see *Update notice in game* below). **Hide** hides the banner until an even newer version comes out.
 - **Trend chart:** the hover card ends with a small chart of the character's overall % over time, with its lowest and highest % and the first and latest save dates on the axes.
 - **History view:** the **Table | History** switch in the toolbar opens a chart with one line per character, drawn in class colours. Characters of the same class get dashed lines.
@@ -176,6 +175,7 @@ Third-party content, not covered by the MIT license:
 | `/gah scanitems [stop\|status\|full]` | Scan every item ATT knows for the Sets and Weapons pages (`full` redoes everything) |
 | `/gah lookcheck <itemID>` | Show what the game says about one item's look (its sources and which are collected) and which saved items share it |
 | `/gah crafters` | List your saved crafters: each one's professions, skill and number of known recipes |
+| `/gah timings` | How much of the last loading screen and logout this addon took (its code, reading its saved file, its startup work, the logout save) |
 | `/gah news` | Show this version's "what's new" window again |
 | `/gah dashboard` | A window with the dashboard's download link (GitHub, latest release) to copy. The dashboard isn't part of the CurseForge install; the options window and the first-login message show the link too. |
 | `/gah map` | Show or hide your other characters as dots on the world map (same as the **Alts** box in the map's bottom-left corner). Each dot is where that character last logged out; hover for names, levels and how long ago. Ignored characters aren't shown. |

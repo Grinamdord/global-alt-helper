@@ -1790,7 +1790,7 @@ end
 -- WHAT: This code's version. Keep equal to the .toc's "## Version" (tools/build-release.ps1 checks).
 -- WHY:  WoW reads .toc files only at client start: after an update and a /reload, the game's metadata still reports
 --       the old version while the new code runs, so the code carries its own.
-local ADDON_VERSION = "0.4.1"
+local ADDON_VERSION = "0.5.0"
 
 -- WHAT: Every Lua file the .toc lists; each marks itself in ns.loadedFiles.
 -- WHY:  A file added by an update loads only after a full client restart, not /reload. A file on this list that
@@ -1802,6 +1802,15 @@ ns.loadedFiles["GlobalAltHelper.lua"] = true
 
 -- WHAT: Change notes per version, newest first: { version, { line, ... } }.
 local CHANGES = {
+	{ "0.5.0", {
+		"Dashboard: alts you haven't logged in lately get estimated numbers. When another character collects something account-wide an alt can use (a look, mount, pet, toy, recipe, title), its rows and overall % go up, marked as estimates; the hover card shows what the gain is made of and, after the alt's next login, how close past estimates were.",
+		"Dashboard: updating ATT no longer stops the estimates. Alts last saved on an older ATT get a quiet \"on older ATT\" note, which also says how much the update changed a character's total.",
+		"Dashboard: the missing-things panel leaves out what other characters have collected since that alt's last save.",
+		"Hunting lists: expected kills from Wowhead's drop chance (\"about 1 in 23 kills, 9 in 10 hunters have it by 52\"), next to your own kill counts.",
+		"Crafting page: every gear piece your crafters can make is scored the way GearQuest's tooltip scores it, so the page and the tooltip's +N agree. The Talents view warns when a build's spec differs from GearQuest's.",
+		"/gah timings shows how much of the loading screen and the last logout this addon took. /gah lookcheck <itemID> shows what the game says about one item's look.",
+		"Fixes: looks you have through another item are now recognised on WoW: Forever (Unique mode counts them); flight paths in the missing lists save under the right name.",
+	} },
 	{ "0.4.1", {
 		"Where to get the dashboard: the options window, the first-login message and the new /gah dashboard show its download link, ready to copy (it's a separate download, not part of the CurseForge install).",
 		"Dashboard: starting it again (Start Dashboard.cmd) now replaces a dashboard that is already running, so an update takes effect instead of the old one staying open.",

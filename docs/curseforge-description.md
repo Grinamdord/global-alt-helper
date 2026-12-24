@@ -14,7 +14,7 @@ AllTheThings shows the character you're logged in on. Global Alt Helper saves ea
 
 - **One table for all your alts.** Completion % for every zone, dungeon/raid and profession, with characters grouped by race and coloured by class. Hover a name for level, gold, location, item level, deaths and recent gains.
 - **What's still missing, like ATT's list.** Click any character's box (a zone, dungeon, raid or profession) to see everything ATT still counts as missing there, under ATT's own headings (Quests, Zone Drop, Rare mobs, Recipes...), with a search box. The list always matches the box's numbers.
-- **"Needs a login" hints.** When one character collects something account-wide that another can use (armour type, class, race, faction and profession all count), the other character is flagged, so you know whose numbers are out of date.
+- **Estimates for alts you haven't logged in.** When one character collects something account-wide that another can use (armour type, class, race, faction and profession all count), the other character's numbers go up as an estimate, with a track record of how close past estimates were. Updating ATT doesn't stop them. Only alts it can't estimate are flagged "needs a login".
 - **History chart.** Progress over time for every character, from the last 24 hours to all time.
 - **Gold total** across the account, including hidden bank alts.
 - **Update notice.** The dashboard tells you when a new version is out, and in game you get a chat line when a guildmate or group member has a newer version.
@@ -28,7 +28,7 @@ AllTheThings shows the character you're logged in on. Global Alt Helper saves ea
 - **Every weapon, shield and off-hand look**, collected or not, with a filter for what each class can use. Items that share a look are grouped, since you only need one of them.
 - **Filters** for character, quality, level, set bonus, completed / not completed, and a search box.
 - **Counts like your ATT.** In ATT's Unique mode (the default), items that share a look count once; in Completionist mode ("+Sources"), each item counts. The dashboard follows whichever your ATT uses.
-- **Hunting lists per zone and dungeon.** A 🎯 marker next to a zone or dungeon in the main table shows how many looks are still to collect there from drops and rare mobs. Click it for the list grouped by the mob to kill, each with a map of where it spawns, a TomTom `/way` line to copy, and how many of that mob you've killed and how often it dropped what you need (the addon counts the mobs you loot).
+- **Hunting lists per zone and dungeon.** A 🎯 marker next to a zone or dungeon in the main table shows how many looks are still to collect there from drops and rare mobs. Click it for the list grouped by the mob to kill, each with a map of where it spawns, a TomTom `/way` line to copy, and how many of that mob you've killed and how often it dropped what you need (the addon counts the mobs you loot), plus Wowhead's drop chance as expected kills ("about 1 in 23 kills").
 
 ### 3D preview (WoW: Forever)
 
@@ -80,6 +80,7 @@ If WoW isn't in `C:\Program Files (x86)\World of Warcraft`, copy `data\settings.
 - `/gah import` and `/gah mail`: paste the dashboard's mail plan, and show the mail checklist.
 - **Alts on the world map:** a small dot where each of your other characters logged out; hover for names and levels. Turn it off with the **Alts** box in the map's corner, or `/gah map`.
 - `/gah alts`: what the alt-upgrade tooltip found, and why.
+- `/gah timings`: how much of the last loading screen and logout this addon took.
 - `/gah news`: what's new in this version.
 - `/gah dashboard`: the dashboard's download link, ready to copy.
 
