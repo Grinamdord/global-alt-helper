@@ -1,6 +1,6 @@
 # Issue #12: Mark accuracy checks that span an ATT update
 
-**Status:** open
+**Status:** closed
 **Type:** AFK
 **PRD:** [PRD-002](docs/prd/PRD-002-keep-estimating-across-att-updates.md)
 **PRD Issue #:** 003
