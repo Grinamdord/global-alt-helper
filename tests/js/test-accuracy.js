@@ -79,6 +79,45 @@ eq('two checks: 3 of 4 confirmed', [s.checks, s.confirmed, s.predicted, s.rate, 
 eq('another character is separate', A.summary(st, 'other'), null);
 
 // ------------------------------------------------------------------------------------------------
+// Checks that span an ATT update (PRD-002 issue #12)
+// ------------------------------------------------------------------------------------------------
+// WHAT: The same base save and next save as above, each naming an ATT version.
+// WHY:  The mark depends only on the two versions; everything else is the plain check already tested.
+const v = (r, ver) => Object.assign({}, r, { attVersion: ver });
+st = fresh();
+eq('pending check stores the base save ATT version', [A.record(st, 'c', v(raw1, '5.5.7'), est1), st.pending.c.attVersion], [true, '5.5.7']);
+eq('save without a version: no version field', (A.record(st = fresh(), 'c', raw1, est1), 'attVersion' in st.pending.c), false);
+st = fresh(); A.record(st, 'c', v(raw1, '5.5.7'), est1); A.check(st, 'c', v(raw2, '5.5.8'));
+eq('different ATT version at the next scan: marked', st.checks.c[0].attUpdated, true);
+st = fresh(); A.record(st, 'c', v(raw1, '5.5.8'), est1); A.check(st, 'c', v(raw2, '5.5.8'));
+eq('same ATT version: not marked', 'attUpdated' in st.checks.c[0], false);
+// WHAT: A pending check stored before issue #12 (no version) is never marked, even if the new save names one.
+st = fresh(); st.pending.c = { base: 1000, saved: 100, gain: 3, keys: est1.keyLists }; A.check(st, 'c', v(raw2, '5.5.8'));
+eq('old pending check without a version: not marked', [st.checks.c.length, 'attUpdated' in st.checks.c[0]], [1, false]);
+st = fresh(); A.record(st, 'c', v(raw1, '5.5.7'), est1); A.check(st, 'c', raw2);
+eq('new save without a version: not marked', 'attUpdated' in st.checks.c[0], false);
+// WHAT: A marked check still counts in the hit rate, next to an older stored check without the field.
+st = fresh();
+st.checks.c = [{ base: 500, scan: 900, predicted: 2, confirmed: 2, wrong: [], lists: {}, est: 90, scanned: 90, played: false }];
+A.record(st, 'c', v(raw1, '5.5.7'), est1); A.check(st, 'c', v(raw2, '5.5.8'));
+const sm = A.summary(st, 'c');
+eq('marked check counts in the hit rate', [sm.checks, sm.confirmed, sm.predicted, sm.rate, sm.last.attUpdated], [2, 4, 5, 0.8, true]);
+
+// WHAT: The hover card's last-check line, through the module's own record (no server, no browser storage in node).
+// WHY:  The wording is what the player sees (story 15); a check without the mark keeps the old line.
+const lastLine = (tab, chKey) => {
+	const rows = A.cardRows(tab, { key: chKey });
+	return rows.length ? rows[0][1].split('<br>')[1] : null;
+};
+(async () => {
+	await A.init(null, false);
+	A.update('t', [{ key: 'Mk', raw: v(raw1, '5.5.7'), estimate: est1 }, { key: 'Same', raw: v(raw1, '5.5.8'), estimate: est1 }]);
+	A.update('t', [{ key: 'Mk', raw: v(raw2, '5.5.8') }, { key: 'Same', raw: v(raw2, '5.5.8') }]);
+	eq('card: marked check says ATT updated in between', /2 of 3 confirmed.*ATT updated in between<\/span>$/.test(lastLine('t', 'Mk')), true);
+	eq('card: unmarked check keeps the old line', [/^<span[^>]*>Last: .* scan: 2 of 3 confirmed/.test(lastLine('t', 'Same')), /ATT updated/.test(lastLine('t', 'Same'))], [true, false]);
+})().catch(e => { fail++; console.log('FAIL card test threw', e); }).finally(finish);
+
+// ------------------------------------------------------------------------------------------------
 // From estimate.js to a check
 // ------------------------------------------------------------------------------------------------
 // WHAT: A real estimate (zone 1 inside continent 9) feeds the record; the next save confirms it.
@@ -93,5 +132,9 @@ st = fresh(); A.record(st, 'forever|Alt', alt, est);
 A.check(st, 'forever|Alt', Object.assign({}, alt, { lastUpdated: 3000, global: { progress: 51, total: 500 }, missing: { z: { 1: '0,q:5' } } }));
 eq('end to end: confirmed, estimate equal to scan', [st.checks['forever|Alt'][0].confirmed, st.checks['forever|Alt'][0].played], [1, false]);
 
-console.log(`${pass} passed, ${fail} failed`);
-if (fail) process.exitCode = 1;
+// WHAT: Prints the totals once the async card test above has run.
+// WHY:  init() is async; printing at the end of the file would miss the card test's results.
+function finish() {
+	console.log(`${pass} passed, ${fail} failed`);
+	if (fail) process.exitCode = 1;
+}

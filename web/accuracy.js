@@ -42,13 +42,19 @@
 	}
 
 	// WHAT: Keeps the estimate of one character as its pending check: { base (save time), saved and gain (overall
-	//       progress), keys: { thing key: [lists] } }. A newer estimate for the same save replaces it; nothing is
-	//       stored for an estimate with no gain (there's nothing to check). Returns true when the store changed.
-	// WHY:  Only the latest estimate per character per base save is kept (issue #6).
+	//       progress), keys: { thing key: [lists] }, attVersion (the base save's ATT version, when it has one) }. A
+	//       newer estimate for the same save replaces it; nothing is stored for an estimate with no gain (there's
+	//       nothing to check). Returns true when the store changed.
+	// WHY:  Only the latest estimate per character per base save is kept (issue #6). The version lets the check tell
+	//       whether ATT was updated between the base save and the next scan (PRD-002 issue #12).
 	function record(store, key, raw, est) {
 		if (!est || !est.estimable || !(est.overall > 0) || !raw || !raw.lastUpdated) return false;
 		const saved = raw.global ? raw.global.progress || 0 : 0;
 		const next = { base: raw.lastUpdated, saved, gain: est.overall, keys: est.keyLists || {} };
+		// WHAT: Keeps the base save's ATT version, only when the save names one.
+		// WHY:  A save without a version can't say whether ATT changed later; leaving the field out (not null) means
+		//       "unknown", the same as pending checks stored before issue #12.
+		if (raw.attVersion) next.attVersion = raw.attVersion;
 		const old = store.pending[key];
 		if (old && JSON.stringify(old) === JSON.stringify(next)) return false;
 		store.pending[key] = next;
@@ -59,9 +65,12 @@
 	//       lists and appends the result to its checks (newest last, at most MAX_CHECKS):
 	//       { base, scan (new save time), predicted, confirmed, wrong: [thing keys still listed],
 	//         lists: { list: { predicted, confirmed } }, est (estimated overall), scanned (real overall), played }.
-	//       played = the scan's overall is higher than the estimate (the alt collected things itself). A new save with
-	//       no lists drops the check instead of counting it. Returns true when the store changed.
+	//       played = the scan's overall is higher than the estimate (the alt collected things itself). attUpdated: true
+	//       is added when the base save and the new save name different ATT versions. A new save with no lists drops
+	//       the check instead of counting it. Returns true when the store changed.
 	// WHY:  The check needs no extra step from the player: it happens whenever an estimated alt is logged into (story 13).
+	//       A check across an ATT update is marked but still counted (PRD-002 stories 15, 16): the hit rate reflects
+	//       every estimate the player saw.
 	function check(store, key, raw) {
 		const p = store.pending[key];
 		if (!p || !raw || !(raw.lastUpdated > p.base)) return false;
@@ -84,6 +93,10 @@
 		const est = p.saved + p.gain;
 		const scanned = raw.global ? raw.global.progress || 0 : null;
 		const result = { base: p.base, scan: raw.lastUpdated, predicted, confirmed, wrong, lists, est, scanned, played: scanned != null && scanned > est };
+		// WHAT: Marks the check when both saves name an ATT version and the two differ.
+		// WHY:  Any change counts as an update (older or newer); a pending check stored before issue #12, or a save with
+		//       no version, has nothing to compare, so it is treated as not spanning an update.
+		if (p.attVersion && raw.attVersion && p.attVersion !== raw.attVersion) result.attUpdated = true;
 		const all = store.checks[key] = store.checks[key] || [];
 		all.push(result);
 		if (all.length > MAX_CHECKS) all.splice(0, all.length - MAX_CHECKS);
@@ -171,7 +184,10 @@
 			const when = d => new Date(d * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 			const vs = l.scanned == null ? '' : l.scanned === l.est ? `, overall est ${l.est.toLocaleString()} = scan`
 				: `, overall est ${l.est.toLocaleString()} vs scan ${l.scanned.toLocaleString()}${l.played ? ' (played)' : ''}`;
-			parts.push(`<span style="color:var(--muted)">Last: ${esc(when(l.base))} → ${esc(when(l.scan))} scan: ${l.confirmed} of ${l.predicted} confirmed${esc(vs)}</span>`);
+			// WHAT: " · ATT updated in between" for a check marked attUpdated; nothing for unmarked or older stored checks.
+			// WHY:  Tells the player this check's misses may come from ATT's own changes, not the estimate (issue #12).
+			const att = l.attUpdated ? ' · ATT updated in between' : '';
+			parts.push(`<span style="color:var(--muted)">Last: ${esc(when(l.base))} → ${esc(when(l.scan))} scan: ${l.confirmed} of ${l.predicted} confirmed${esc(vs)}${esc(att)}</span>`);
 		}
 		if (s.pending) parts.push(`<span style="color:var(--muted)">Checks ${s.pending} thing${s.pending === 1 ? '' : 's'} at its next scan</span>`);
 		if (saveError) parts.push(`<span class="warn">${esc(saveError)}</span>`);
