@@ -44,6 +44,11 @@ ns.MissingKeyCodes = KEY_CODES
 -- WHAT: Display text without colour codes and texture escapes; nil when empty.
 local function Plain(text)
 	if type(text) ~= "string" then return nil end
+	-- WHAT: Fast path: no escape codes ("|") and no space at either end, so the text is already plain.
+	-- WHY:  Most names are plain, and this runs for every group the logout walk visits (Retail: ~1.7 s of logout,
+	--       2026-12-24). The full version below runs six gsubs.
+	local first, last = text:byte(1), text:byte(-1)
+	if first and first > 32 and last > 32 and not text:find("|", 1, true) then return text end
 	text = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T.-|t", ""):gsub("|A.-|a", "")
 	text = text:gsub("^%s+", ""):gsub("%s+$", "")
 	return text ~= "" and text or nil
@@ -58,8 +63,10 @@ end
 
 -- WHAT: A group's name (ATT's .name, else .text), nil for none or a placeholder. pcall: some names resolve lazily and
 --       may error on odd groups.
+-- WHAT: The unchecked lookup NameOf runs under pcall. WHY: A named function instead of a new closure for every group.
+local function RawName(group) return Plain(group.name) or Plain(group.text) end
 local function NameOf(group)
-	local ok, name = pcall(function() return Plain(group.name) or Plain(group.text) end)
+	local ok, name = pcall(RawName, group)
 	if not ok or not name or IsPlaceholder(name) then return nil end
 	return name
 end
@@ -167,8 +174,14 @@ local function Walk(group, path, out, stop, heads, headIndex, things, pending)
 			-- WHAT: Children sit under this group's name ("Quests", then "Quests > The Troll Cave" for a quest's rewards);
 			--       an unnamed group shows as its type and number ("Quest 1234").
 			-- WHAT: pcall: ATT's class fields resolve lazily; a failing lookup must not lose the whole container's list.
-			local okA, auto = pcall(AutoHeaderName, c)
-			local seg = name or (okA and auto) or (k and ((CODE_WORDS[k:match("^(%a+):")] or k:match("^(%a+):")) .. " " .. k:match(":(.+)$"))) or "?"
+			-- WHAT: AutoHeaderName only for an unnamed automatic header. WHY: It answers nil for anything else, and
+			--       skipping the pcall saves a call on every other group of the walk.
+			local auto
+			if not name and c.key == "autoHeaderID" then
+				local okA, a = pcall(AutoHeaderName, c)
+				auto = okA and a or nil
+			end
+			local seg = name or auto or (k and ((CODE_WORDS[k:match("^(%a+):")] or k:match("^(%a+):")) .. " " .. k:match(":(.+)$"))) or "?"
 			Walk(c, path and (path .. " > " .. seg) or seg, out, stop, heads, headIndex, things, pending)
 		end
 	end
@@ -179,10 +192,11 @@ end
 --       `root` (optional) = ATT's Main List root: everything it counts that is under no container goes on `o`, the
 --       "outside any row" list (World Drops, headers such as Azeroth > "Sold by vendors all over Azeroth", professions
 --       this character hasn't learned ...). Its headings start at the top category ("World Drops > ...").
+--       `perf` (optional table): gets outsideMs, the outside walk's time, when ns.Clock exists.
 -- WHY:  Called once per scan, after ATT's update pass (see the file header). The `o` list lets the dashboard raise
 --       the overall estimate for things collected on other characters that are on no row (PRD-001 issue #3). Walked
 --       with the same rules and the same `stop` set, so the row lists plus `o` account for the overall missing count.
-function ns.MissingCollect(db, containers, root)
+function ns.MissingCollect(db, containers, root, perf)
 	db.attThings = db.attThings or {}
 	db.attHeads = db.attHeads or {}
 	db.attPending = db.attPending or {}
@@ -217,7 +231,12 @@ function ns.MissingCollect(db, containers, root)
 	--       lists). pcall like each container: a failure here must not lose the row lists.
 	if type(root) == "table" then
 		local out = {}
+		-- WHAT: Timed into perf.outsideMs when the caller passes a perf table and the clock exists.
+		-- WHY:  `/gah timings` separates this walk (the whole Main List) from the row lists (2026-12-24).
+		local clock = type(perf) == "table" and ns.Clock or nil
+		local t0 = clock and clock()
 		local ok = pcall(Walk, root, nil, out, stop, heads, headIndex, things, pending)
+		if clock then perf.outsideMs = clock() - t0 end
 		if ok and #out > 0 then result.o = table.concat(out, ";") end
 	end
 	return result

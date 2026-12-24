@@ -255,4 +255,15 @@ local n0 = #asked
 step()
 check("fill: waits in combat", #asked == n0)
 
+-- WHAT: The outside walk is timed into a perf table when one is passed (2026-12-24), and nothing breaks without one.
+do
+	local now = 0
+	ns.Clock = function() now = now + 5; return now end
+	local perf = {}
+	local m = ns.MissingCollect({}, { { kind = "z", id = 1, group = zone } }, root, perf)
+	check("outside walk timed into perf", perf.outsideMs == 5, perf.outsideMs)
+	check("lists unchanged with perf", m.z[1] ~= nil and m.o ~= nil)
+	ns.Clock = nil
+end
+
 print(string.format("%d passed, %d failed", passes, fails))
