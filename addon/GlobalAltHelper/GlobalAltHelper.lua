@@ -1804,7 +1804,7 @@ end
 -- WHAT: This code's version. Keep equal to the .toc's "## Version" (tools/build-release.ps1 checks).
 -- WHY:  WoW reads .toc files only at client start: after an update and a /reload, the game's metadata still reports
 --       the old version while the new code runs, so the code carries its own.
-local ADDON_VERSION = "0.5.1"
+local ADDON_VERSION = "0.5.2"
 
 -- WHAT: Every Lua file the .toc lists; each marks itself in ns.loadedFiles.
 -- WHY:  A file added by an update loads only after a full client restart, not /reload. A file on this list that
@@ -1816,6 +1816,10 @@ ns.loadedFiles["GlobalAltHelper.lua"] = true
 
 -- WHAT: Change notes per version, newest first: { version, { line, ... } }.
 local CHANGES = {
+	{ "0.5.2", {
+		"Built-in item catalog (English clients): the Sets and Weapons pages' item list now comes with the addon, so the first Update fills it straight away without asking the server; Update then only fetches items the catalog doesn't have. Needs a full game restart (new file).",
+		"Item scan: it no longer sits at 99%. Items the server is slow to answer are retried in the background while you play; the window says \"Done\" and how many are still being retried.",
+	} },
 	{ "0.5.1", {
 		"Fix: the dashboard froze when you switched to the Retail tab (it read some Retail zones as empty). The addon itself is unchanged; update the dashboard.",
 	} },

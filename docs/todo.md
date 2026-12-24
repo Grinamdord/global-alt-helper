@@ -30,6 +30,12 @@ Ideas picked for upcoming releases (2026-12-05). Each one: what it is, and what 
 - [x] Upload the 0.4.1 addon zip to CurseForge (changelog covers 0.4.0 + 0.4.1) and paste the updated description.
 - [ ] Check in game: the options window's Dashboard section and `/gah dashboard` window (link box selects and copies).
 
+## 0.5.2 (2026-12-24)
+- [x] Merge item-catalog: prebuilt item catalog (#9, ADR-003) and the item scan's background retry.
+- [ ] Check in game on a full restart: Update fills the item list from the catalog without server requests; the options window offers the catalog and then says "from the built-in catalog"; Sets, hunting and crafting pages look right (issue #9's two open criteria).
+- [ ] GitHub release `v0.5.2` (both zips).
+- [ ] Upload the 0.5.2 addon zip to CurseForge.
+
 ## 0.5.1 (2026-12-24)
 - [x] Fix: the dashboard's Retail tab froze (lua-parse kept nil gaps in Retail zone lists as null).
 - [x] GitHub release `v0.5.1` (both zips).
@@ -43,7 +49,7 @@ Ideas picked for upcoming releases (2026-12-05). Each one: what it is, and what 
 - [x] Upload the 0.5.0 addon zip to CurseForge and paste the updated description.
 
 ## Next release
-- [ ] Expected kills on the hunting panel (user request, 2026-12-18): Wowhead's drop chance for the item's main mob
+- [x] Expected kills on the hunting panel (shipped in 0.5.0) (user request, 2026-12-18): Wowhead's drop chance for the item's main mob
       ("about 1 in 23 kills, 9 in 10 hunters have it by 52", plus how lucky your own kills have been); serve.py
       reads it from the item XML it already fetches and refreshes it every 30 days. Check it on Dun Morogh's
       Snowy Robe (4.35% from Starving Winter Wolf). World drops still aren't on the hunting lists.
@@ -56,7 +62,7 @@ Ideas picked for upcoming releases (2026-12-05). Each one: what it is, and what 
       CurseForge description now warns players new to ATT (paste it at the next upload).
 
 ## After 0.3.0
-- [ ] "Look known through another item" (k = 1) is never set on Forever (0 of 10,841 items). Investigated for
+- [x] (Fixed by issue #8, shipped in 0.5.0) "Look known through another item" (k = 1) is never set on Forever (0 of 10,841 items). Investigated for
       PRD-001 issue #4 (2026-12-22): the game's data is complete on Forever. In game, GetAllAppearanceSources(65038)
       listed both Brave's Axe (158251) and Worn Battleaxe (160475), the latter collected, and ATT counted Brave's Axe
       as collected through it. So the bug is GAH's own, probably the logout refresh getting an empty list from the
