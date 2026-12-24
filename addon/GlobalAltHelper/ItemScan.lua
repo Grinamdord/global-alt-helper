@@ -375,8 +375,16 @@ local function UsableCatalog()
 	local cat = ns.ItemCatalog
 	if type(cat) ~= "table" or type(cat.load) ~= "function" or type(cat.fields) ~= "table" then return nil end
 	local loc = GetLocale and GetLocale() or nil
-	if loc == cat.locale or (cat.locale == "enUS" and loc == "enGB") then return cat end
-	return nil
+	if not (loc == cat.locale or (cat.locale == "enUS" and loc == "enGB")) then return nil end
+	-- WHAT: Only on the game the catalog was built on: the major part of the client's version must match the
+	--       catalog's gameVersion (Forever is 1.x, Retail 12.x). A catalog without a gameVersion isn't used.
+	-- WHY:  Item levels and required levels differ between the games, so a Forever catalog would fill a Retail
+	--       database with the wrong data (found before the 0.5.2 release). Same major only, so a Forever patch
+	--       (1.61) keeps using it.
+	local client = GetBuildInfo and (GetBuildInfo()) or nil
+	local major = function(v) return type(v) == "string" and v:match("^(%d+)%.") or nil end
+	if not major(cat.gameVersion) or major(client) ~= major(cat.gameVersion) then return nil end
+	return cat
 end
 
 -- WHAT: True when the usable catalog hasn't been loaded into this account's item database yet. A catalog is "the same"

@@ -322,7 +322,7 @@ item(903, "INVTYPE_LEGS", 4, nil, {})
 AllTheThings.SearchForFieldContainer = function() return container end
 local catalogLoads = 0
 local function catalog(locale)
-	return { addonVersion = "9.9", locale = locale, count = 3, attVersion = "5.5.8",
+	return { addonVersion = "9.9", locale = locale, count = 3, attVersion = "5.5.8", gameVersion = "1.60.1",
 		fields = { "n", "q", "e", "c", "sc", "il", "rl", "set", "ic", "ap", "src" },
 		load = function()
 			catalogLoads = catalogLoads + 1
@@ -344,6 +344,20 @@ tick()
 check("catalog: other language scans normally", #requested == 2 and catalogLoads == 0, #requested)
 check("catalog: other language not seeded", GlobalAltHelper.itemDB.items[901] == nil)
 ns.ScanItemsCommand("stop")
+
+-- WHAT: An English Retail client (game version 12.x) with a catalog built on Forever (1.60.1): no catalog.
+-- WHY:  Item levels and required levels differ between the games; Forever's data must never fill a Retail database
+--       (found before the 0.5.2 release: the only guard was the language).
+function GetLocale() return "enUS" end
+function GetBuildInfo() return "12.0.7" end
+check("catalog: other game not offered", ns.ItemCatalogPending() == nil)
+requested = {}
+ns.ScanItemsCommand("")
+tick()
+check("catalog: other game scans normally", #requested == 2 and catalogLoads == 0, #requested)
+check("catalog: other game not seeded", GlobalAltHelper.itemDB.items[901] == nil)
+ns.ScanItemsCommand("stop")
+function GetBuildInfo() return "1.60.1" end
 
 -- WHAT: enGB uses the enUS catalog: 901 saved from it with ATT's path, 902 fetched, 903 and 101 left alone.
 function GetLocale() return "enGB" end
