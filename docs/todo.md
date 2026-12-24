@@ -35,7 +35,7 @@ Ideas picked for upcoming releases (2026-12-05). Each one: what it is, and what 
 - [x] Expected kills on the hunting panel; `/gah timings`; `/gah lookcheck`; crafting page scores like GearQuest's tooltip.
 - [x] README and CurseForge description updated.
 - [x] GitHub release `v0.5.0` (both zips).
-- [ ] Upload the 0.5.0 addon zip to CurseForge and paste the updated description.
+- [x] Upload the 0.5.0 addon zip to CurseForge and paste the updated description.
 
 ## Next release
 - [ ] Expected kills on the hunting panel (user request, 2026-12-18): Wowhead's drop chance for the item's main mob
