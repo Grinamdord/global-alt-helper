@@ -180,6 +180,24 @@ db.inventory = {}
 lines = tipLines(4239)
 check("no inventory, no line", #lines == 1, #lines)
 
+-- 9. Two factions: the bag record saves the faction; the other side's stock and crafters don't count for this one.
+local side = "Horde"
+function UnitFactionGroup() return side end
+db.inventory = { ["Ally-Realm"] = { name = "Ally", faction = "Alliance", bags = { [2318] = 50, [2320] = 50 } } }
+CURRENT_KEY = "Crafty-Realm"
+containers = { [0] = bag({ { id = 2318, n = 1 } }) }
+fire("BAG_UPDATE_DELAYED")
+check("faction saved with the bags", db.inventory["Crafty-Realm"] and db.inventory["Crafty-Realm"].faction == "Horde")
+check("other faction isn't a holder", #ns.Holders(2320, "Crafty-Realm") == 0 and #ns.Holders(2320) == 1, #ns.Holders(2320, "Crafty-Realm"))
+lines = tipLines(4239)
+check("other faction's materials are missing here", lines[2] and lines[2]:find("missing", 1, true) and not lines[2]:find("Ally", 1, true), lines[2])
+side = "Alliance"
+lines = tipLines(4239)
+check("other side's crafter is marked", lines[1] and lines[1]:find("Horde", 1, true), lines[1])
+side = "Horde"
+lines = tipLines(4239)
+check("own side's crafter isn't marked", lines[1] and not lines[1]:find("Horde", 1, true), lines[1])
+
 print(("%d passed, %d failed"):format(passes, fails))
 if fails > 0 then os.exit(1) end
 

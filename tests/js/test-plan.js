@@ -317,5 +317,61 @@ col = V.mailToCollect(cg, p, 'Bank-R');
 const bankCol = col.find(x => x.key === 'Bank-R');
 check('source collects before forwarding', bankCol && Number(bankCol.items[0].id) === 2318 && bankCol.items[0].n === 2, col);
 
+// 20. Two factions: mail never crosses, each side has its own bank alt (user: Horde characters next to Alliance ones).
+// WHY: Planned as one pool, a Horde crafter was told to get Alliance materials, which the game refuses to mail.
+const two = () => ({
+	characters: { 'AHunter-R': { name: 'AHunter', faction: 'Alliance', level: 10, classFile: 'HUNTER' }, 'HHunter-R': { name: 'HHunter', faction: 'Horde', level: 10, classFile: 'HUNTER' } },
+	ignored: { 'ABank-R': 'ABank', 'HBank-R': 'HBank' },
+	crafters: {
+		'AHunter-R': { name: 'AHunter', professions: { Leatherworking: { skill: 60, max: 75, recipes: { '10': gloves } } } },
+		'HHunter-R': { name: 'HHunter', professions: { Leatherworking: { skill: 40, max: 75, recipes: { '10': gloves } } } },
+	},
+	inventory: {
+		'AHunter-R': { bags: {}, bagsAt: 1 }, 'HHunter-R': { bags: {}, bagsAt: 1 },
+		'ABank-R': { name: 'ABank', faction: 'Alliance', bags: { '2318': 20 }, bagsAt: 1, bankAt: 1 },
+		'HBank-R': { name: 'HBank', faction: 'Horde', bags: { '2318': 4 }, bagsAt: 1, bankAt: 1 },
+	},
+	itemNames: { '2318': 'Light Leather' },
+	upgrades: { 'HHunter-R': { name: 'HHunter', level: 10, scanned: 1, items: [{ slot: 'Hands', item: 4239, prof: 'Leatherworking', skill: 40, gain: 1 },
+		{ slot: 'Feet', item: 9999, prof: 'Leatherworking', skill: 60, gain: 1 }, { slot: 'Chest', item: 8888, prof: 'Tailoring', skill: 10, gain: 1 }] } },
+});
+const crossed = lines => lines.filter(l => l.from[0] !== l.to[0]);
+Object.assign(V._picks(), { source: null, sources: {}, qty: { 'AHunter-R|10': 1, 'HHunter-R|10': 1 }, forAlts: { 'AHunter-R|10': ['HHunter-R'] }, mode: 'fewest', alt: {} });
+check('two factions: a bank alt each', JSON.stringify(V.sourcesFor(two())) === JSON.stringify({ Alliance: 'ABank-R', Horde: 'HBank-R' }), V.sourcesFor(two()));
+for (const mode of ['fewest', 'gather']) {
+	V._picks().mode = mode;
+	const r = V.craftMailLines(two());
+	check(mode + ': both sides mailed, none crossing', r.lines.length === 2 && !crossed(r.lines).length, r.lines);
+	check(mode + ': Horde shortfall is missing, though Alliance has it', r.missing.some(m => m.for === 'HHunter-R' && Number(m.id) === 2318 && m.n === 2) &&
+		!r.missing.some(m => m.for === 'AHunter-R' && Number(m.id) === 2318), r.missing);
+}
+const twoPage = V.html({ crafting: two() });
+check('page: a picker per faction', twoPage.includes('data-cr-source="Alliance"') && twoPage.includes('data-cr-source="Horde"'));
+const hordePicker = twoPage.split('data-cr-source="Horde"')[1].split('</select>')[0];
+check('page: the Horde picker offers only Horde', hordePicker.includes('HBank') && !hordePicker.includes('ABank'), hordePicker);
+check('page: says the other faction has some', twoPage.includes("the other faction has 16") || twoPage.includes("the other faction has 20"));
+// 20b. An older save's single source stays in use for its own side; a pick per side wins over it.
+V._picks().source = 'AHunter-R';
+check('old source kept for its side', V.sourcesFor(two()).Alliance === 'AHunter-R' && V.sourcesFor(two()).Horde === 'HBank-R', V.sourcesFor(two()));
+V.handleChange({ dataset: { crSource: 'Horde' }, value: 'HHunter-R' });
+check('picking for Horde leaves Alliance alone', V.sourcesFor(two()).Alliance === 'AHunter-R' && V.sourcesFor(two()).Horde === 'HHunter-R', V.sourcesFor(two()));
+Object.assign(V._picks(), { source: null, sources: {}, qty: {}, forAlts: {}, mode: 'fewest', alt: {} });
+// 20c. Upgrades: made by a crafter of the same side; the reason names the side.
+const hu = V.altUpgrades(two()).find(a => a.key === 'HHunter-R');
+check('upgrade made on its own side', hu.can.length === 1 && hu.can[0].maker.key === 'HHunter-R', hu.can);
+check('why not: Horde crafters only', hu.cannot[0].why === 'HHunter needs Leatherworking 60 (has 40)' &&
+	hu.cannot[1].why === 'Tailoring 10, none of your Horde characters has it', hu.cannot.map(x => x.why));
+// 20d. A hidden bank alt with no known faction is left out and named; a storage role places it.
+const un = two(); delete un.inventory['HBank-R'].faction;
+check('unknown faction: not planned, named', V.factionOf(un, 'HBank-R') === null && !V.canMail(un, 'HBank-R', 'HHunter-R') &&
+	/Faction not known yet[^<]*HBank/.test(V.html({ crafting: un })));
+global.AttStorageView = { roles: () => ({ Horde: { general: 'HBank-R' } }) };
+check('a storage role gives the faction', V.factionOf(un, 'HBank-R') === 'Horde' && V.sourcesFor(un).Horde === 'HBank-R');
+delete global.AttStorageView;
+// 20e. One faction only: an unknown bank alt is taken to be on it.
+const one = two(); for (const s of ['characters', 'inventory', 'crafters', 'upgrades', 'ignored']) for (const k of Object.keys(one[s])) if (k[0] === 'H') delete one[s][k];
+delete one.inventory['ABank-R'].faction;
+check('one faction: unknown counts as that one', V.factionOf(one, 'ABank-R') === 'Alliance');
+
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

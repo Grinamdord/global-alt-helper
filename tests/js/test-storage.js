@@ -70,6 +70,13 @@ eq('exception beats gems rule', S.roleFor(S.normalise({ items: { [MALACHITE]: 'k
 const gt = S.exportText({}, s, null, k => k, 1).split('\n');
 eq('export: gems as item lines, no gems rule line', gt.includes('item|774|mining') && !gt.some(l => l.startsWith('rule|gems')), true);
 
+// WHAT: Two factions: each side's leather goes to its own storage alt; a hidden alt's faction comes from its bag record.
+const tf = { characters: {}, itemInfo: { 2318: { c: 7, sc: 6 } }, inventory: {
+	A1: { faction: 'Alliance', bags: { 2318: 3 } }, H1: { faction: 'Horde', bags: { 2318: 5 } } } };
+const ts = { roles: { Alliance: { general: 'ABank' }, Horde: { general: 'HBank' } } };
+eq('each faction organizes to its own bank', S.organize(tf, ts).map(m => [m.from, m.to, m.items[0].n]), [['A1', 'ABank', 3], ['H1', 'HBank', 5]]);
+eq('no Horde bank: Horde stock stays put', S.organize(tf, { roles: { Alliance: ts.roles.Alliance } }).map(m => m.from), ['A1']);
+
 // WHAT: Real data, when given (GAH_SAVED, see real-data.js): how many items still lack a type.
 const d = require('./real-data.js')();
 if (d) {

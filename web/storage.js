@@ -87,11 +87,13 @@
 		return r[role] || r.general || null;
 	}
 
-	// WHAT: A character's faction: from its saved record, else from the roles it fills. WHY: Storage alts are ignored
+	// WHAT: A character's faction: from its saved record, else its bag record, else from the roles it fills. WHY: Storage alts are ignored
 	//       (no dashboard record) but the user assigns them to a faction's roles.
 	function factionOf(c, s, key) {
 		const ch = (c.characters || {})[key];
 		if (ch && ch.faction) return ch.faction;
+		const inv = (c.inventory || {})[key];
+		if (inv && inv.faction) return inv.faction;
 		for (const [f, roles] of Object.entries(s.roles || {})) if (Object.values(roles).includes(key)) return f;
 		return null;
 	}

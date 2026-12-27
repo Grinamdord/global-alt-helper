@@ -66,9 +66,10 @@
 
 	// WHAT: Characters to offer for a faction's roles: that faction's, plus any with no known faction (storage alts are
 	//       usually ignored, so they have bags counted but no dashboard record).
+	//       One already filling a role counts as that faction's, so it isn't offered to the other side.
 	function candidates(c, faction) {
 		const keys = new Set([...Object.keys(c.inventory || {}), ...Object.keys(c.characters || {})]);
-		return [...keys].filter(k => { const f = ((c.characters || {})[k] || {}).faction; return !f || f === faction; })
+		return [...keys].filter(k => { const f = S().factionOf(c, get(), k); return !f || f === faction; })
 			.map(k => who(c, k)).sort((a, b) => a.name.localeCompare(b.name));
 	}
 
@@ -85,7 +86,11 @@
 			const cands = candidates(c, f);
 			if (!cands.length && !s.roles[f]) continue;
 			const r = s.roles[f] || {};
-			rolesHtml += `<div class="sg-fac"><h4>${esc(f)}</h4>` + S().ROLES.map(([role, label]) =>
+			// WHAT: A side with characters but no storage alts yet says how to add them.
+			// WHY:  Its materials aren't organized until then, and "Everything is where it belongs" would hide that.
+			const empty = !Object.values(r).some(Boolean);
+			rolesHtml += `<div class="sg-fac"><h4>${esc(f)}</h4>` + (empty ? `<p class="cr-sub">No ${esc(f)} storage characters yet, so ${esc(f)} ` +
+				`materials aren't organized. Log in once on each new bank character, then choose it here.</p>` : '') + S().ROLES.map(([role, label]) =>
 				`<div class="sg-row"><span>${esc(label)}</span><select data-sg-role="${esc(f)}|${role}"><option value="">${role === 'general' ? '(nobody)' : '(use General)'}</option>` +
 				cands.map(w => `<option value="${esc(w.key)}"${w.key === r[role] ? ' selected' : ''}>${esc(w.name)}</option>`).join('') + `</select></div>`).join('') + `</div>`;
 		}
@@ -180,5 +185,6 @@
 		return false;
 	}
 
-	root.AttStorageView = { init, html, handleChange, handleClick };
+	// WHAT: roles(): the storage roles per faction. WHY: crafting-view.js reads a hidden bank alt's faction from them.
+	root.AttStorageView = { init, html, handleChange, handleClick, roles: () => get().roles };
 })(typeof window !== 'undefined' ? window : globalThis);

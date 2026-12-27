@@ -209,6 +209,9 @@
 				}
 				for (const [key, inv] of Object.entries(sv.inventory || {})) {
 					const into = merged.inventory[key] = merged.inventory[key] || { name: inv.name, classColor: inv.classColor };
+					// WHAT: Faction (Inventory.lua), from the newest record that has one. WHY: Hidden bank alts have no
+					//       dashboard record, and the mail plans keep factions apart (incident-026: copy new fields here).
+					if (inv.faction && (inv.bagsAt || 0) >= (into.factionAt || 0)) { into.faction = inv.faction; into.factionAt = inv.bagsAt || 0; }
 					if ((inv.bagsAt || 0) >= (into.bagsAt || 0) && inv.bags) { into.bags = inv.bags; into.bagsAt = inv.bagsAt; }
 					if ((inv.bankAt || 0) >= (into.bankAt || 0) && inv.bank) { into.bank = inv.bank; into.bankAt = inv.bankAt; }
 					// WHAT: Mailbox: the newest read wins; sent-mail records from every file are kept (each file's
