@@ -58,10 +58,10 @@ What it shows:
 - **Hunting lists (🎯):** a marker next to a zone counts the looks still to collect there from zone drops and rare mobs. Click it for the list grouped by mob, with a spawn map, a TomTom `/way` line, and your kill count and drop rate for each mob (the addon counts the mobs you loot). Each item also shows Wowhead's drop chance as expected kills: "about 1 in 23 kills · 9 in 10 hunters have it by 52". When AllTheThings is newer than your last item scan, the panel says so: items the update added appear after you press **Update** in the addon's window.
 - **Update notice:** a green banner when a newer Global Alt Helper is out, for the addon (you update it in the CurseForge app) or the dashboard (download from the GitHub release). The helper asks GitHub's public "latest release" page at most every 6 hours and sends nothing about you. In game, the addon also hears about newer versions from guildmates and group members who use it (see *Update notice in game* below). **Hide** hides the banner until an even newer version comes out.
 - **Trend chart:** the hover card ends with a small chart of the character's overall % over time, with its lowest and highest % and the first and latest save dates on the axes.
-- **History view:** the **Table | History** switch in the toolbar opens a chart with one line per character, drawn in class colours. Characters of the same class get dashed lines.
+- **History view:** the **Table | History** switch in the toolbar opens a chart with one line per character, drawn in class colours. Each race has its own line style (solid, dashed, dotted...).
   - Choose the range (24 hours, 7 / 30 / 90 days, all) and the measure (overall %, or items collected).
   - The time axis adapts to the range shown: minutes and hours, then days, months and years.
-  - Click a name in the legend to hide or show that character.
+  - Group the legend by race, faction or class. Click a row's name to hide or show the whole group, or a character's name for just that one.
   - Hover the chart: it snaps to the nearest save and shows every character's value at that moment, with "+N" for that save's gains.
 
   History starts with the first save after installing this version. The addon records a snapshot at every save (logout, **Save now**, `/reload`), even when nothing changed, so each save shows as a dot on the chart.

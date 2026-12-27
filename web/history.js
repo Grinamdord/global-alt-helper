@@ -21,19 +21,24 @@
 	const H = 380;                                       // chart height in px (the SVG is as wide as the page)
 	const M = { top: 16, right: 24, bottom: 30, left: 56 }; // margins for axis labels
 	const RANGES = [['1', '24 hours'], ['7', '7 days'], ['30', '30 days'], ['90', '90 days'], ['all', 'All']];
+	// WHAT: What the legend's rows can be grouped by: [saved value, button label].
+	// WHY:  User request: rows per faction or per class as well as per race. The first one is the default.
+	const GROUPS = [['race', 'Race'], ['faction', 'Faction'], ['class', 'Class']];
 
 	const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-	// WHAT: Saved view options per tab (range, measure, hidden characters), in localStorage.
+	// WHAT: Saved view options per tab (range, measure, legend grouping, hidden characters), in localStorage.
 	// WHY:  Same pattern as the table's collapse state: the chart reopens the way it was left.
 	function getOpts(tabId) {
 		let o = {};
 		try { o = JSON.parse(localStorage.getItem('attsum.hist.' + tabId) || '{}'); } catch (e) { /* defaults */ }
 		const range = RANGES.some(r => r[0] === o.range) ? o.range : 'all';
-		return { range, measure: o.measure || 'pct', hidden: new Set(o.hidden || []) };
+		// WHAT: Unknown or missing grouping falls back to race. WHY: Options saved before this switch have no group.
+		const group = GROUPS.some(g => g[0] === o.group) ? o.group : 'race';
+		return { range, measure: o.measure || 'pct', group, hidden: new Set(o.hidden || []) };
 	}
 	function setOpts(tabId, o) {
-		localStorage.setItem('attsum.hist.' + tabId, JSON.stringify({ range: o.range, measure: o.measure, hidden: [...o.hidden] }));
+		localStorage.setItem('attsum.hist.' + tabId, JSON.stringify({ range: o.range, measure: o.measure, group: o.group, hidden: [...o.hidden] }));
 	}
 
 	// WHAT: "Nice" value ticks (1/2/5 × 10^n steps) covering lo..hi.
@@ -130,15 +135,27 @@
 	const raceId = ch => (ch.faction || '') + ':' + (ch.race || 'Unknown');
 	const raceLabel = ch => ch.raceName || ch.race || 'Unknown';
 
-	// WHAT: Consecutive series of the same race grouped together, keeping the model's order.
-	function raceGroups(series) {
-		const groups = [];
+	// WHAT: The legend's rows for the chosen grouping: [{ id, label, swatch, series }]. `swatch` is the line sample
+	//       beside the row's name: the race's dash, or the class's colour. A faction has neither, so it gets none.
+	// WHY:  Only the rows change, never the lines: dash = race and colour = class in every grouping. Giving a class
+	//       its own dash would make all its characters look identical on the chart, since they share a colour too.
+	function legendGroups(series, by) {
+		const describe = {
+			race: s => ({ id: s.race, label: raceLabel(s.ch), swatch: { color: 'currentColor', dash: s.dash } }),
+			faction: s => ({ id: s.ch.faction || 'Neutral', label: s.ch.faction || 'Neutral', swatch: null }),
+			class: s => ({ id: s.ch.classFile || s.ch.className, label: s.ch.className, swatch: { color: s.color, dash: '' } }),
+		}[by];
+		// WHAT: Collect by id. WHY: A class's characters are spread over the race-sorted list, not next to each other.
+		const groups = new Map();
 		for (const s of series) {
-			const last = groups[groups.length - 1];
-			if (last && last.id === s.race) last.series.push(s);
-			else groups.push({ id: s.race, label: raceLabel(s.ch), dash: s.dash, series: [s] });
+			const g = describe(s);
+			if (!groups.has(g.id)) groups.set(g.id, { ...g, series: [] });
+			groups.get(g.id).series.push(s);
 		}
-		return groups;
+		const list = [...groups.values()];
+		// WHAT: Classes alphabetically; races and factions keep the table's order (Alliance first).
+		// WHY:  First-seen order would list classes by whichever race happens to come first, which reads as random.
+		return by === 'class' ? list.sort((a, b) => a.label.localeCompare(b.label)) : list;
 	}
 
 	// WHAT: Short line sample in the series' colour and dash, for the legend and tooltip.
@@ -159,7 +176,7 @@
 			`<div class="hist-controls">` +
 			seg('range', opts.range, RANGES) +
 			seg('measure', opts.measure, [['pct', 'Overall %'], ['count', 'Items collected']]) +
-			`<span class="hint">Click a race or a name to hide or show it. Hover the chart for exact values.</span></div>`;
+			`<span class="hint">Click a ${opts.group} or a name to hide or show it. Hover the chart for exact values.</span></div>`;
 
 		// WHAT: Empty state until there are at least two points to draw a line between.
 		if (nPoints < 2) {
@@ -217,11 +234,11 @@
 			lines += `<circle class="end" cx="${X(e.t).toFixed(1)}" cy="${Y(e.v).toFixed(1)}" r="4" fill="${esc(s.color)}"/>`;
 		}
 
-		// WHAT: Legend: Select all / Select none, then one row per race. The race name (with the race's line style in a
-		//       neutral colour) toggles the whole race; each character chip (line sample + name + latest value) toggles
+		// WHAT: Legend: Select all / Select none, the Group by switch, then one row per race, faction or class. The row's
+		//       name toggles the whole group; each character chip (line sample + name + latest value) toggles
 		//       that character.
-		// WHY:  User request: races and individual characters both selectable, plus a select-all. A race click shows
-		//       the race if any of it is hidden, else hides it, so one click always does the visible thing.
+		// WHY:  User request: groups and individual characters both selectable, plus a select-all. A group click
+		//       shows the group if any of it is hidden, else hides it, so one click always does the visible thing.
 		const keysAttr = list => esc(JSON.stringify(list.map(s => s.key)));
 		const chip = s => {
 			const last = s.ch.history[s.ch.history.length - 1];
@@ -231,13 +248,14 @@
 		};
 		const legend = `<div class="hist-legend">` +
 			`<div class="hist-all"><span class="seg"><a data-hist-show="${keysAttr(series)}">Select all</a>` +
-			`<a data-hist-hide="${keysAttr(series)}">Select none</a></span></div>` +
-			raceGroups(series).map(g => {
+			`<a data-hist-hide="${keysAttr(series)}">Select none</a></span>` +
+			`<span class="by">Group by</span>${seg('group', opts.group, GROUPS)}</div>` +
+			legendGroups(series, opts.group).map(g => {
 				const allOff = g.series.every(s => s.hidden), anyOff = g.series.some(s => s.hidden);
 				return `<div class="hist-race">` +
 					`<a class="race${allOff ? ' off' : anyOff ? ' part' : ''}" ${anyOff ? 'data-hist-show' : 'data-hist-hide'}="${keysAttr(g.series)}" ` +
 					`title="${anyOff ? 'Show' : 'Hide'} every ${esc(g.label)}">` +
-					swatch({ color: 'currentColor', dash: g.dash }) + `${esc(g.label)}</a>` +
+					(g.swatch ? swatch(g.swatch) : '') + `${esc(g.label)}</a>` +
 					`<span class="chips">${g.series.map(chip).join('')}</span></div>`;
 			}).join('') + `</div>`;
 
@@ -326,19 +344,20 @@
 		function hide() { xhair.style.display = 'none'; dots.innerHTML = ''; tip.style.display = 'none'; }
 	}
 
-	// WHAT: Handles a click inside the History view (range/measure switches, legend toggles).
+	// WHAT: Handles a click inside the History view (range/measure/group switches, legend toggles).
 	// RETURNS true if the click was handled (the caller then re-renders).
 	function handleClick(target, tabId) {
-		const a = target.closest('[data-hist-range],[data-hist-measure],[data-hist-toggle],[data-hist-show],[data-hist-hide]');
+		const a = target.closest('[data-hist-range],[data-hist-measure],[data-hist-group],[data-hist-toggle],[data-hist-show],[data-hist-hide]');
 		if (!a) return false;
 		const o = getOpts(tabId);
 		if (a.dataset.histRange) o.range = a.dataset.histRange;
 		if (a.dataset.histMeasure) o.measure = a.dataset.histMeasure;
+		if (a.dataset.histGroup) o.group = a.dataset.histGroup;
 		if (a.dataset.histToggle) {
 			const k = a.dataset.histToggle;
 			if (o.hidden.has(k)) o.hidden.delete(k); else o.hidden.add(k);
 		}
-		// WHAT: Show or hide a list of characters at once (a race, or everyone for Select all / Select none).
+		// WHAT: Show or hide a list of characters at once (a legend row, or everyone for Select all / Select none).
 		if (a.dataset.histShow) for (const k of JSON.parse(a.dataset.histShow)) o.hidden.delete(k);
 		if (a.dataset.histHide) for (const k of JSON.parse(a.dataset.histHide)) o.hidden.add(k);
 		setOpts(tabId, o);
