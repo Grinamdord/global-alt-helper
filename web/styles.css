@@ -253,13 +253,16 @@ table.matrix { border-collapse: separate; border-spacing: 0; }
 .hist-controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .hist-controls .hint { color: var(--muted); font-size: 12px; margin-left: 6px; }
 .hist-title { font-size: 15px; font-weight: 600; margin: 16px 0 6px; }
-/* WHAT: Legend = Select all/none, then one row per race: race name in the first column, its characters beside it.
+/* WHAT: Legend = Select all/none, then one row per race, faction or class (the Group by switch): its name in the
+         first column, its characters beside it. The .race / .hist-race names cover all three groupings.
          A grid: column 1 is as wide as the longest race name; .hist-race uses display: contents so each race's label
          and chips become cells of that one grid.
    WHY:  A row per race lines the races up so each race's shared line style is easy to compare. The old fixed
          130px label width let long names ("High Order Skyborne") push their row's chips out of line. */
 .hist-legend { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; align-items: start; margin-bottom: 8px; }
-.hist-all { grid-column: 1 / -1; margin-bottom: 4px; }
+.hist-all { grid-column: 1 / -1; margin-bottom: 4px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+/* WHAT: Muted "Group by" caption beside its switch. WHY: Race / Faction / Class alone could read as a filter. */
+.hist-all .by { color: var(--muted); font-size: 12px; margin-left: 8px; }
 .hist-race { display: contents; }
 /* WHAT: Each race's chips in fixed-width columns (--chip-w = widest chip, measured by history.js bind).
    WHY:  Same column width in every race row, so the 1st, 2nd, 3rd... characters line up vertically down the legend. */
