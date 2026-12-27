@@ -619,7 +619,8 @@ local ROLE_LABEL = { mining = "Mining", herbalism = "Herbalism", skinning = "Ski
 --       faction and realm name.
 -- WHY:  Sources: characters (name, faction, realm, level, colour), inventory (storage alts are usually ignored, so they
 --       may only have bags counted there) and the ignore list's names. Mail never crosses factions: characters of the
---       other faction are left out; a character with no known faction counts by the mail plan's roles, else is kept.
+--       other faction are left out; without a dashboard record the bag record's faction counts, then the mail plan's
+--       roles, else the character is kept.
 --       Names come from the saved `name` (splitting "Name-Realm" keys is unreliable on Forever, see GlobalAltHelper.lua).
 local function Recipients(db, me, faction, realm)
 	db = db or {}
@@ -640,7 +641,7 @@ local function Recipients(db, me, faction, realm)
 		local ch, iv = chars[key], inv[key]
 		local name = (ch and ch.name) or (iv and iv.name) or (type(ign[key]) == "string" and ign[key])
 			or (plan and plan.names and plan.names[key])
-		local f = (ch and ch.faction) or planFaction[key]
+		local f = (ch and ch.faction) or (iv and iv.faction) or planFaction[key]
 		local otherRealm = ch and ch.realm and realm and ch.realm ~= realm
 		if key ~= me and name and name ~= "" and (not f or f == faction) and not otherRealm and not seen[name:lower()] then
 			seen[name:lower()] = true

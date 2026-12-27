@@ -241,7 +241,7 @@ local function MaterialsLine(crafterKey, recipe)
 		if short > 0 then
 			crafterHasAll = false
 			-- WHAT: Cover the shortfall from other characters, largest stack first; name each one used.
-			for _, h in ipairs(ns.Holders(id)) do
+			for _, h in ipairs(ns.Holders(id, crafterKey)) do
 				if short <= 0 then break end
 				if h.key ~= crafterKey then
 					short = short - h.count
@@ -267,6 +267,14 @@ local function MaterialsLine(crafterKey, recipe)
 	return text
 end
 
+-- WHAT: The faction of a character on the other side from the one being played, or nil (same side, or not known).
+-- WHY:  Its crafts can't be mailed here, so the tooltip lists it last and says which side it's on.
+local function OtherSide(key)
+	local f = ns.FactionOf and ns.FactionOf(key)
+	local mine = UnitFactionGroup and UnitFactionGroup("player")
+	return f and mine and f ~= mine and f or nil
+end
+
 -- WHAT: The tooltip text for an item, or nil when the item isn't crafted (or nothing is known about it).
 -- WHY:  First: who already knows the recipe. Otherwise, if GearQuest's table says the item is crafted, why none of the
 --       user's crafters can make it yet, so they know whether to buy the recipe, level the skill, or look elsewhere.
@@ -274,20 +282,37 @@ local function CraftLine(itemID)
 	local known = CraftIndex()[itemID]
 	if known then
 		local names = {}
-		for _, k in ipairs(known) do names[#names + 1] = CrafterName(k.key) .. GREY .. " (" .. k.prof .. ")" .. RESET end
+		-- WHAT: Crafters of this character's faction first, then the other side's, marked with their faction.
+		local first
+		for pass = 1, 2 do
+			for _, k in ipairs(known) do
+				local other = OtherSide(k.key)
+				if (pass == 1) == (other == nil) then
+					first = first or k
+					names[#names + 1] = CrafterName(k.key) .. GREY .. " (" .. k.prof .. (other and (", " .. other) or "") .. ")" .. RESET
+				end
+			end
+		end
 		-- WHAT: Materials for the first listed crafter. WHY: Same recipe either way; one line keeps the tooltip short.
-		return LABEL .. "Craftable: " .. RESET .. table.concat(names, ", "), MaterialsLine(known[1].key, known[1].recipe)
+		return LABEL .. "Craftable: " .. RESET .. table.concat(names, ", "), MaterialsLine(first.key, first.recipe)
 	end
 	local GQ = _G.GearQuest
 	local need = GQ and type(GQ.CraftSkills) == "table" and GQ.CraftSkills[itemID]
 	if type(need) ~= "table" or type(need.profession) ~= "string" then return nil end
 	local prof, skill = need.profession, tonumber(need.skill) or 1
 	-- WHAT: The user's best crafter of that profession, by skill. WHY: The one closest to being able to make it.
-	local bestKey, bestSkill
+	--       One on this character's faction wins over any on the other side (that one couldn't mail it).
+	local bestKey, bestSkill, bestOther
 	for key, c in pairs(ns.InitDB().crafters) do
 		local p = c.professions and c.professions[prof]
-		if p and (not bestSkill or (p.skill or 0) > bestSkill) then bestKey, bestSkill = key, p.skill or 0 end
+		if p then
+			local other, s = OtherSide(key), p.skill or 0
+			if not bestKey or (bestOther and not other) or ((not bestOther) == (not other) and s > bestSkill) then
+				bestKey, bestSkill, bestOther = key, s, other
+			end
+		end
 	end
+	local side = bestOther and (GREY .. " (" .. bestOther .. ")" .. RESET) or ""
 	if not bestKey then
 		-- WHAT: No scanned crafter has the profession; check the dashboard data (db.characters[key].professions, from
 		--       the logout scan) for a character that has it but whose profession window hasn't been opened yet.
@@ -310,9 +335,9 @@ local function CraftLine(itemID)
 		return LABEL .. "Crafted: " .. RESET .. GREY .. prof .. " " .. skill .. ", none of your characters has it" .. RESET
 	end
 	if bestSkill >= skill then
-		return LABEL .. "Crafted: " .. RESET .. CrafterName(bestKey) .. GREY .. " could learn it (" .. prof .. " " .. skill .. ")" .. RESET
+		return LABEL .. "Crafted: " .. RESET .. CrafterName(bestKey) .. side .. GREY .. " could learn it (" .. prof .. " " .. skill .. ")" .. RESET
 	end
-	return LABEL .. "Crafted: " .. RESET .. CrafterName(bestKey) .. GREY .. " needs " .. prof .. " " .. skill ..
+	return LABEL .. "Crafted: " .. RESET .. CrafterName(bestKey) .. side .. GREY .. " needs " .. prof .. " " .. skill ..
 		" (has " .. bestSkill .. ")" .. RESET
 end
 

@@ -107,6 +107,8 @@ local function Record()
 	local _, classFile = UnitClass("player")
 	r.name = (GetUnitName and GetUnitName("player")) or UnitName("player")
 	r.classColor = ns.GetClassColorHex(classFile)
+	-- WHAT: The faction too. WHY: Mail never crosses factions, and a hidden bank alt has no dashboard record to read it from.
+	r.faction = (UnitFactionGroup and UnitFactionGroup("player")) or r.faction
 	return r
 end
 
@@ -231,7 +233,7 @@ local function CommitSend()
 	if not r then
 		-- WHAT: First record for a character never counted: just its name. WHY: Bags stay "not counted yet" (incident-008).
 		local ch = db.characters and db.characters[key]
-		r = { name = (ch and ch.name) or key:match("^[^-]+"), classColor = ch and ch.classColor }
+		r = { name = (ch and ch.name) or key:match("^[^-]+"), classColor = ch and ch.classColor, faction = ch and ch.faction }
 		db.inventory[key] = r
 	end
 	r.incoming = r.incoming or {}
@@ -299,12 +301,28 @@ function ns.HeldBy(key, itemID)
 	return ((r.bags and r.bags[itemID]) or 0) + ((r.bank and r.bank[itemID]) or 0) + ns.InMailOf(key, itemID)
 end
 
--- WHAT: Every character holding an item: list of { key, name, color, count }, largest stack first.
-function ns.Holders(itemID)
+-- WHAT: A character's faction: dashboard record, else bag record, else the storage role it fills; nil when not known.
+function ns.FactionOf(key)
+	local db = ns.InitDB()
+	local ch, inv = db.characters and db.characters[key], db.inventory and db.inventory[key]
+	local f = (ch and ch.faction) or (inv and inv.faction)
+	if f then return f end
+	for faction, roles in pairs((db.mailPlan and db.mailPlan.roles) or {}) do
+		for _, k in pairs(roles) do if k == key then return faction end end
+	end
+	return nil
+end
+
+-- WHAT: Every character holding an item: list of { key, name, color, count }, largest stack first. With `forKey`, only
+--       characters that can mail it (one whose faction isn't known is kept).
+-- WHY:  Mail never crosses factions: the other side's stock is no help to this crafter.
+function ns.Holders(itemID, forKey)
+	local side = forKey and ns.FactionOf(forKey)
 	local list = {}
 	for key, r in pairs(ns.InitDB().inventory or {}) do
 		local n = ns.HeldBy(key, itemID)
-		if n > 0 then list[#list + 1] = { key = key, name = r.name or key, color = r.classColor, count = n } end
+		local f = side and ns.FactionOf(key)
+		if n > 0 and (not f or f == side) then list[#list + 1] = { key = key, name = r.name or key, color = r.classColor, count = n } end
 	end
 	table.sort(list, function(a, b) return a.count > b.count end)
 	return list

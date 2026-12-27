@@ -52,7 +52,7 @@
 			for (const [id, n] of Object.entries(e.needs || {})) add(use[e.key] = use[e.key] || {}, id, n);
 			for (const s of e.send) {
 				// WHAT: The part arriving from others first is counted on those senders (toSource below), not the source.
-				const from = s.from || sourceKey, n = s.n - (Number(s.viaOthers) || 0);
+				const from = s.from || e.source || sourceKey, n = s.n - (Number(s.viaOthers) || 0);
 				if (from && n > 0) add(use[from] = use[from] || {}, s.id, n);
 			}
 		}
@@ -81,6 +81,38 @@
 		const hex = (ch && ch.classColor) || (cr && cr.classColor) || (inv && inv.classColor);
 		return { key, name, color: hex ? '#' + hex : null };
 	}
+
+	// WHAT: A character's faction: its dashboard record, else its bag record (Inventory.lua), else the storage role it
+	//       fills on the Storage page, else the only faction there is; null when none of those tell.
+	// WHY:  Hidden bank alts have no dashboard record. With characters on one side only, everyone is on that side; with
+	//       both, guessing could plan a mail the game refuses, so null stays null.
+	const savedFaction = (c, key) => ((c.characters || {})[key] || {}).faction || ((c.inventory || {})[key] || {}).faction || null;
+	function factionOf(c, key) {
+		const own = savedFaction(c, key);
+		if (own) return own;
+		const roles = (root.AttStorageView && root.AttStorageView.roles && root.AttStorageView.roles()) || {};
+		for (const [f, r] of Object.entries(roles)) if (Object.values(r || {}).includes(key)) return f;
+		const known = knownFactions(c);
+		return known.length === 1 ? known[0] : null;
+	}
+	// WHAT: The factions the saved characters are on, Alliance first.
+	const knownFactions = c => [...new Set(allKeys(c).map(k => savedFaction(c, k)).filter(Boolean))].sort();
+	// WHAT: Whether one character can mail another. WHY: Mail never crosses factions (user: Horde and Alliance alts).
+	const canMail = (c, a, b) => a === b || factionOf(c, a) === factionOf(c, b);
+
+	// WHAT: The crafting data cut down to one faction's characters (the data itself when everyone is on that side).
+	// WHY:  Planning each side on its own slice keeps every step (senders, material makers, the bank alt) on that side
+	//       without a faction check in each of them.
+	function sideOf(c, faction) {
+		const keys = new Set(allKeys(c).filter(k => (factionOf(c, k) || '') === faction));
+		if (keys.size === allKeys(c).length) return c;
+		const cut = o => Object.fromEntries(Object.entries(o || {}).filter(([k]) => keys.has(k)));
+		return Object.assign({}, c, { characters: cut(c.characters), crafters: cut(c.crafters), inventory: cut(c.inventory),
+			ignored: cut(c.ignored), upgrades: cut(c.upgrades) });
+	}
+	// WHAT: The sides that have crafters ('' = faction not known), Alliance first, unknown last.
+	const craftSides = c => [...new Set(Object.keys(c.crafters || {}).map(k => factionOf(c, k) || ''))]
+		.sort((a, b) => (!a) - (!b) || a.localeCompare(b));
 
 	// WHAT: Splits character keys into race groups: [{ label, keys }], in the Table view's order (faction, then race),
 	//       keeping the given order inside each group. Characters with no saved race (e.g. the ignored bank alt) go
@@ -215,10 +247,42 @@
 		return ok.find(m => m.key === forKey) || ok[0] || null;
 	}
 
-	// WHAT: Mail plan, then material crafts for whatever is still missing, re-planned until nothing more can be made.
+	// WHAT: The mail plan, made separately for each faction that has ticked crafts and then joined. Same result shape as
+	//       one side's plan (see basePlan), plus parts: [{ faction, side, source, gather, ...that side's plan }].
+	//       sourceKey is one character (used for its own side only) or { faction: character }.
+	// WHY:  Mail never crosses factions: a Horde crafter needs Horde materials and a Horde bank alt.
+	function plan(c, qtyMap, sourceKey, opts) {
+		const bySide = {};
+		for (const [pk, q] of Object.entries(qtyMap || {})) {
+			const f = factionOf(c, splitPick(pk)[0]) || '';
+			(bySide[f] = bySide[f] || {})[pk] = q;
+		}
+		const out = { crafters: [], toSource: [], missing: [], mails: 0, buy: [], parts: [] };
+		for (const f of Object.keys(bySide).sort((a, b) => (!a) - (!b) || a.localeCompare(b))) {
+			const side = sideOf(c, f);
+			const wanted = sourceKey && typeof sourceKey === 'object' ? sourceKey[f] : sourceKey;
+			// WHAT: A bank alt of the other side is no source here.
+			const source = wanted && (side === c || allKeys(side).includes(wanted)) ? wanted : null;
+			const gather = !!(opts && opts.mode === 'gather' && source);
+			const res = planSide(side, bySide[f], source, opts);
+			if (!res.crafters.length) continue;
+			// WHAT: Gathered lines have no sender of their own: note this side's source on them.
+			if (gather) {
+				for (const e of res.crafters) e.source = source;
+				for (const t of res.toSource) t.to = source;
+			}
+			for (const k of ['crafters', 'toSource', 'missing', 'buy']) out[k].push(...res[k]);
+			out.mails += res.mails;
+			out.parts.push(Object.assign({ faction: f, side, source, gather }, res));
+		}
+		return out;
+	}
+
+	// WHAT: One side's mail plan, then material crafts for whatever is still missing, re-planned until nothing more can
+	//       be made.
 	// WHY:  User request: a missing Bolt of Linen Cloth isn't missing when a crafter can make it from Linen Cloth in
 	//       someone's bags. Up to 4 rounds covers chains like ore → bar → part. opts.noConvert turns it off (tests).
-	function plan(c, qtyMap, sourceKey, opts) {
+	function planSide(c, qtyMap, sourceKey, opts) {
 		const o = opts || {};
 		const extra = {}, produced = {};
 		let res = null;
@@ -419,8 +483,11 @@
 	//       opened, or nobody has the profession.
 	// WHY:  Same wording as the in-game tooltip (Crafting.lua CraftLine), so the two never disagree; incident-008: a
 	//       character with the profession but no saved recipes is "open its window", never "nobody".
-	function whyNot(c, u) {
+	// NOTE: `forKey` = the alt it's for: only characters that can mail it count (a crafter of the other faction can't help).
+	function whyNot(c, u, forKey) {
 		const need = Number(u.skill) || 0;
+		const all = c;
+		if (forKey) c = sideOf(c, factionOf(c, forKey) || '');
 		let best = null;
 		for (const [key, cr] of Object.entries(c.crafters || {})) {
 			const p = (cr.professions || {})[u.prof];
@@ -434,7 +501,8 @@
 			const row = Object.values((ch && ch.professions) || {}).find(r => r && r.name === u.prof);
 			if (row) return `${who(c, key).name} has ${u.prof}: open its ${u.prof} window once to save its recipes`;
 		}
-		return `${u.prof} ${need}, none of your characters has it`;
+		const label = c !== all && factionOf(all, forKey);
+		return `${u.prof} ${need}, none of your ${label ? label + ' ' : ''}characters has it`;
 	}
 
 	// ---------------------------------------------------------------------------------------------
@@ -510,6 +578,8 @@
 		const k = KIND[kindId];
 		let best = null;
 		for (const [key, cr] of Object.entries(c.crafters || {})) {
+			// WHAT: Only crafters that can mail the alt. WHY: Mail never crosses factions.
+			if (forKey && !canMail(c, key, forKey)) continue;
 			for (const [prof, p] of Object.entries(cr.professions || {})) {
 				// WHAT: First Aid recipes only count for the character itself.
 				// WHY:  incident-010: every character has First Aid (user), so its bandages and potions are made by the
@@ -534,6 +604,9 @@
 	// NOTE: A First Aid kind is about the character itself (incident-010): its own window, or its own missing recipe.
 	function kindHint(c, kindId, forKey) {
 		const prof = KIND[kindId].prof;
+		// WHAT: Only the alt's own side can help it.
+		const all = c;
+		if (forKey) c = sideOf(c, factionOf(c, forKey) || '');
 		if (SELF_MADE.has(prof) && forKey) {
 			const mine = (((c.crafters || {})[forKey] || {}).professions || {})[prof];
 			return mine ? `no ${prof} recipe for this yet` : `open ${prof} on ${who(c, forKey).name} once to save its recipes`;
@@ -542,7 +615,8 @@
 		for (const [key, ch] of Object.entries(c.characters || {})) {
 			if (Object.values((ch && ch.professions) || {}).some(r => r && r.name === prof)) return `open ${prof} on ${who(c, key).name} once to save its recipes`;
 		}
-		return `none of your characters has ${prof}`;
+		const label = c !== all && factionOf(all, forKey);
+		return `none of your ${label ? label + ' ' : ''}characters has ${prof}`;
 	}
 
 	// WHAT: The ticked crafts including the consumable amounts typed per alt (picks.alt[alt][kind] = how many).
@@ -550,7 +624,11 @@
 	//       amount to the new best recipe automatically.
 	function effectivePicks(c, p) {
 		const qty = Object.assign({}, p.qty), forAlts = {};
-		for (const [pk, list] of Object.entries(p.forAlts || {})) forAlts[pk] = list.slice();
+		// WHAT: Alts of the other faction are dropped (ticked before the page kept factions apart). WHY: Can't be mailed.
+		for (const [pk, list] of Object.entries(p.forAlts || {})) {
+			const ok = list.filter(alt => canMail(c, splitPick(pk)[0], alt));
+			if (ok.length) forAlts[pk] = ok;
+		}
 		for (const [alt, kinds] of Object.entries(p.alt || {})) {
 			const level = altLevel(c, alt);
 			for (const [kindId, n] of Object.entries(kinds || {})) {
@@ -585,8 +663,9 @@
 				if (!u || !u.prof) continue;
 				// WHAT: A bind-on-pickup piece (u.bop) can only come from the alt itself. WHY: It can't be mailed; the
 				//       addon only saves one when the alt knows the recipe (Upgrades.lua).
-				const makers = makersOf(c, u.item).filter(m => !u.bop || m.key === key);
-				if (makers.length) can.push({ u, maker: makers[0] }); else cannot.push({ u, why: whyNot(c, u) });
+				//       A crafter of the other faction can't mail it either.
+				const makers = makersOf(c, u.item).filter(m => (!u.bop || m.key === key) && canMail(c, m.key, key));
+				if (makers.length) can.push({ u, maker: makers[0] }); else cannot.push({ u, why: whyNot(c, u, key) });
 			}
 			const nowLevel = ch.level;
 			const level = altLevel(c, key);
@@ -601,27 +680,42 @@
 	function uncounted(c, sourceKey) {
 		const inv = c.inventory || {};
 		const notes = allKeys(c).filter(k => !inv[k]).map(k => `${who(c, k).name}'s bags`);
-		if (sourceKey && inv[sourceKey] && !inv[sourceKey].bankAt) notes.unshift(`${who(c, sourceKey).name}'s bank`);
+		// WHAT: One source, or a list (one per faction).
+		for (const k of [].concat(sourceKey || []).reverse()) if (inv[k] && !inv[k].bankAt) notes.unshift(`${who(c, k).name}'s bank`);
 		return notes;
 	}
 
 	// ---------------------------------------------------------------------------------------------
-	// Picks: { source: key | null, qty: { "crafterKey|recipeID": n }, forAlts: { "crafterKey|recipeID": [altKey] },
+	// Picks: { source: key | null (older saves), sources: { faction: key | '' }, qty: { "crafterKey|recipeID": n }, forAlts: { "crafterKey|recipeID": [altKey] },
 	//         mode: "fewest" | "gather" }
 	// ---------------------------------------------------------------------------------------------
 
 	// NOTE: alt: { altKey: { kindId: n } } — elixirs / potions / scopes typed per alt (see effectivePicks).
-	let picks = { source: null, qty: {}, forAlts: {}, mode: 'fewest', alt: {} };
+	let picks = { source: null, sources: {}, qty: {}, forAlts: {}, mode: 'fewest', alt: {} };
 	let useServer = false, saveError = null, rerender = () => {}, saveTimer = null;
 	let filter = '';
 	// WHAT: Fills in missing fields of saved picks. WHY: Files saved before forAlts/mode existed must still load.
 	const normalise = d => ({
 		source: (d && typeof d.source === 'string') ? d.source : null,
+		sources: (d && d.sources && typeof d.sources === 'object') ? d.sources : {},
 		qty: (d && d.qty) || {},
 		forAlts: (d && d.forAlts && typeof d.forAlts === 'object') ? d.forAlts : {},
 		mode: d && d.mode === 'gather' ? 'gather' : 'fewest',
 		alt: (d && d.alt && typeof d.alt === 'object') ? d.alt : {},
 	});
+
+	// WHAT: The "materials come from" character of each side with crafters: the one picked for that faction, else the
+	//       single one saved by older versions if it's on that side, else that side's default.
+	// WHY:  Each faction needs its own bank alt; an older saved choice keeps working for its own side.
+	function sourcesFor(c) {
+		const out = {};
+		for (const f of craftSides(c)) {
+			const side = sideOf(c, f), keys = allKeys(side);
+			const want = f in picks.sources ? picks.sources[f] : picks.source;
+			out[f] = want && keys.includes(want) ? want : defaultSource(side);
+		}
+		return out;
+	}
 
 	// WHAT: Loads saved picks (server file first, else browser storage) and remembers how to re-render.
 	async function init(renderFn, server) {
@@ -680,20 +774,27 @@
 			return `<div class="empty"><h2>Crafting</h2><p>No recipes saved yet. In game, open each crafting profession window ` +
 				`once on each crafter; the addon saves its recipes. Then <code>/reload</code> or log out.</p></div>`;
 		}
-		const source = picks.source && allKeys(c).includes(picks.source) ? picks.source : defaultSource(c);
-		const gather = picks.mode === 'gather' && !!source;
+		const sources = sourcesFor(c), sides = Object.keys(sources);
+		const chosen = sides.map(f => sources[f]).filter(Boolean);
+		const gather = picks.mode === 'gather' && chosen.length > 0;
 		const eff = effectivePicks(c, picks);
-		const result = plan(c, eff.qty, source, { mode: gather ? 'gather' : 'fewest', forAlts: eff.forAlts });
+		const result = plan(c, eff.qty, sources, { mode: gather ? 'gather' : 'fewest', forAlts: eff.forAlts });
 		const collapsed = getCollapsed();
 
 		// WHAT: Toolbar: source picker, search, clear.
 		// WHY:  In fewest-mails mode the source is only a preference (it wins ties); gathering sends everything through it.
-		const options = allKeys(c).map(k => who(c, k)).sort((a, b) => a.name.localeCompare(b.name))
-			.map(w => `<option value="${esc(w.key)}"${w.key === source ? ' selected' : ''}>${esc(w.name)}</option>`).join('');
+		// WHAT: One picker per faction with crafters, each offering only that side's characters.
+		// WHY:  User: Horde and Alliance need their own bank alts; mail can't cross.
+		const pickers = sides.map(f => {
+			const options = allKeys(sideOf(c, f)).map(k => who(c, k)).sort((a, b) => a.name.localeCompare(b.name))
+				.map(w => `<option value="${esc(w.key)}"${w.key === sources[f] ? ' selected' : ''}>${esc(w.name)}</option>`).join('');
+			return `<label>${sides.length > 1 ? esc(f || 'Unknown faction') + ': ' : ''}${gather ? 'Materials come from' : 'Prefer materials from'} ` +
+				`<select data-cr-source="${esc(f)}"><option value="">(nobody)</option>${options}</select></label>`;
+		}).join('');
 		const ticked = Object.values(eff.qty).filter(n => Number(n) > 0).length;
 		let out = `<div class="cr-wrap"><div class="cr-top">` +
-			`<label>${gather ? 'Materials come from' : 'Prefer materials from'} <select id="cr-source"><option value="">(nobody)</option>${options}</select></label>` +
-			(source ? `<label class="cr-sub"><input type="checkbox" id="cr-gather"${gather ? ' checked' : ''}> Gather everything at ${esc(who(c, source).name)} first</label>` : '') +
+			pickers +
+			(chosen.length ? `<label class="cr-sub"><input type="checkbox" id="cr-gather"${gather ? ' checked' : ''}> Gather everything at ${esc(chosen.map(k => who(c, k).name).join(' / '))} first</label>` : '') +
 			`<input id="cr-filter" type="search" placeholder="Find a craft…" value="${esc(filter)}">` +
 			(ticked ? `<button id="cr-clear">Clear ${ticked} tick${ticked > 1 ? 's' : ''}</button>` : '') +
 			(saveError ? `<span class="error">${esc(saveError)}</span>` : '') + `</div>`;
@@ -731,7 +832,7 @@
 
 		// WHAT: Right column: the mail list.
 		out += `<div class="cr-mail"><h3>Mail list</h3>`;
-		const notes = uncounted(c, source);
+		const notes = uncounted(c, chosen);
 		if (!Object.keys(c.inventory || {}).length) {
 			// WHAT: Nothing counted at all (e.g. right after updating the addon): one short instruction instead of a list.
 			out += `<p class="cr-warn">No bags or banks counted yet. Log in once on each character, and open the bank on ` +
@@ -740,8 +841,17 @@
 			out += `<p class="cr-warn">Not counted yet: ${esc(notes.join(', '))}. Log in (and open the bank) on those once, ` +
 				`or the list may ask for materials you already have.</p>`;
 		}
-		if (source && (c.inventory || {})[source]) {
-			const inv = c.inventory[source];
+		// WHAT: With characters on both sides, name those whose faction isn't known; they're in nobody's plan.
+		// WHY:  incident-008: say what wasn't counted instead of calling their materials missing.
+		const factions = knownFactions(c);
+		const unplaced = factions.length > 1 ? allKeys(c).filter(k => !factionOf(c, k)).map(k => who(c, k).name) : [];
+		if (unplaced.length) {
+			out += `<p class="cr-warn">Faction not known yet, so left out of both sides' mail: ${esc(unplaced.join(', '))}. Log in once on ` +
+				`each, or give it a role on the Storage page.</p>`;
+		}
+		for (const source of chosen) {
+			const inv = (c.inventory || {})[source];
+			if (!inv) continue;
 			out += `<p class="cr-sub">${nameHtml(who(c, source))}: bags counted ${esc(ago(inv.bagsAt))}, bank ${esc(ago(inv.bankAt))}, ` +
 				`mailbox ${esc(ago(inv.mailAt))}.</p>`;
 		}
@@ -750,6 +860,19 @@
 		} else {
 			out += `<p class="cr-sub"><b>${result.mails}</b> mail${result.mails === 1 ? '' : 's'} in all.</p>`;
 		}
+		// WHAT: Each faction's list on its own, under its name when both have one.
+		for (const part of result.parts) {
+			if (result.parts.length > 1) out += `<h4 class="cr-race">${esc(part.faction || 'Unknown faction')}</h4>`;
+			out += partHtml(c, part);
+		}
+		out += `</div></div></div>`;
+		return out;
+	}
+
+	// WHAT: One faction's mail list: mailbox pickups, vendor purchases, mails and crafts, and what's still missing.
+	function partHtml(c, result) {
+		let out = '';
+		const { gather, source } = result;
 		// WHAT: Mailed items already count as the recipient's; first say where to take them out of the mailbox.
 		for (const m of mailToCollect(c, result, gather ? source : null)) {
 			out += `<div class="cr-block"><h4>First, on ${nameHtml(who(c, m.key))}, take from the mailbox</h4>` +
@@ -770,9 +893,13 @@
 			const byId = {};
 			for (const m of result.missing) add(byId, m.id, m.n);
 			out += `<div class="cr-block cr-missing"><h4>Still missing (buy or gather)</h4><ul>` +
-				itemsHtml(c, Object.entries(byId).map(([id, n]) => ({ id, n }))) + `</ul></div>`;
+				Object.entries(byId).map(([id, n]) => {
+					// WHAT: Says when the other faction holds some. WHY: The user may remember having it; it can't be mailed over.
+					const other = allKeys(c).filter(k => factionOf(c, k) && factionOf(c, k) !== result.faction).reduce((a, k) => a + held(c, k, id), 0);
+					return `<li><b>${esc(n)}</b> × ${esc(itemName(c, id))}` +
+						(result.faction && other ? ` <span class="cr-note">(the other faction has ${esc(other)}, but can't mail it)</span>` : '') + `</li>`;
+				}).join('') + `</ul></div>`;
 		}
-		out += `</div></div></div>`;
 		return out;
 	}
 
@@ -882,7 +1009,7 @@
 	function looksHtml(model, c, collapsed) {
 		const items = model.itemDB && model.itemDB.items;
 		if (!items || !root.AttCraftLooks) return '';
-		const list = root.AttCraftLooks.craftList(items, c);
+		const list = root.AttCraftLooks.craftList(items, c, (a, b) => canMail(c, a, b));
 		let out = `<details class="cr-crafter cr-looks" data-crafter="looks"${collapsed.has('looks') ? '' : ' open'}>` +
 			`<summary><h3>Missing looks you can make</h3> <span class="cr-sub">${list.length}</span></summary>`;
 		if (!list.length) return out + `<p class="cr-sub cr-pad">None: your crafters' known patterns make no look you're missing.</p></details>`;
@@ -951,7 +1078,7 @@
 	// ---------------------------------------------------------------------------------------------
 
 	function handleChange(target) {
-		if (target.id === 'cr-source') { picks.source = target.value || null; save(); return true; }
+		if (target.dataset && target.dataset.crSource != null) { picks.sources[target.dataset.crSource] = target.value; save(); return true; }
 		if (target.id === 'cr-gather') { picks.mode = target.checked ? 'gather' : 'fewest'; save(); return true; }
 		// WHAT: An elixir / potion / scope amount typed for an alt (0 or empty removes it).
 		if (target.classList && target.classList.contains('cr-cons')) {
@@ -1020,16 +1147,14 @@
 	// WHY:  The Storage view combines crafting mail with organizing mail and hands both to the game ("Copy for game"),
 	//       so the in-game checklist matches this page without recomputing the plan in Lua.
 	function craftMailLines(c) {
-		const source = picks.source && allKeys(c).includes(picks.source) ? picks.source : defaultSource(c);
-		const gather = picks.mode === 'gather' && !!source;
 		const eff = effectivePicks(c, picks);
-		const res = plan(c, eff.qty, source, { mode: gather ? 'gather' : 'fewest', forAlts: eff.forAlts });
+		const res = plan(c, eff.qty, sourcesFor(c), { mode: picks.mode, forAlts: eff.forAlts });
 		const lines = [], needs = {};
-		for (const t of res.toSource || []) for (const x of t.items) if (t.key !== source) lines.push({ from: t.key, to: source, id: x.id, n: x.n, step: 1 });
+		for (const t of res.toSource || []) for (const x of t.items) if (t.key !== t.to) lines.push({ from: t.key, to: t.to, id: x.id, n: x.n, step: 1 });
 		for (const e of res.crafters) {
 			needs[e.key] = Object.assign({}, e.needs || {});
 			for (const s of e.send) {
-				const from = s.from || source;
+				const from = s.from || e.source;
 				if (from && from !== e.key) lines.push({ from, to: e.key, id: s.id, n: s.n, step: 2 });
 			}
 			// WHAT: Each "for an alt" entry is one finished item mailed to that alt.
@@ -1041,7 +1166,7 @@
 		return { lines, needs, buys, missing: res.missing };
 	}
 
-	const api = { init, html, afterRender, handleChange, handleInput, handleClick, plan, craftMailLines, held, inMail, mailToCollect, defaultSource, uncounted, itemName,
+	const api = { init, html, afterRender, handleChange, handleInput, handleClick, plan, craftMailLines, held, inMail, mailToCollect, defaultSource, sourcesFor, factionOf, canMail, uncounted, itemName,
 		altUpgrades, whyNot, makersOf, toggleUpgrade, toggleLook, kindsFor, bestOfKind, effectivePicks, _picks: () => picks,
 		// WHAT: GearQuest's spec ids per class. WHY: test-talents.js checks every build's gqSpecs against them (issue #7).
 		SPEC_KINDS };

@@ -39,7 +39,9 @@
 
 	// WHAT: Missing looks a crafter can make: [{ id, n, q, e, known, makers: [{ key, prof, recipe }],
 	//       mats: [{ id, need, have, holders }] }], by name. `crafting` = model.crafting (crafters, inventory).
-	function craftList(items, crafting) {
+	//       canMail(a, b) (optional): whether two characters can mail each other; only stock that can reach the first
+	//       maker counts. WHY: Mail never crosses factions, so the other side's materials don't help.
+	function craftList(items, crafting, canMail) {
 		const have = looksHad(items), perItem = perItemMode();
 		const c = crafting || {};
 		const byItem = new Map();
@@ -53,7 +55,7 @@
 					// WHAT: One entry per item; several crafters who can make it are listed together.
 					if (!byItem.has(id)) {
 						const mats = (r.mats || []).map(([mid, need]) => {
-							const h = holders(c.inventory, mid);
+							const h = holders(c.inventory, mid).filter(x => !canMail || canMail(x.key, key));
 							return { id: Number(mid), need, have: h.reduce((s, x) => s + x.n, 0), holders: h };
 						});
 						byItem.set(id, { id, n: it.n, q: it.q, e: it.e, known: st.known, makers: [], mats });
