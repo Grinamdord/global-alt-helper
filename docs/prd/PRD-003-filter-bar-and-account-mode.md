@@ -21,8 +21,9 @@ Today none of that is possible on the dashboard:
 - **Account Mode can't be compared with Solo.** Every Retail character last saved in ATT's Solo Unique Mode. If the
   player logs out once in Account Mode, that logout overwrites the character's solo numbers and missing lists, and its
   Table column then holds account numbers next to 25 solo ones.
-- **History can't be corrected.** Grinamdord's first three saves (14,370/14,699, then 5,886/5,954, then 49,510, all on
-  24 December) look wrong and squash the History chart's scale. There is no way to remove a save.
+- **History mixes ATT settings and can't be corrected.** On 24 and 27 December the player switched ATT to the current
+  expansion only, so some Retail saves count about 14,700 things and others about 81,000. A save made with settings the
+  player no longer uses squashes the History chart's scale, and there is no way to remove one.
 
 The dashboard can't simply copy ATT's options. Most of them change what ATT counts in the first place, and the
 dashboard only has what the addon saved. A filter on the dashboard can narrow what ATT counted; it can never bring back
@@ -155,7 +156,7 @@ It ships in two releases:
 
 38. As a player, I want to click a dot on the History chart and see that save's date and numbers, so that I can tell
     whether it looks wrong.
-39. As a player, I want a "Delete this save" button there, so that I can remove a save like Grinamdord's 14,370/14,699.
+39. As a player, I want a "Delete this save" button there, so that I can remove a save I don't want on the chart, such as one made with ATT settings I no longer use.
 40. As a player, I want deleting a save to change only the dashboard, so that my game's saved file keeps everything.
 41. As a player, I want a line under the chart ("3 saves deleted · Show") listing deleted saves with Undo, so that a
     mistake is easy to undo.
@@ -295,5 +296,6 @@ None.
 
 - All 26 Retail characters last saved in Solo Unique Mode, so the Account view stays empty until the player logs out
   once with ATT in Account Mode.
-- Grinamdord's 24 December saves record no ATT mode, so it's unknown whether a mode or filter change caused them.
-  Deleting them is the player's call.
+- Grinamdord's 14,370/14,699 save (24 December) and the ~14,700 saves of 27 December are real ATT counts with ATT set to
+  the current expansion only (confirmed by the player, 2026-12-28), not broken saves. Deleting any of them is the
+  player's call.
