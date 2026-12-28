@@ -261,7 +261,12 @@
 
 		// WHAT: Geometry for the hover handler (bind) as JSON on the wrapper.
 		const geo = { x0, x1, W, left: M.left, right: M.right, top: M.top, ph, measure: opts.measure, ylo: yt.lo, yhi: yt.hi };
-		const title = opts.measure === 'pct' ? 'Overall completion (ATT %)' : 'Items collected (ATT overall)';
+		// WHAT: Under a Filter bar filter (filter.js model.filter) the lines are totals of the shown rows, and say so.
+		// WHY:  PRD-003 story 12: a filtered line must never be taken for ATT's own overall.
+		const filtered = !!(model.filter && model.filter.active);
+		const title = opts.measure === 'pct'
+			? (filtered ? 'Total of shown rows (%)' : 'Overall completion (ATT %)')
+			: (filtered ? 'Items collected (total of shown rows)' : 'Items collected (ATT overall)');
 		return `<div class="hist">` + controls +
 			`<h2 class="hist-title">${title}</h2>` + legend +
 			`<div class="hist-plot" data-geo="${esc(JSON.stringify(geo))}">` +

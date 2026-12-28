@@ -598,6 +598,27 @@ table.matrix { border-collapse: separate; border-spacing: 0; }
 	border: 1px solid #4f7a5a; border-radius: 4px; cursor: pointer; }
 .update-dismiss:hover { background: #23412c; }
 
+/* ---------- Filter bar (app.js filterBarHtml, filter.js) ---------- */
+/* WHAT: One line of checkboxes under the toolbar on the Table and History views: expansions, All / None, Outside any
+         expansion, Professions. While a filter is on the bar turns amber and shows "Filter on" with Clear filters.
+   WHY:  PRD-003 stories 1 / 5 / 6: the player sets the view once per tab and can't miss that the numbers are filtered.
+         Amber matches the dashboard's other "not ATT's own number" signs (the needs-a-login chip). */
+.filterbar { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; padding: 6px 14px; font-size: 12px;
+	background: var(--panel); border-bottom: 1px solid var(--line); }
+.filterbar.on { background: #2a2616; border-bottom-color: #8a6d1f; }
+.filterbar .fb-title { color: var(--muted); font-weight: 600; }
+.filterbar .fb-box { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; user-select: none; white-space: nowrap; }
+.filterbar .fb-box input { margin: 0; cursor: pointer; }
+.filterbar .fb-all a { padding: 1px 8px; }
+/* WHAT: Thin divider between the expansions and the two extra choices. */
+.filterbar .fb-sep { width: 1px; align-self: stretch; background: var(--line); }
+.filterbar .fb-on { color: #f1c55a; font-weight: 600; margin-left: auto; }
+.filterbar .fb-hint { color: var(--muted); margin-left: auto; }
+.filterbar button { padding: 1px 10px; font-size: 12px; }
+/* WHAT: "filtered" mark inside a tab button whose Filter bar leaves something out (app.js tabFiltered). */
+.tab-filtered { margin-left: 6px; padding: 0 5px; border-radius: 3px; font-size: 10px; font-weight: 600;
+	background: #f1c55a; color: #1b1606; vertical-align: 1px; }
+
 /* ---------- Characters dialog (forget.js) ---------- */
 /* WHAT: A dimmed overlay with a centred box; click outside or press Escape to close. */
 .fg-overlay { position: fixed; inset: 0; z-index: 100; background: rgba(0, 0, 0, .55); display: flex; align-items: center; justify-content: center; }

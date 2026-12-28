@@ -117,6 +117,13 @@
 	const setCollapsedRaces = (tab, set) => localStorage.setItem('attsum.races.' + tab, JSON.stringify([...set]));
 	// WHAT: Row sort order per tab ("name" | "level"), remembered across visits.
 	const getSort = tab => localStorage.getItem('attsum.sort.' + tab) || 'name';
+	// WHAT: The tab's Filter bar choices (filter.js), remembered across visits; a broken entry means "count everything".
+	// WHY:  PRD-003 stories 2 / 3: Retail and Forever keep their own filter, and it survives a reload or a restart.
+	const getFilter = tab => {
+		try { return AttFilter.normalize(JSON.parse(localStorage.getItem('attsum.filter.' + tab) || '{}')); }
+		catch (e) { return AttFilter.normalize({}); }
+	};
+	const setFilter = (tab, f) => localStorage.setItem('attsum.filter.' + tab, JSON.stringify(AttFilter.normalize(f)));
 
 	// ------------------------------------------------------------------------------------------------
 	// Loading files
@@ -666,7 +673,11 @@
 			`<thead>` +
 			`<tr class="races"><th class="label" rowspan="2">${sortSwitch}</th><th class="all-col" rowspan="2">All characters${goldTotal}</th>${races}</tr>` +
 			`<tr class="names">${names}</tr>` +
-			`<tr class="totals"><th class="label">Total (ATT overall)</th>` +
+			// WHAT: "Total of shown rows" while the Filter bar filters (filter.js). WHY: PRD-003 story 12: a filtered
+			//       overall must never be taken for ATT's own number.
+			(model.filter && model.filter.active
+				? `<tr class="totals"><th class="label" title="Filter on: each overall is the total of the rows shown (plus Outside any expansion / Professions when ticked), not ATT's own number">Total of shown rows</th>`
+				: `<tr class="totals"><th class="label">Total (ATT overall)</th>`) +
 			(allTotal ? `<th class="pct all-col${estCls(allTotal)}" style="background:${heat(allTotal.percent)};color:#101215" title="${esc(allTotal.est ? estTip(allTotal) : `${allTotal.progress} / ${allTotal.total}`)}">${fmtPct(allTotal.percent)}</th>` : '<th class="na all-col">—</th>') +
 			`${totals}</tr></thead>`;
 
@@ -759,8 +770,13 @@
 	function cardHtml(ch) {
 		const s = ch.stats || {}, d = ch.derived || {};
 		const mode = stripCodes(ch.mode);
+		// WHAT: "83.11% (1,234 / 1,485)" for an overall cell, '—' without one.
+		const fmtOverall = c => c ? `${fmtPct(c.percent)} (${c.progress.toLocaleString()} / ${c.total.toLocaleString()})` : '—';
 		const rows = [
-			['Overall', ch.global ? `${fmtPct(ch.global.percent)} (${ch.global.progress.toLocaleString()} / ${ch.global.total.toLocaleString()})` : '—'],
+			// WHAT: Under a filter (filter.js ch.filtered) the overall is the total of the shown rows, followed by ATT's own.
+			// WHY:  PRD-003 stories 4 / 12: the card shows the Table's filtered number under the Table's label.
+			[ch.filtered ? 'Total of shown rows' : 'Overall', fmtOverall(ch.global)],
+			...(ch.filtered ? [['ATT overall', `<span style="color:var(--muted)">${fmtOverall(ch.attGlobal)}</span>`]] : []),
 			// WHAT: Saved → estimated and what the gain is made of, when the column is estimated (model.js applyEstimates).
 			// WHY:  PRD-001 story 3: the player can tell why the numbers moved without a login.
 			...(ch.global && ch.global.est ? [['Estimated', `<span class="est-text">${ch.savedGlobal.progress.toLocaleString()} saved → ` +
@@ -877,9 +893,46 @@
 			`<span class="stale-pop older-pop"><b>Scanned with an older ATT than ${esc(newest)}; totals may be slightly off until a login:</b>${items}</span></span>`;
 	}
 
+	// WHAT: The Filter bar (filter.js) for a tab's model: one box per expansion in its rows, All / None, Outside any
+	//       expansion, Professions, and while a filter is on a "Filter on" note with Clear filters. '' without a model.
+	// WHY:  PRD-003 stories 1, 5-7, 10, 11: one bar per game tab that the Table, hover cards, missing panel and History
+	//       all follow. Boxes are inputs inside labels, so the whole name is clickable; app.js's change handler saves
+	//       the choice and redraws.
+	function filterBarHtml(model) {
+		const fm = model && model.filter;
+		if (!fm) return '';
+		const f = fm.filter;
+		const box = (attr, on, label, title) => `<label class="fb-box"${title ? ` title="${esc(title)}"` : ''}>` +
+			`<input type="checkbox" ${attr}${on ? ' checked' : ''}>${esc(label)}</label>`;
+		const keys = esc(JSON.stringify(fm.expansions.map(e => e.key)));
+		return `<div class="filterbar${fm.active ? ' on' : ''}"><span class="fb-title">Count</span>` +
+			fm.expansions.map(e => box(`data-filter-exp="${esc(e.key)}"`, !f.offExp.includes(e.key), e.name)).join('') +
+			// WHAT: All / None for the expansion boxes. WHY: Picking one expansion out of twelve shouldn't take eleven clicks.
+			`<span class="seg fb-all"><a data-filter-all="${keys}" title="Tick every expansion">All</a><a data-filter-none="${keys}" title="Untick every expansion">None</a></span>` +
+			`<span class="fb-sep"></span>` +
+			box('data-filter-extra="outside"', f.outside, 'Outside any expansion', 'Things ATT counts in no zone, dungeon / raid or profession row: world drops, continent-wide things, ...') +
+			box('data-filter-extra="prof"', f.prof, 'Professions', 'Profession rows (they have no expansion)') +
+			(fm.active
+				? `<span class="fb-on">Filter on: each overall is the total of the shown rows, not ATT's own number</span><button data-filter-clear>Clear filters</button>`
+				: `<span class="fb-hint">Everything ticked: ATT's own numbers</span>`) +
+			`</div>`;
+	}
+
+	// WHAT: Whether a tab's saved filter changes its numbers (filter.js isActive), from its loaded data; false without.
+	// WHY:  PRD-003 story 5: the tab button shows the filter on every view, including the tab not being looked at.
+	function tabFiltered(tabId) {
+		const d = state.tabs[tabId].data;
+		if (!d || !window.AttFilter) return false;
+		return AttFilter.isActive(getFilter(tabId), AttFilter.expansionsOf(AttFilter.rowIndex(Object.values(d.characters || {}))));
+	}
+
 	// WHAT: Top-level render of toolbar + content for the active tab.
 	function render() {
 		const tabId = state.active;
+		// WHAT: Forget which character the hover card was drawn for. WHY: A redraw can change its numbers (a new save, or
+		//       a Filter bar change), so the next hover must draw the card again instead of showing the old one.
+		const hoverCard = document.getElementById('card');
+		if (hoverCard) hoverCard.dataset.char = '';
 		const t = state.tabs[tabId];
 		const tabDef = TABS.find(x => x.id === tabId);
 		const grouping = getGrouping(tabId);
@@ -891,9 +944,18 @@
 		// WHAT: Checks estimates against new scans and records the current ones (accuracy.js, PRD-001 issue #6).
 		// WHY:  After every build, so an alt's new save is checked the moment it arrives; no extra step for the player.
 		if (model && window.AttAccuracy) AttAccuracy.update(tabId, model.chars);
+		// WHAT: The tab's Filter bar choices (filter.js), applied after the accuracy check.
+		// WHY:  Every page of the tab then reads the same filtered numbers (PRD-003 story 4); the accuracy record keeps
+		//       comparing ATT's own numbers, which a view filter must not change.
+		if (model && window.AttFilter) AttFilter.apply(model, getFilter(tabId));
 
 		// WHAT: Toolbar: tabs, file info + controls, view switches.
-		const tabs = TABS.map(x => `<button class="tab${x.id === tabId ? ' active' : ''}" data-tab="${x.id}">${esc(x.label)}</button>`).join('');
+		// WHAT: A small "filtered" mark on a tab whose Filter bar leaves something out (PRD-003 story 5).
+		const tabs = TABS.map(x => {
+			const filtered = x.id === tabId ? !!(model && model.filter && model.filter.active) : tabFiltered(x.id);
+			const mark = filtered ? `<span class="tab-filtered" title="A filter is on: numbers are totals of the shown rows">filtered</span>` : '';
+			return `<button class="tab${x.id === tabId ? ' active' : ''}" data-tab="${x.id}">${esc(x.label)}${mark}</button>`;
+		}).join('');
 		const fileInfo = t.fileName ? `${esc(t.fileName)} · saved ${esc(new Date(t.lastModified).toLocaleString())}` : 'No file loaded';
 		const grpSwitch = model && model.canGroupByExpansion
 			? `<select id="grouping"><option value="continent"${grouping === 'continent' ? ' selected' : ''}>Zones by continent</option><option value="expansion"${grouping === 'expansion' ? ' selected' : ''}>Zones by expansion</option></select>`
@@ -942,6 +1004,9 @@
 		// WHAT: Connection banner (server stopped / page opened without it), on every view.
 		const linkbar = document.getElementById('linkbar');
 		if (linkbar) linkbar.innerHTML = linkBannerHtml() + updateBannerHtml();
+		// WHAT: The Filter bar on the Table and History views, the pages its numbers apply to; empty elsewhere.
+		const filterbar = document.getElementById('filterbar');
+		if (filterbar) filterbar.innerHTML = model && model.chars.length && (view === 'table' || view === 'history') ? filterBarHtml(model) : '';
 
 		// WHAT: Content: table, or instructions / error.
 		const content = document.getElementById('content');
@@ -1037,6 +1102,15 @@
 		if (window.AttHuntView && AttHuntView.handleClick(ev.target, document.getElementById('content').model)) return;
 		// WHAT: A single box on the Table page opens what's missing there (missing-view.js); its panel's close button too.
 		if (window.AttMissView && AttMissView.handleClick(ev.target, document.getElementById('content').model)) return;
+		// WHAT: Filter bar buttons: All / None for the expansions, Clear filters (filter.js); the boxes use 'change'.
+		const fAll = ev.target.closest('[data-filter-all],[data-filter-none]');
+		if (fAll) {
+			const on = 'filterAll' in fAll.dataset;
+			setFilter(state.active, AttFilter.setAllExp(getFilter(state.active), JSON.parse(on ? fAll.dataset.filterAll : fAll.dataset.filterNone), on));
+			render();
+			return;
+		}
+		if (ev.target.closest('[data-filter-clear]')) { setFilter(state.active, AttFilter.cleared()); render(); return; }
 		// WHAT: Toolbar "Stop": asks, then tells the server to stop (serve.py /api/shutdown); the page shows the
 		//       "server stopped" banner and reconnects by itself if it's started again.
 		// WHAT: "Hide" on the update banner: remember the version so the banner stays hidden until a newer one.
@@ -1111,6 +1185,14 @@
 
 	// WHAT: Zone grouping switch (continent / expansion).
 	document.addEventListener('change', ev => {
+		// WHAT: A Filter bar box: an expansion, Outside any expansion or Professions (filter.js), saved for this tab.
+		const ds = ev.target.dataset || {};
+		if (ds.filterExp != null || ds.filterExtra != null) {
+			const f = getFilter(state.active);
+			setFilter(state.active, ds.filterExp != null ? AttFilter.toggleExp(f, ds.filterExp) : AttFilter.toggleExtra(f, ds.filterExtra));
+			render();
+			return;
+		}
 		if (AttTalentView.handleChange(ev.target)) { render(); return; }
 		if (AttCraftView.handleChange(ev.target)) { render(); return; }
 		if (window.AttStorageView && AttStorageView.handleChange(ev.target)) { render(); return; }

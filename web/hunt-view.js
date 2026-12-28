@@ -19,7 +19,10 @@
 	//       dungeon names to their numbers.
 	function zoneRows(model) {
 		const out = [];
-		for (const s of model.sections || []) {
+		// WHAT: Every row, also those the Filter bar hides (filter.js keeps them as model.allSections).
+		// WHY:  The lists are cached per item database; built from a filtered Table they would miss the hidden zones
+		//       after the filter is cleared.
+		for (const s of model.allSections || model.sections || []) {
 			for (const r of [].concat(s.rows || [], ...(s.groups || []).map(g => [g.header, ...(g.rows || [])]))) {
 				if (r && r.mapID != null) out.push({ mapID: r.mapID, label: r.label });
 				if (r && r.instanceID != null) out.push({ instanceID: r.instanceID, label: r.label });

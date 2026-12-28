@@ -122,6 +122,9 @@
 				// WHY:  PRD-002: measuring an ATT update's size needs the snapshots on each side of a version change.
 				//       Named attVersion here because the History chart already uses `v` for its plotted values.
 				if (typeof s.v === 'string') point.attVersion = s.v;
+				// WHAT: The rows saved with this snapshot (z/i/p: every row on the first save, the changed ones after).
+				// WHY:  PRD-003: the Filter bar (filter.js) rebuilds each save's rows to filter History's overall lines.
+				if (s.rows) point.rows = s.rows;
 				return point;
 			})
 			.sort((a, b) => a.t - b.t);
@@ -693,7 +696,9 @@
 			url: latest === r.latest ? (r.url || null) : null };
 	}
 
-	const api = { buildModel, percent, restedOf, CLASS_COLORS, raceRank, FACTION_ORDER, updateNotice, compareVersions };
+	// WHAT: trendOf / sumCells / cell are exported too. WHY: The Filter bar (filter.js) rebuilds trends, overall cells
+	//       and group sums from filtered numbers with the same rules as the unfiltered model.
+	const api = { buildModel, percent, restedOf, CLASS_COLORS, raceRank, FACTION_ORDER, updateNotice, compareVersions, trendOf, sumCells, cell };
 	if (typeof module !== 'undefined' && module.exports) module.exports = api;
 	else root.AttModel = api;
 })(typeof window !== 'undefined' ? window : globalThis);

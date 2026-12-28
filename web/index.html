@@ -18,6 +18,8 @@
 	<div class="toolbar" id="toolbar"></div>
 	<!-- WHAT: Connection banner (dashboard server stopped / page opened without it); empty while connected. -->
 	<div id="linkbar"></div>
+	<!-- WHAT: The tab's Filter bar (filter.js), on the Table and History views; empty elsewhere. -->
+	<div id="filterbar"></div>
 	<!-- WHAT: Matrix or instructions for the active tab. -->
 	<div id="content"></div>
 	<!-- WHAT: Characters dialog (forget.js): forget deleted characters. Empty while closed. -->
@@ -43,6 +45,8 @@
 	<!-- WHAT: The newest ATT update's size for the older-ATT note (PRD-002 issue #13); model.js uses it, so it loads first. -->
 	<script src="att-update.js"></script>
 	<script src="model.js"></script>
+	<!-- WHAT: The Filter bar's logic (PRD-003): expansions, Outside any expansion, Professions. Uses model.js. -->
+	<script src="filter.js"></script>
 	<!-- WHAT: Progress-over-time chart (History view). -->
 	<script src="history.js"></script>
 	<!-- WHAT: Talents view: Forever trees (talentsforever.com, CC BY 4.0), draft builds, rules, view. -->

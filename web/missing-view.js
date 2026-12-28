@@ -276,6 +276,9 @@
 	function sync(model, onTable) {
 		if (!st.open) return;
 		if (!onTable || !model) { close(); return; }
+		// WHAT: Close when the Filter bar now hides the open box's row (filter.js model.rowShown).
+		// WHY:  PRD-003 story 4: the panel never shows a row the Table and its numbers leave out.
+		if (model.rowShown && !model.rowShown(st.kind, st.id)) { close(); return; }
 		st.model = model;
 		const cur = current();
 		// WHAT: The redraw signature also holds the row's estimated gain and the collected keys.
