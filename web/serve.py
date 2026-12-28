@@ -62,8 +62,13 @@ REPORTED_PATH = os.path.join(os.path.dirname(WEB_DIR), "data", "reported-items.j
 # WHAT: The estimate accuracy record (accuracy.js): pending checks and past results per character.
 # WHY:  PRD-001 issue #6: the track record must survive clearing browser data, like the other choices above.
 ACCURACY_PATH = os.path.join(os.path.dirname(WEB_DIR), "data", "estimate-accuracy.json")
+# WHAT: History saves deleted on the dashboard, per tab (deleted-saves.js).
+# WHY:  PRD-003 issue #20: kept with the dashboard's other choices so it survives a reload and a browser change; the
+#       game's saved file is never written.
+DELETED_SAVES_PATH = os.path.join(os.path.dirname(WEB_DIR), "data", "deleted-saves.json")
 STORES = {"/api/plans": PLANS_PATH, "/api/crafts": CRAFTS_PATH, "/api/storage": STORAGE_PATH,
-          "/api/forgotten": FORGOTTEN_PATH, "/api/reported": REPORTED_PATH, "/api/accuracy": ACCURACY_PATH}
+          "/api/forgotten": FORGOTTEN_PATH, "/api/reported": REPORTED_PATH, "/api/accuracy": ACCURACY_PATH,
+          "/api/deleted-saves": DELETED_SAVES_PATH}
 
 # WHAT: Battle.net API access for character renders: credentials file (you create it) and an answer cache.
 # WHY:  Blizzard's character-media endpoint returns the render/portrait images its armory shows (regenerated at every
