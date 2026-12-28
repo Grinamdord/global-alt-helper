@@ -80,3 +80,23 @@ See also: Shared look.
 The list of every wearable item's fixed details (name, slot, levels, look) that ships with the addon, built once from the maintainer's own item scan. It holds nothing about any player's collection. A new player's item database is filled from it instead of being downloaded item by item from the game server, and only items missing from it are fetched.
 
 See also: Known through another item.
+
+---
+
+## Thing type
+
+The kind of thing ATT counts, under ATT's own names: Achievements, Quests, Appearances (Transmog), Mounts, Battle
+Pets, Toys, Titles, Reputations, Recipes, Flight Paths, Decor and so on. Achievement criteria count as Achievements;
+anything that matches none of ATT's types is "Other". A game tab only offers the types its saved data contains.
+
+See also: Filter bar.
+
+---
+
+## Filter bar
+
+One set of choices per game tab (Retail, Forever): which expansions and which Thing types to count. It applies to
+everything on that tab at once (Table, hover cards, missing lists, History), so every page shows the same numbers,
+and the tab remembers it. It can only narrow down what ATT counted at logout, never bring back what ATT left out.
+
+See also: Thing type.
