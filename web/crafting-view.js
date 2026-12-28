@@ -125,7 +125,7 @@
 		for (const key of keys) {
 			const ch = (c.characters || {})[key];
 			const id = ch && ch.race ? (ch.faction || '') + ':' + ch.race : '';
-			if (!groups.has(id)) groups.set(id, { id, label: id ? (ch.raceName || ch.race) : 'Other', faction: ch && ch.faction, race: ch && ch.race, keys: [] });
+			if (!groups.has(id)) groups.set(id, { id, label: id ? (M.raceLabel ? M.raceLabel(ch) : ch.raceName || ch.race) : 'Other', faction: ch && ch.faction, race: ch && ch.race, keys: [] });
 			groups.get(id).keys.push(key);
 		}
 		const fr = f => { const i = factions.indexOf(f); return i < 0 ? 99 : i; };

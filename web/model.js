@@ -29,6 +29,15 @@
 	};
 	const FACTION_ORDER = ['Alliance', 'Horde'];
 
+	// WHAT: Shorter display names for some races, keyed by the name the game saves.
+	// WHY:  User request: "High Order Skyborne" is just "Skyborne" in the dashboard. Renamed here, not in the addon,
+	//       so characters saved earlier get the short name too.
+	const RACE_LABELS = { 'High Order Skyborne': 'Skyborne' };
+
+	// WHAT: The race name to show for a saved or model character.
+	// WHY:  One place for the fallbacks and renames; the Crafting page reads saved characters, not model ones.
+	const raceLabel = c => RACE_LABELS[c.raceName] || c.raceName || c.race || 'Unknown';
+
 	// WHAT: Fallback class colours (RRGGBB) for exports made before the addon saved classColor.
 	// WHY:  New exports carry the in-game colour; these are WoW's standard RAID_CLASS_COLORS values.
 	const CLASS_COLORS = {
@@ -313,7 +322,7 @@
 			classFile: c.classFile || '',
 			color: '#' + (c.classColor || CLASS_COLORS[c.classFile] || 'cccccc'),
 			race: c.race || 'Unknown',
-			raceName: c.raceName || c.race || 'Unknown',
+			raceName: raceLabel(c),
 			faction: c.faction || 'Neutral',
 			level: c.level,
 			lastUpdated: c.lastUpdated,
@@ -698,7 +707,7 @@
 			url: latest === r.latest ? (r.url || null) : null };
 	}
 
-	const api = { buildModel, percent, restedOf, CLASS_COLORS, raceRank, FACTION_ORDER, updateNotice, compareVersions };
+	const api = { buildModel, percent, restedOf, CLASS_COLORS, raceRank, raceLabel, FACTION_ORDER, updateNotice, compareVersions };
 	if (typeof module !== 'undefined' && module.exports) module.exports = api;
 	else root.AttModel = api;
 })(typeof window !== 'undefined' ? window : globalThis);

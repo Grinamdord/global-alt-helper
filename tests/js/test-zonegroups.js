@@ -30,5 +30,11 @@ check('expansion sum counts the lone zone once', byExp[0].header.total.progress 
 const lone = zones('continent').find(g => g.header.label === 'Lone');
 check('by continent: a header without rows', lone && lone.rows.length === 0 && lone.header.mapID === 5, lone);
 
+// WHAT: Race display names: the game's long Skyborne name is shortened, other names and the fallbacks are kept.
+// WHY:  User request; the table header and the Crafting page both use raceLabel.
+check('High Order Skyborne shown as Skyborne', M.raceLabel({ race: 'Skyborne', raceName: 'High Order Skyborne' }) === 'Skyborne');
+check('other race names unchanged', M.raceLabel({ race: 'Scourge', raceName: 'Undead' }) === 'Undead');
+check('race fallbacks', M.raceLabel({ race: 'Orc' }) === 'Orc' && M.raceLabel({}) === 'Unknown');
+
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
