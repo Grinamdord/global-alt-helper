@@ -48,7 +48,8 @@ The addon saves what the filters need:
 - At every logout it also counts collected/total per Thing type, for the overall number and for every zone, dungeon/raid
   and profession row. It saves these in the character's record and in each History save. A History save after the
   first one keeps only the rows that changed, as now.
-- Each History save records ATT's mode.
+- Each History save records ATT's mode and which of ATT's expansion filters were on, and History never joins saves
+  made with different settings: a character gets a separate line for each.
 - A logout in Account Mode is saved to a separate **account record** (numbers, missing lists, History), so it never
   overwrites a character's solo record.
 - `/gah timings` shows the per-type count's share of logout. Retail logout may grow by at most 2 seconds (3.7 s today).
@@ -149,8 +150,9 @@ It ships in two releases:
     Dragonflight, mounts only" is possible.
 36. As a player, I want a clear message under Account when no Account Mode logout exists yet, so that I know to log out
     once with ATT in Account Mode.
-37. As a player, I want each History save to record ATT's mode, so that solo and account saves are never drawn on the
-    same line.
+37. As a player, I want each History save to record ATT's mode and expansion filters, so that saves made with
+    different ATT settings (solo and account, all expansions and current expansion only) are never drawn on the same
+    line.
 
 ### History saves
 
@@ -191,7 +193,8 @@ It ships in two releases:
   achievement criteria and plain items belong, is checked against ATT's own settings source before it's fixed.
 - **Where it's saved.** The character's record gets the per-type counts for the overall number and every row. Each
   History save gets the per-type counts for the overall number and for the rows that changed since the previous save
-  (the first save holds every row, as now). Each History save also records ATT's mode string.
+  (the first save holds every row, as now). Each History save also records ATT's mode string and the list of ATT's expansion filters (one ATT setting per
+  expansion) that were on; both are only read, never changed.
 - **Account record (ADR candidate).** When ATT is in Account Mode at logout, the scan is saved to one account record
   shared by the whole WoW account: numbers, per-type counts, missing lists and its own History. The character's own
   record, missing lists and History are left untouched. In Solo mode the save is unchanged from today. This changes the
@@ -238,7 +241,7 @@ It ships in two releases:
 | ⬜ | 002 | [#15](https://github.com/Grinamdord/global-alt-helper/issues/15) | Thing types and a type filter for the missing panel | [#14](https://github.com/Grinamdord/global-alt-helper/issues/14) |
 | ⬜ | 003 | [#16](https://github.com/Grinamdord/global-alt-helper/issues/16) | Count collected/total per thing type at logout | [#15](https://github.com/Grinamdord/global-alt-helper/issues/15) |
 | ⬜ | 004 | [#17](https://github.com/Grinamdord/global-alt-helper/issues/17) | Type filters on the Table and hover cards | [#16](https://github.com/Grinamdord/global-alt-helper/issues/16) |
-| ⬜ | 005 | [#18](https://github.com/Grinamdord/global-alt-helper/issues/18) | Per-type counts and ATT mode in History saves | [#17](https://github.com/Grinamdord/global-alt-helper/issues/17) |
+| ⬜ | 005 | [#18](https://github.com/Grinamdord/global-alt-helper/issues/18) | Per-type counts, ATT mode and expansion filters in History saves | [#17](https://github.com/Grinamdord/global-alt-helper/issues/17) |
 | ⬜ | 006 | [#19](https://github.com/Grinamdord/global-alt-helper/issues/19) | Account record and Solo \| Account switch | [#18](https://github.com/Grinamdord/global-alt-helper/issues/18) |
 | ⬜ | 007 | [#20](https://github.com/Grinamdord/global-alt-helper/issues/20) | Delete History saves on the dashboard | — |
 
