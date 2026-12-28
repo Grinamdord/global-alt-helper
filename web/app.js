@@ -570,7 +570,8 @@
 			}
 			const c = row.cells[col.idx];
 			// WHAT: Click target for the missing-things panel (missing-view.js): single boxes only (zone, sub-zone,
-			//       dungeon / raid, profession), not group headers (continent / expansion sums) or collapsed races.
+			//       dungeon / raid, profession), not group headers (continent / expansion sums) or collapsed races. A
+			//       header with no rows under it ('group leaf', see tableHtml) is a single box, so it is clickable.
 			const miss = (kind, id, label) => (window.AttMissView && c ? AttMissView.cellAttrs(col.idx, kind, id, label) : '');
 			if (row.profession) return profCell(c, cls, c && c.skillID != null ? miss('p', c.skillID, c.name) : '');
 			// WHAT: Pin marker on the zone the character was in at the last scan.
@@ -678,6 +679,14 @@
 			body += `<tr class="section" data-toggle="${esc(sec.id)}"><td class="label" colspan="${span}"><span class="sec-title"><span class="caret">${secOpen ? '▼' : '▶'}</span>${esc(sec.title)}</span></td></tr>`;
 			if (sec.groups) {
 				for (const g of sec.groups) {
+					// WHAT: A top-level zone with no zones under it (Zephras Isle; Retail's Nazjatar): a header-styled row
+					//       with an empty caret slot, no fold toggle, and clickable boxes.
+					// WHY:  ATT files such a zone where continents go, so it became a group that unfolds to nothing and whose
+					//       boxes didn't open the missing list, though the addon saves its full list under this very row.
+					if (!g.rows.length) {
+						body += dataRow(g.header, model, { cls: 'group leaf', sec: sec.id, caret: '' });
+						continue;
+					}
 					const grpOpen = !collapsed.has(g.id);
 					body += dataRow(g.header, model, { cls: 'group', sec: sec.id, toggle: g.id, caret: grpOpen ? '▼' : '▶' });
 					for (const r of g.rows) body += dataRow(r, model, { sec: sec.id, grp: g.id });

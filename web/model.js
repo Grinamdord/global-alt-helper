@@ -451,12 +451,17 @@
 
 	// WHAT: Zones grouped by the expansion they were added in; group header = sum of the group's zones.
 	// WHY:  Retail users think in expansions. Continent rows are left out here (their zones are listed instead) so the
-	//       sum isn't double counted; sub-zones are left out of the sum because their zone already includes them.
+	//       sum isn't double counted, except a top-level zone with no zones under it (Nazjatar, Arcantina): nothing else
+	//       stands for it, so leaving it out dropped it from the table and from its expansion's sum. Sub-zones are
+	//       left out of the sum because their zone already includes them.
 	function buildZonesByExpansion(chars, meta, sorter) {
 		const byId = id => ch => { const z = (ch.raw.zones || {})[id]; return z ? estCell(ch, 'z:' + id, z.progress, z.total) : null; };
 		const buckets = new Map();
+		// WHAT: Continent ids that have at least one zone under them.
+		// WHY:  Tells a real continent from a zone that ATT files at the top level.
+		const withZones = new Set([...meta.values()].filter(z => z.level === 'zone').map(z => String(z.continentID)));
 		for (const [id, z] of meta.entries()) {
-			if (z.level !== 'zone') continue;
+			if (z.level !== 'zone' && !(z.level === 'continent' && !withZones.has(String(id)))) continue;
 			const key = z.expansionID != null ? String(z.expansionID) : '?';
 			if (!buckets.has(key)) buckets.set(key, { name: z.expansion || 'Unknown expansion', ids: [] });
 			buckets.get(key).ids.push(id);

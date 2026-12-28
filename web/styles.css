@@ -185,6 +185,9 @@ table.matrix { border-collapse: separate; border-spacing: 0; }
    WHY:  Thick top line separates groups; collapsing a group leaves this row visible as the group's summary. */
 .matrix tr.group td { border-top: var(--sep-width) solid var(--sep); font-weight: 600; }
 .matrix tr.group td.label { cursor: pointer; background: #242a35; }
+/* WHAT: No hand cursor on the name of a top-level zone without sub-rows (app.js 'group leaf').
+   WHY:  It has nothing to unfold, so its name isn't clickable (its boxes are). */
+.matrix tr.group.leaf td.label { cursor: default; }
 .caret { display: inline-block; width: 14px; color: var(--muted); }
 
 /* WHAT: Indentation by depth: group header (0) → rows (24px) → sub-rows (40px).
