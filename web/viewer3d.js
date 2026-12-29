@@ -50,6 +50,20 @@
 	const SPECIAL_BODY = { 95: 218 };
 	const modelId = (race, gender) => (SPECIAL_BODY[race] || race * 2 - 1) + gender;
 
+	// WHAT: Gives a helm's model data (meta/armor/1/<display>.json) Skyborne entries, copied from its Blood Elf (10) ones;
+	//       lists that already have Skyborne models, or have no Blood Elf ones, are left alone. Changes and returns `meta`.
+	// WHY:  Helms are modelled per race. Wowhead's Forever data hides Skyborne's hair under a helm but lists no Skyborne
+	//       helm model, and its viewer has no stand-in race for them, so it asked for model 0 (404) and drew a bald
+	//       head. Blood Elf helms fit both Skyborne bodies (compared with Human and Night Elf ones, 2026-12-28).
+	const SKYBORNE = 95, HELM_STAND_IN = 10;
+	function addSkyborneHelm(meta) {
+		for (const list of Object.values((meta && meta.ModelFiles) || {})) {
+			if (!Array.isArray(list) || list.some(m => m.Race === SKYBORNE)) continue;
+			list.push(...list.filter(m => m.Race === HELM_STAND_IN).map(m => Object.assign({}, m, { Race: SKYBORNE })));
+		}
+		return meta;
+	}
+
 	// WHAT: Viewer slot for an item: armour uses its inventory type as given by serve.py (robe 20, cloak 16, ...);
 	//       anything held goes in the viewer's main-hand (21) or off-hand (22) slot by the part it covers.
 	function viewerSlot(part, invType) {
@@ -220,9 +234,24 @@
 		root.fetch = retrying;
 	}
 
+	// WHAT: Runs addSkyborneHelm on every helm model file the viewer loads.
+	// WHY:  The viewer reads these through jQuery ($.getJSON), so a jQuery filter can correct them on the way in without
+	//       touching Wowhead's script or the cached copies. Text that isn't JSON passes through for jQuery to report.
+	function installHelmFix() {
+		if (root.jQuery.attsumHelmFix) return;
+		root.jQuery.attsumHelmFix = true;
+		root.jQuery.ajaxPrefilter(options => {
+			if (!/\/meta\/armor\/1\/\d+\.json/.test(options.url)) return;
+			options.dataFilter = text => {
+				try { return JSON.stringify(addSkyborneHelm(JSON.parse(text))); } catch (e) { return text; }
+			};
+		});
+	}
+
 	async function ensureViewer() {
 		installFetchRetry();
 		await loadScript('https://code.jquery.com/jquery-3.5.1.min.js', 'sha256-9/aliU8dGd2tb6OSsuzixeV4y/faTqgFtohetphbbj0=');
+		installHelmFix();
 		if (!root.WH) {
 			root.WH = {
 				debug() {}, defaultAnimation: 'Stand', WebP: { getImageExtension: () => '.webp' },
@@ -599,7 +628,7 @@
 	root.AttViewer = {
 		open, close, sync, bind, openKey,
 		// WHAT: Exposed for tests.
-		_t: { viewerSlot, genderOf, bodyChar, bodyOf, wornAt, setParts, defaultChoice, compose, viewerItems, modelId, isTwoHanded, PART_OF_TYPE, PART_OF_SLOT },
+		_t: { viewerSlot, genderOf, bodyChar, bodyOf, wornAt, setParts, defaultChoice, compose, viewerItems, modelId, addSkyborneHelm, isTwoHanded, PART_OF_TYPE, PART_OF_SLOT },
 	};
 	// WHAT: Wire the panel's own events once the page has it (this script loads after the panel element).
 	if (typeof document !== 'undefined') bind();
