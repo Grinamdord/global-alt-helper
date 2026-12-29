@@ -233,7 +233,10 @@
 			const isRecord = n === list.length - 1 && g && (g.progress || 0) === pt.progress && g.total === pt.total;
 			const rows = isRecord ? savedRows(raw) : [...state.z.values(), ...state.i.values(), ...state.p.values()];
 			const c = combine(idx, f, { progress: pt.progress, total: pt.total }, rows);
-			return Object.assign({}, pt, { progress: c.progress, total: c.total, percent: c.total > 0 ? Model.percent(c.progress, c.total) : 0 });
+			// WHAT: `att` = the save's own (unfiltered) overall. WHY: The History chart's save card (issue #20) shows it
+			//       next to the filtered number and lists a deleted save by ATT's numbers, not by a passing filter's.
+			return Object.assign({}, pt, { progress: c.progress, total: c.total, percent: c.total > 0 ? Model.percent(c.progress, c.total) : 0,
+				att: { progress: pt.progress, total: pt.total } });
 		});
 	}
 

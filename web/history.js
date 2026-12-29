@@ -164,6 +164,10 @@
 	// WHAT: Formats a value for the axis / tooltip in the chosen measure.
 	const fmtVal = (v, measure) => measure === 'pct' ? v.toFixed(2) + '%' : Math.round(v).toLocaleString();
 
+	// WHAT: The line under the chart listing deleted saves with Undo (deleted-saves.js), or '' without that module.
+	// WHY:  PRD-003 issue #20. Looked up when drawn, so the chart still works on a page without the module.
+	const deletedLine = tabId => root.AttDeletedSaves ? root.AttDeletedSaves.lineHtml(tabId) : '';
+
 	// WHAT: Full HTML of the History view (controls, legend, SVG); geometry is stored for the hover handler.
 	function html(model, tabId, width) {
 		const opts = getOpts(tabId);
@@ -176,13 +180,13 @@
 			`<div class="hist-controls">` +
 			seg('range', opts.range, RANGES) +
 			seg('measure', opts.measure, [['pct', 'Overall %'], ['count', 'Items collected']]) +
-			`<span class="hint">Click a ${opts.group} or a name to hide or show it. Hover the chart for exact values.</span></div>`;
+			`<span class="hint">Click a ${opts.group} or a name to hide or show it. Hover the chart for exact values; click a dot to see or delete that save.</span></div>`;
 
 		// WHAT: Empty state until there are at least two points to draw a line between.
 		if (nPoints < 2) {
 			return `<div class="empty"><h2>Progress over time</h2><p>${chars.length
 				? `Tracking started ${esc(fmtWhen(chars[0].history[0].t))}. The graph appears after the next save (logout, <b>Save now</b>, or <code>/reload</code>).`
-				: `No history yet. It starts with the next save in game (logout, or <b>Save now</b> from the minimap button).`}</p></div>`;
+				: `No history yet. It starts with the next save in game (logout, or <b>Save now</b> from the minimap button).`}</p>${deletedLine(tabId)}</div>`;
 		}
 
 		const { series, lastT, fromT } = buildSeries(model, opts);
@@ -275,7 +279,8 @@
 			`<line class="xhair" x1="0" x2="0" y1="${M.top}" y2="${M.top + ph}" style="display:none"/>` +
 			`<g class="hover-dots"></g>` +
 			`<rect class="hit" x="${M.left}" y="${M.top}" width="${pw}" height="${ph}"/></svg>` +
-			`<div class="hist-tip"></div></div>` +
+			// WHAT: The tooltip, the clicked save's card (filled by bind) and the deleted-saves line under the plot.
+			`<div class="hist-tip"></div><div class="hist-card" style="display:none"></div></div>` + deletedLine(tabId) +
 			`<p class="hist-note">One point per save (logout, <b>Save now</b>, <code>/reload</code>). ` +
 			(opts.measure === 'pct'
 				? `The % can dip when ATT adds new things to collect — switch to <b>Items collected</b> to see pure progress.`
@@ -316,7 +321,11 @@
 		const X = t => geo.left + ((t - geo.x0) / (geo.x1 - geo.x0)) * pw;
 		const Y = v => geo.top + geo.ph - ((v - geo.ylo) / (geo.yhi - geo.ylo)) * geo.ph;
 
+		const card = plot.querySelector('.hist-card');
+
 		svg.addEventListener('mousemove', ev => {
+			// WHAT: No hover tooltip while a save's card is open. WHY: It would cover the card and its button.
+			if (card && card.style.display !== 'none') return;
 			const r = svg.getBoundingClientRect();
 			const mx = ev.clientX - r.left;
 			if (mx < geo.left || mx > geo.W - geo.right || !times.length) { hide(); return; }
@@ -345,8 +354,60 @@
 			tip.style.left = left + 'px';
 			tip.style.top = Math.max(0, ev.clientY - r.top - tip.offsetHeight / 2) + 'px';
 		});
-		svg.addEventListener('mouseleave', hide);
+		svg.addEventListener('mouseleave', () => { if (!card || card.style.display === 'none') hide(); });
 		function hide() { xhair.style.display = 'none'; dots.innerHTML = ''; tip.style.display = 'none'; }
+
+		// WHAT: Click on a dot: a card with that save's date and numbers, its change from the character's previous save,
+		//       and Delete this save (handled by deleted-saves.js through the page's click handler). A click away from
+		//       every dot, or on ×, closes it.
+		// WHY:  PRD-003 stories 38-39: the player checks a save's numbers, then can remove it from the dashboard.
+		//       The nearest real save within a few pixels is picked in both directions, since many lines' dots sit at
+		//       the same moment; carried-in left-edge points are not saves, so they can't be picked.
+		if (!card) return;
+		const PICK_PX = 10;
+		function closeCard() { card.style.display = 'none'; card.innerHTML = ''; hide(); }
+		card.addEventListener('click', ev => { if (ev.target.closest('.hc-close')) closeCard(); });
+		svg.addEventListener('click', ev => {
+			const r = svg.getBoundingClientRect();
+			const mx = ev.clientX - r.left, my = ev.clientY - r.top;
+			let best = null;
+			for (const s of visible) {
+				for (const p of s.pts) {
+					if (p.carried) continue;
+					const d = Math.hypot(X(p.t) - mx, Y(p.v) - my);
+					if (d <= PICK_PX && (!best || d < best.d)) best = { s, p, d };
+				}
+			}
+			if (!best) { closeCard(); return; }
+			const { s, p } = best;
+			// WHAT: The character's previous save in its whole history (not only the range), for the change shown.
+			const hist = s.ch.history, i = hist.indexOf(p.s), prev = i > 0 ? hist[i - 1] : null;
+			const signed = n => (n > 0 ? '+' : n < 0 ? '-' : '') + Math.abs(n).toLocaleString();
+			// WHAT: What the Delete button hands to deleted-saves.js: the save's id plus its name and numbers for the list.
+			// WHAT: Under a Filter bar filter (filter.js) a point's numbers are filtered; `att` holds the save's own.
+			// WHY:  The deleted-saves list names a save by ATT's numbers, which don't change with the filter.
+			const own = p.s.att || p.s;
+			const entry = { key: s.key, id: String(p.s.id), name: s.ch.name, p: own.progress, total: own.total, t: p.s.t };
+			card.innerHTML =
+				`<div class="hc-head">${swatch(s)}<span class="n">${esc(s.ch.name)}</span><button class="hc-close" title="Close">×</button></div>` +
+				`<div class="d">${esc(fmtWhen(p.s.t))}</div>` +
+				`<div class="r"><span>Items collected</span><span class="v">${esc(p.s.progress.toLocaleString())} / ${esc(p.s.total.toLocaleString())}</span></div>` +
+				`<div class="r"><span>Overall</span><span class="v">${esc(p.s.percent.toFixed(2))}%</span></div>` +
+				// WHAT: The save's own ATT numbers when the lines above are filtered (filter.js `att`).
+				(p.s.att ? `<div class="r"><span>ATT overall</span><span class="v">${esc(p.s.att.progress.toLocaleString())} / ${esc(p.s.att.total.toLocaleString())}</span></div>` : '') +
+				(prev ? `<div class="r"><span>Since the save before</span><span class="v">${esc(signed(p.s.progress - prev.progress))} collected, ` +
+					`${esc(signed(p.s.total - prev.total))} total</span></div>` : `<div class="r"><span>First save</span><span></span></div>`) +
+				(p.s.attVersion ? `<div class="r"><span>ATT version</span><span class="v">${esc(p.s.attVersion)}</span></div>` : '') +
+				`<button class="hc-del" data-ds-del="${esc(JSON.stringify(entry))}">Delete this save</button>` +
+				`<p class="hc-note">Hides it on this dashboard only; the game's saved file keeps every save. Undo under the chart.</p>`;
+			// WHAT: Ring the picked dot and hide the hover tooltip; place the card beside the dot, flipped near the edge.
+			hide();
+			dots.innerHTML = `<circle cx="${X(p.t)}" cy="${Y(p.v)}" r="5.5" fill="${esc(s.color)}"/>`;
+			card.style.display = 'block';
+			const x = X(p.t), y = Y(p.v);
+			card.style.left = (x + 14 + card.offsetWidth > geo.W ? x - 14 - card.offsetWidth : x + 14) + 'px';
+			card.style.top = Math.max(0, Math.min(y - card.offsetHeight / 2, geo.top + geo.ph - card.offsetHeight)) + 'px';
+		});
 	}
 
 	// WHAT: Handles a click inside the History view (range/measure/group switches, legend toggles).

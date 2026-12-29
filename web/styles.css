@@ -305,6 +305,27 @@ table.matrix { border-collapse: separate; border-spacing: 0; }
 .hist-tip .v { text-align: right; font-variant-numeric: tabular-nums; }
 .hist-tip .g { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
 .hist-note { color: var(--muted); font-size: 12px; margin-top: 8px; }
+/* WHAT: The clicked save's card (history.js bind): like the tooltip, but it takes clicks (close, Delete this save).
+   WHY:  PRD-003 issue #20: the player checks a save's numbers and can delete it from the dashboard. */
+.hist-card {
+	position: absolute; z-index: 6; width: 300px;
+	background: #0f1115; border: 1px solid var(--sep); border-radius: 6px; padding: 8px 10px;
+	box-shadow: 0 6px 24px rgba(0,0,0,.5); font-size: 12px;
+}
+.hist-card .hc-head { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+.hist-card .hc-head .n { flex: 1; }
+.hist-card .hc-close { background: none; border: none; color: var(--muted); font-size: 16px; cursor: pointer; padding: 0 2px; }
+.hist-card .d { color: var(--muted); margin: 2px 0 6px; }
+.hist-card .r { display: flex; justify-content: space-between; gap: 10px; line-height: 1.6; }
+.hist-card .v { font-variant-numeric: tabular-nums; text-align: right; }
+.hist-card .hc-del { margin-top: 8px; }
+.hist-card .hc-note { color: var(--muted); margin: 6px 0 0; }
+/* WHAT: "N saves deleted · Show" under the chart and its list with Undo. WHY: A deletion is easy to see and undo. */
+.hist-deleted { color: var(--muted); font-size: 12px; margin-top: 8px; }
+.hist-deleted a { cursor: pointer; text-decoration: underline; }
+.hist-deleted-list { list-style: none; margin: 4px 0 0; padding: 0; font-size: 12px; }
+.hist-deleted-list li { display: grid; grid-template-columns: 160px 190px 200px auto; gap: 10px; align-items: center; line-height: 1.9; }
+.hist-deleted-list .d, .hist-deleted-list .v { color: var(--muted); font-variant-numeric: tabular-nums; }
 
 /* ---------- Hover card ---------- */
 /* WHAT: Floating details panel for a character.

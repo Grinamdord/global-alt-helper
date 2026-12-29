@@ -935,19 +935,20 @@
 		return AttFilter.isActive(getFilter(tabId), AttFilter.expansionsOf(AttFilter.rowIndex(Object.values(d.characters || {}))));
 	}
 
+	// WHAT: The data without this tab's deleted History saves (deleted-saves.js); unchanged without that module.
+	// WHY:  PRD-003 issue #20: applied to the merged data the page builds from, so the chart, the hover card's trend
+	//       line and the ATT update size all skip a deleted save; the Table's records are never touched.
+	const deletedSaves = (data, tabId) => window.AttDeletedSaves ? AttDeletedSaves.filter(data, tabId) : data;
+
 	// WHAT: Top-level render of toolbar + content for the active tab.
 	function render() {
 		const tabId = state.active;
-		// WHAT: Forget which character the hover card was drawn for. WHY: A redraw can change its numbers (a new save, or
-		//       a Filter bar change), so the next hover must draw the card again instead of showing the old one.
-		const hoverCard = document.getElementById('card');
-		if (hoverCard) hoverCard.dataset.char = '';
 		const t = state.tabs[tabId];
 		const tabDef = TABS.find(x => x.id === tabId);
 		const grouping = getGrouping(tabId);
 		const sortBy = getSort(tabId);
 		// WHAT: Characters forgotten on the dashboard (forget.js) are removed before anything is built from the data.
-		const model = t.data ? AttModel.buildModel(window.AttForget ? AttForget.filter(t.data) : t.data, grouping, sortBy) : null;
+		const model = t.data ? AttModel.buildModel(deletedSaves(window.AttForget ? AttForget.filter(t.data) : t.data, tabId), grouping, sortBy) : null;
 		// WHAT: Collected counting (per item like ATT's Completionist, or per look) for every page. See sets.js useMode.
 		if (model && window.AttSets) AttSets.useMode(model.itemDB);
 		// WHAT: Checks estimates against new scans and records the current ones (accuracy.js, PRD-001 issue #6).
@@ -1157,6 +1158,8 @@
 			return;
 		}
 		if (AttHistory.handleClick(ev.target, state.active)) { render(); return; }
+		// WHAT: History save card's Delete this save, and the deleted-saves line's Show / Undo (deleted-saves.js).
+		if (window.AttDeletedSaves && AttDeletedSaves.handleClick(ev.target, state.active)) { render(); return; }
 		if (AttTalentView.handleClick(ev.target, ev)) { render(); return; }
 		if (AttCraftView.handleClick(ev.target)) { render(); return; }
 		if (window.AttStorageView && AttStorageView.handleClick(ev.target, document.getElementById('content').storageModel)) { render(); return; }
@@ -1265,7 +1268,10 @@
 		const model = document.getElementById('content').model;
 		if (!th || !model) { card.style.display = 'none'; return; }
 		const ch = model.chars[Number(th.dataset.char)];
-		if (card.dataset.char !== th.dataset.char) { card.innerHTML = cardHtml(ch); card.dataset.char = th.dataset.char; }
+		// WHAT: Rebuild the card for another character, or after a re-render built a new model.
+		// WHY:  Same column, new data (a new save, a deleted or restored History save): the old card would show the old
+		//       trend line until the mouse visited another character.
+		if (card.dataset.char !== th.dataset.char || card.model !== model) { card.innerHTML = cardHtml(ch); card.dataset.char = th.dataset.char; card.model = model; }
 		card.style.display = 'block';
 		// WHAT: Keep the card on screen.
 		const x = Math.min(ev.clientX + 16, window.innerWidth - card.offsetWidth - 8);
@@ -1297,6 +1303,8 @@
 			await AttCraftView.init(render, false);
 				if (window.AttStorageView) await AttStorageView.init(render, false);
 				if (window.AttForget) await AttForget.init(render, false);
+				// WHAT: Deleted History saves (deleted-saves.js): data/deleted-saves.json when served, else browser storage.
+				if (window.AttDeletedSaves) await AttDeletedSaves.init(render, false);
 				if (window.AttReported) await AttReported.init(render, false);
 				// WHAT: Estimate accuracy record (accuracy.js), browser storage only without the server.
 				if (window.AttAccuracy) await AttAccuracy.init(null, false);
@@ -1318,6 +1326,8 @@
 					await AttCraftView.init(render, true);
 				if (window.AttStorageView) await AttStorageView.init(render, true);
 				if (window.AttForget) await AttForget.init(render, true);
+				// WHAT: Deleted History saves (deleted-saves.js): data/deleted-saves.json when served, else browser storage.
+				if (window.AttDeletedSaves) await AttDeletedSaves.init(render, true);
 				if (window.AttReported) await AttReported.init(render, true);
 				// WHAT: Estimate accuracy record in the project folder (data/estimate-accuracy.json, accuracy.js).
 				if (window.AttAccuracy) await AttAccuracy.init(null, true);
@@ -1346,6 +1356,8 @@
 		await AttCraftView.init(render, false);
 				if (window.AttStorageView) await AttStorageView.init(render, false);
 				if (window.AttForget) await AttForget.init(render, false);
+				// WHAT: Deleted History saves (deleted-saves.js): data/deleted-saves.json when served, else browser storage.
+				if (window.AttDeletedSaves) await AttDeletedSaves.init(render, false);
 				if (window.AttReported) await AttReported.init(render, false);
 				// WHAT: Estimate accuracy record (accuracy.js), browser storage only without the server.
 				if (window.AttAccuracy) await AttAccuracy.init(null, false);

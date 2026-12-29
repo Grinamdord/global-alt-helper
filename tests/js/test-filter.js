@@ -189,6 +189,43 @@ eq('Professions off alone: overall minus the profession', overall(F.apply(model(
 }
 
 // ------------------------------------------------------------------------------------------------
+// Top-level zones with no zones under them (model.js 5669a9a) and deleted History saves (issue #20)
+// ------------------------------------------------------------------------------------------------
+
+{
+	// WHAT: Map 5 is saved as a continent (Battle for Azeroth) with no zone under it, like Nazjatar or Zephras Isle.
+	const lone = { 5: { name: 'Lone', level: 'continent', continentID: 5, expansionID: 8, expansion: 'Battle for Azeroth', progress: 3, total: 30 } };
+	const withLone = () => makeChar({ zones: Object.assign({}, makeChar().zones, lone) });
+	const li = F.rowIndex([withLone()]);
+	eq('lone top-level zone: a counted zone row with its own expansion', [li.zones.get('5').level, li.zones.get('5').exp, li.zones.get('9').level], ['zone', '8', 'continent']);
+	eq('lone zone offers its expansion', F.expansionsOf(li).map(e => e.key), ['1', '4', '8', '?']);
+	const only8 = { offExp: ['1', '4', '?'], outside: false, prof: false };
+	for (const grouping of ['continent', 'expansion']) {
+		const m = F.apply(M.buildModel({ characters: { 'Alt-Realm': withLone() } }, grouping, 'name'), only8);
+		const z = m.sections.find(s => s.id === 'zones');
+		eq(`lone zone shown alone (${grouping})`, [overall(m), z.groups.length, z.groups[0].header.label === 'Lone' || z.groups[0].rows.map(r => r.label).join()], [[3, 30], 1, grouping === 'continent' ? true : 'Lone']);
+		const hid = F.apply(M.buildModel({ characters: { 'Alt-Realm': withLone() } }, grouping, 'name'), { offExp: ['8'], outside: false, prof: false });
+		eq(`lone zone hidden with its expansion (${grouping})`, hid.sections.find(s => s.id === 'zones').groups.some(g => g.header.label === 'Lone' || g.rows.some(r => r.label === 'Lone')), false);
+	}
+	// WHAT: Everything ticked except Professions: the lone zone is a row, not Outside, and the parts still add up.
+	const r = F._t.charOverall({ raw: withLone() }, li, F.normalize({}));
+	eq('lone zone: everything ticked = ATT overall', [r.cell.progress, r.cell.total], [400, 2000]);
+}
+{
+	// WHAT: Deleting the first save (the only one holding every row) keeps its rows for the next kept save.
+	const D = require('../../web/deleted-saves.js');
+	const first = { ts: 100, p: 380, t: 2000, rows: { z: { 1: [45, 200], 4: [8, 100] }, i: { 50: [20, 100], 60: [8, 100], 70: [5, 50] }, p: { 197: [3, 30] } } };
+	// WHAT: 399, not the record's 400, so the point is rebuilt from the saves rather than read from the record.
+	const second = { ts: 200, p: 399, t: 2000, rows: { z: { 4: [10, 100], 1: [50, 200] }, i: { 60: [10, 100] } } };
+	const d = D.filter(Object.assign(data(), { history: { 'Alt-Realm': [first, second] } }), 't', { 'Alt-Realm': { 100: { name: 'Alt' } } });
+	eq('deleted first save: one save left', d.history['Alt-Realm'].length, 1);
+	const m = F.apply(M.buildModel(d, 'continent', 'name'), { offExp: ['1', '4'], outside: false, prof: false });
+	eq('deleted first save: unchanged rows still known (dungeon 70)', m.chars[0].history.map(p => p.progress), [5]);
+	eq('deleted save: the saved data itself untouched', [first.rows.z[1], second.rows.i[50]], [[45, 200], undefined]);
+	eq('filtered point keeps the save id and ATT numbers', [m.chars[0].history[0].id, m.chars[0].history[0].att], ['200', { progress: 399, total: 2000 }]);
+}
+
+// ------------------------------------------------------------------------------------------------
 // Changing a filter
 // ------------------------------------------------------------------------------------------------
 
