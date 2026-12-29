@@ -75,3 +75,26 @@ Baseline SHA 66557c9. Dashboard only; nothing under addon/.
   opens on a shown box and closes when its row is filtered out; History title and legend values follow; the choice
   survives a reload and is kept separately per tab; Clear filters gives the before-Table and before-History again;
   no page errors. All 49 test files pass (fixtures and --real).
+
+### 2026-12-29 — Rebuilt on the PRD branch (2c3cd12) and #20 (3a6299f)
+- **model.js export conflict:** kept both export lists: `raceLabel` from the PRD branch plus `trendOf` / `sumCells` /
+  `cell` for the filter.
+- **Top-level zones without zones under them (5669a9a: Zephras Isle, Nazjatar, Arcantina):** `filter.js` now treats a
+  "continent" that has no zones under it as a zone row with its own expansion. It is counted, offered as an expansion,
+  shown and hidden with that expansion, and kept as a single row in continent grouping (a group with no rows). Without
+  this change a filter dropped those zones and moved their numbers into Outside any expansion.
+- **app.js conflict with #20:** kept `filterBarHtml` / `tabFiltered` and #20's `deletedSaves`. Dropped my own
+  hover-card reset, because #20's `card.model !== model` check already redraws the card after every render.
+- **#20 interaction fixes:** `deleted-saves.js` now carries a deleted save's rows (z/i/p) into the next kept save, the
+  same way it already carried `v`. Without this, deleting the first save (the only one holding every row) would make
+  filtered History lose rows. Filtered History points keep `att` (the save's own numbers): the save card shows an
+  "ATT overall" line, and a save deleted under a filter is listed by ATT's numbers, not the filtered ones.
+- **Tests:** 51 of 51 test files pass (fixtures and --real). test-filter has 65 checks on real Forever and on real
+  Retail, including new cases for top-level zones and a deleted first save.
+- **Browser** (port 8811, compared with PRD tip + #20 on 8812, real saves, non-GET requests aborted):
+  - Without a filter the Table is identical to the comparison copy, and again after Clear filters; all earlier
+    checks pass on both tabs.
+  - Top-level zones (Forever Zephras Isle, Retail Arcantina) still show under their expansion's filter, their boxes
+    open the missing list, and the overall equals the sum of the shown rows.
+  - With a filter on, deleting a History save and then Undo work on both tabs, and the filter stays on.
+  - No page errors.
