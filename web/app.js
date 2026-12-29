@@ -137,6 +137,8 @@
 			const parsed = LuaSV.parseSavedVariables(text);
 			if (!parsed.GlobalAltHelper) throw new Error('This file has no GlobalAltHelper data. Pick ' + FILE_NAME + '.');
 			t.data = parsed.GlobalAltHelper;
+			// WHAT: A big (Retail) item database is saved as packed strings (item-pack.js, issue #22).
+			ItemPack.unpackItemDB(t.data.itemDB);
 			t.error = null;
 		} catch (e) {
 			t.data = null;
@@ -246,7 +248,8 @@
 				// WHAT: Item database (ItemScan.lua, Sets view): the one scanned or refreshed most recently wins.
 				// WHY:  It describes the whole account, not a character; a newer copy already holds everything older ones
 				//       have. Missing from this merge, the served dashboard said "do a scan" though the file had one.
-				const idb = sv.itemDB;
+				//       Unpacked first: a big (Retail) database is saved as packed strings (item-pack.js, issue #22).
+				const idb = ItemPack.unpackItemDB(sv.itemDB);
 				const stamp = d => Math.max((d && d.collectedAt) || 0, (d && d.scannedAt) || 0);
 				if (idb && idb.items && (!merged.itemDB || stamp(idb) > stamp(merged.itemDB))) merged.itemDB = idb;
 				// WHAT: Kill counts and drops (Kills.lua): account-wide like the item database; with several files the one

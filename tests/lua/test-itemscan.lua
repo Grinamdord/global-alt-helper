@@ -188,12 +188,19 @@ ns.ScanItemsCommand("stop")
 -- 8. Logout refreshes collected state; errors there are swallowed.
 container = {}; att(102); AllTheThings.SearchForFieldContainer = function() return container end
 GlobalAltHelper.itemDB.items[102] = { n = "Disciple's Vest", ap = 12, k = 0 }
+-- WHAT: The size check (SaveGuard.lua, issue #22) is told once the refresh is done, never before.
+local guardPart, kAtGuard
+ns.SaveGuardDone = function(part) guardPart = part; kAtGuard = GlobalAltHelper.itemDB.items[102].k end
 fire("PLAYER_LOGOUT")
 check("logout refresh", GlobalAltHelper.itemDB.items[102].k == 1)
+check("size check told after the refresh", guardPart == "items" and kAtGuard == 1, tostring(guardPart) .. "/" .. tostring(kAtGuard))
 local realT = C_TransmogCollection.GetItemInfo
 C_TransmogCollection.GetItemInfo = function() error("boom") end
+guardPart = nil
 local ok = pcall(fire, "PLAYER_LOGOUT")
 check("logout never errors", ok)
+check("size check told even when the refresh fails", guardPart == "items")
+ns.SaveGuardDone = nil
 C_TransmogCollection.GetItemInfo = realT
 
 -- 9. Status.

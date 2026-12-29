@@ -40,6 +40,8 @@
 
 	<!-- WHAT: Load order matters: parser and model define globals used by app.js. -->
 	<script src="lua-parse.js"></script>
+	<!-- WHAT: Reads the packed item database. WHY: app.js needs it while merging the saved files. -->
+	<script src="item-pack.js"></script>
 	<!-- WHAT: Estimates stale alts from the account-wide log (PRD-001); model.js uses it, so it loads first. -->
 	<script src="estimate.js"></script>
 	<!-- WHAT: The newest ATT update's size for the older-ATT note (PRD-002 issue #13); model.js uses it, so it loads first. -->

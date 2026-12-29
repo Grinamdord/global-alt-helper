@@ -18,6 +18,7 @@ const fs = require('fs');
 const path = require('path');
 // WHAT: The dashboard's own SavedVariables parser. WHY: One parser for the format; the tests already run it in Node.
 const LuaSV = require(path.join(__dirname, '..', 'web', 'lua-parse.js'));
+const { unpackItemDB } = require(path.join(__dirname, '..', 'web', 'item-pack.js'));
 
 const ROOT = path.join(__dirname, '..');
 const OUT = path.join(ROOT, 'addon', 'GlobalAltHelper', 'ItemCatalog.lua');
@@ -102,7 +103,8 @@ function findSavedFiles() {
 // WHAT: Parses one SavedVariables file and returns its item database (or undefined).
 function readItemDB(file) {
 	const sv = LuaSV.parseSavedVariables(fs.readFileSync(file, 'utf8'));
-	return sv.GlobalAltHelper && sv.GlobalAltHelper.itemDB;
+	// WHAT: Unpacked when the addon saved it as packed strings (issue #22).
+	return sv.GlobalAltHelper && unpackItemDB(sv.GlobalAltHelper.itemDB);
 }
 
 // WHAT: Command line: pick the input, build, write, report.

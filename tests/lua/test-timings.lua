@@ -48,7 +48,11 @@ local first = ns.perf.worldMs
 check("entering the world timed", (first or 0) > 0)
 fire("PLAYER_ENTERING_WORLD")
 check("only the first entering the world is kept", ns.perf.worldMs == first)
+-- WHAT: The size check (SaveGuard.lua, issue #22) is told once the character save and its timings are done.
+local guardPart, logoutMsAtGuard
+ns.SaveGuardDone = function(part) guardPart = part; logoutMsAtGuard = GlobalAltHelper.perf.logoutMs end
 fire("PLAYER_LOGOUT")
+check("size check told after the save", guardPart == "main" and (logoutMsAtGuard or 0) > 0, guardPart)
 check("logout timed and saved", GlobalAltHelper and GlobalAltHelper.perf and (GlobalAltHelper.perf.logoutMs or 0) > 0 and GlobalAltHelper.perf.at ~= nil)
 
 printed = {}
@@ -78,5 +82,14 @@ printed = {}
 SlashCmdList.GLOBALALTHELPER("timings")
 all = table.concat(printed, "\n")
 check("older save: no update-pass line", all:find("ATT's update pass") == nil and all:find("288 ms collecting%.") ~= nil, all)
+
+check("no size-check line before SaveGuard saved one", all:find("size check") == nil, all)
+-- WHAT: Issue #22: how full the saved file is, and that the item database was packed.
+GlobalAltHelper.perf.guard = { ms = 1200, values = 154284, how = "packed" }
+ns.perf.unpackMs = 800
+printed = {}
+SlashCmdList.GLOBALALTHELPER("timings")
+all = table.concat(printed, "\n")
+check("size check printed", all:find("Saved file size check: 1.2 s, about 154284 of 262144 values, item database packed. Unpacking at login: 800 ms.", 1, true) ~= nil, all)
 
 print(string.format("%d passed, %d failed", passes, fails))

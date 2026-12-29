@@ -61,6 +61,7 @@ full shape; the parts the dashboard depends on most:
 | `attThings`, `attHeads`, `attPending` | Shared names for thing keys, shared headings, names still to fetch | Logout; background name fetch |
 | `awLog` | Account-wide collections per session: `{ ts, k, id, f, c, races, r, sk }`, or `{ ts, bulk = n }` when too many to list. Trimmed once every character has saved past an entry | Each logout (every character, ignored ones too) |
 | `itemDB.items[itemID]` | Wearable items ATT knows: name, quality, slot, type (`c`/`sc`), levels, set, icon, appearance `ap`, source `src`, collected state `k` (2 own look, 1 through another item, 0 not), ATT source path | `/gah scanitems`; `k` and `src` refreshed at logout |
+| `itemDB.packed`, `itemDB.packedCount` | The same items as long strings of 200 each, only when the plain form would make the file too big for the game (format: top of `SaveGuard.lua`). The dashboard reads both forms (`item-pack.js`) | Logout; unpacked at login |
 | `history["Name-Realm"]` | One snapshot per save `{ ts, d, p, t, rows, v? }`; first holds every row, later ones only changed rows. `v` is ATT's version, stored only when it differs from the newest earlier snapshot that has one | Each save |
 | `perf` | Load and logout timings, including the missing-list reset/collect times and outside-list size | Logout |
 | Other | `ignored`, `inventory`, `kills`, `altMap`, `upgrades`, crafters, mail tasks, `config`, `meta` | By their own modules |
@@ -91,6 +92,9 @@ WoW writes SavedVariables only at logout, exit, character switch or `/reload`, s
 Other modules hook the same event: `ItemScan.lua` refreshes each saved item's `k` and fills missing `src` (then marks
 `k = 1` for looks collected through another item, per
 [ADR-002](adr/ADR-002-known-through-another-item-from-the-item-database.md)), and `AltMap.lua` saves the position.
+When the character save and the item refresh are both done, `SaveGuard.lua` counts the file's different numbers and
+strings (Lua 5.1 loads at most 262,144) and, near the limit, packs the item database. If that isn't enough it leaves out
+the item database, then the missing lists' names, never characters or history, and says so at the next login.
 Work that can't run at logout happens during play: the item scan (`/gah scanitems`, throttled server requests),
 GearQuest upgrades, crafting recipes, inventory, kill counts, the in-game version check. `/gah timings` shows the
 addon's share of load and logout time.
@@ -107,6 +111,7 @@ files render HTML strings, and `app.js` wires them up.
 | Module | Role |
 |--------|------|
 | `lua-parse.js` | Parses the SavedVariables file into plain objects |
+| `item-pack.js` | Turns a packed item database (`itemDB.packed`) back into `itemDB.items` |
 | `model.js` | Builds the Table's columns (characters by faction and race) and rows (zones, instances, professions), totals, staleness, and applies estimates (`applyEstimates`); flags older-ATT characters (`model.olderAtt`) and attaches the ATT update's size (`model.attUpdate`) |
 | `estimate.js` | Estimates a stale alt's numbers from the account-wide log and its missing lists (see Estimates) |
 | `att-update.js` | Measures the newest ATT update's size from characters' histories (`updateSize`) and words the note (`noteText`) |

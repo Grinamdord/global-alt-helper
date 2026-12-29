@@ -6,6 +6,7 @@
     "test": "node run-all.js"
   },
   "devDependencies": {
-    "fengari": "0.1.5"
+    "fengari": "0.1.5",
+    "wasmoon-lua5.1": "1.18.13"
   }
 }

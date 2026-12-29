@@ -1814,7 +1814,7 @@ local ADDON_VERSION = "0.5.3"
 -- WHY:  A file added by an update loads only after a full client restart, not /reload. A file on this list that
 --       didn't mark itself = the update is only half loaded, so the window says to restart. Works for any future
 --       release without a per-release "restart needed" flag. Keep in step with the .toc (build-release.ps1 checks).
-local ADDON_FILES = { "GlobalAltHelper.lua", "Inventory.lua", "Crafting.lua", "Upgrades.lua", "ItemCatalog.lua", "ItemScan.lua", "MailTasks.lua", "Kills.lua", "MissingList.lua", "VersionCheck.lua", "AltMap.lua" }
+local ADDON_FILES = { "GlobalAltHelper.lua", "Inventory.lua", "Crafting.lua", "Upgrades.lua", "ItemCatalog.lua", "ItemScan.lua", "MailTasks.lua", "Kills.lua", "MissingList.lua", "VersionCheck.lua", "AltMap.lua", "SaveGuard.lua" }
 ns.loadedFiles = ns.loadedFiles or {}
 ns.loadedFiles["GlobalAltHelper.lua"] = true
 
@@ -2021,6 +2021,9 @@ local function TimedOnEvent(self, event, arg1, ...)
 		-- WHAT: The missing lists' share of this logout (reset, collection, outside list size), when the scan ran.
 		-- WHY:  Issue #3: measured on the real data so the player can decide whether to trim the outside list.
 		if ns.perf.missing then db.perf.missing = ns.perf.missing end
+		-- WHAT: The character save is done: the size check may run (SaveGuard.lua). WHY: Issue #22; nil until a full
+		--       game restart has loaded that new file.
+		if ns.SaveGuardDone then ns.SaveGuardDone("main") end
 	end
 	if not ok then error(err, 0) end
 end
@@ -2134,6 +2137,15 @@ local function ShowTimings()
 	if saved and saved.logoutMs then
 		Print("  Last logout save: " .. ms(saved.logoutMs) .. " (+ " .. ms(saved.itemRefreshMs) .. " item refresh)" ..
 			(saved.at and (", " .. date("%Y-%m-%d %H:%M", saved.at)) or "") .. ". Logouts, character switches and /reload wait for it.")
+		-- WHAT: The size check of that save (SaveGuard.lua): how full the file is, and the time packing took there and
+		--       unpacking took at this login. WHY: Issue #22: Lua loads at most 262,144 different values.
+		local g = saved.guard
+		if g then
+			local how = g.how == "packed" and ", item database packed" or g.how == "trimmed" and ", some data left out"
+				or g.how == "failed" and ", check failed" or ""
+			Print("  Saved file size check: " .. ms(g.ms) .. ", about " .. (g.values or "?") .. " of 262144 values" .. how ..
+				(p.unpackMs and (". Unpacking at login: " .. ms(p.unpackMs)) or "") .. ".")
+		end
 		-- WHAT: The missing lists' part of that save: the stale-number reset, the list collection, and the
 		--       outside-any-row list's size (entries and KB of list text; names are stored once and not counted).
 		-- WHY:  Issue #3: the numbers the player needs to decide whether to trim the outside list.
