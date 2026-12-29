@@ -106,5 +106,13 @@ const fresh = Object.assign({}, alt, { lastUpdated: 3000 });
 const freshEst = E.estimateCharacter(fresh, { start: 500, entries: [{ ts: 2000, k: 'Transmog', id: 11 }] }, {});
 check('e2e: fresh alt keeps its full list', V.hideCollected(V.listFor(fresh, 'z', 1, [], altKids), freshEst).hidden === 0 && V.rowGain(freshEst, 'z', 1) === 0);
 
+// WHAT: The Filter bar's Thing types on the panel (issue #15): criteria go with Achievements, the heading counts follow.
+const typed = [{ heading: 'A', k: 'a:1' }, { heading: 'A', k: 'c:2' }, { heading: 'A', k: 'q:3' }, { heading: 'B', k: 'c:4' }, { heading: '', k: 'flightpathID:5' }];
+const noAch = V.hideTypes(typed, ['Achievements']);
+check('types: unticking Achievements hides criteria too', noAch.map(x => x.k).join() === 'q:3,flightpathID:5', noAch);
+check('types: heading counts follow, emptied headings go', JSON.stringify(V.groupByHeading(noAch).map(g => [g.heading, g.things.length])) === '[["A",1],["General",1]]');
+check('types: old flight path spelling', V.hideTypes(typed, ['Flight Paths']).length === 4);
+check('types: none unticked / no list = unchanged', V.hideTypes(typed, []) === typed && V.hideTypes(null, ['Quests']) === null);
+
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

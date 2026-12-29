@@ -52,8 +52,8 @@ const overall = m => { const g = m.chars[0].global; return g ? [g.progress, g.to
 // Filters and expansions
 // ------------------------------------------------------------------------------------------------
 
-eq('normalize: empty = everything ticked', F.normalize(null), { offExp: [], outside: true, prof: true });
-eq('normalize: keeps unticked, as strings, once', F.normalize({ offExp: [4, '4', '1'], outside: false }), { offExp: ['4', '1'], outside: false, prof: true });
+eq('normalize: empty = everything ticked', F.normalize(null), { offExp: [], outside: true, prof: true, offTypes: [] });
+eq('normalize: keeps unticked, as strings, once', F.normalize({ offExp: [4, '4', '1'], outside: false }), { offExp: ['4', '1'], outside: false, prof: true, offTypes: [] });
 const idx = F.rowIndex([{ raw: makeChar() }]);
 eq('expansions: zones and instances, unknown last; continent not a source', F.expansionsOf(idx),
 	[{ key: '1', name: 'Classic' }, { key: '4', name: 'Cataclysm' }, { key: '?', name: 'Unknown expansion' }]);
@@ -231,9 +231,16 @@ eq('Professions off alone: overall minus the profession', overall(F.apply(model(
 
 eq('toggle off then on', F.toggleExp(F.toggleExp({}, 4), '4').offExp, []);
 eq('None then one expansion back', F.toggleExp(F.setAllExp({}, ['1', '4', '?'], false), '4').offExp, ['1', '?']);
-eq('All', F.setAllExp({ offExp: ['1', '4'], outside: false }, ['1', '4'], true), { offExp: [], outside: false, prof: true });
+eq('All', F.setAllExp({ offExp: ['1', '4'], outside: false }, ['1', '4'], true), { offExp: [], outside: false, prof: true, offTypes: [] });
 eq('Outside / Professions switches', [F.toggleExtra({}, 'outside').outside, F.toggleExtra({}, 'prof').prof, F.toggleExtra({}, 'x')], [false, false, F.normalize({})]);
 eq('Clear', F.cleared(), F.normalize({}));
+// WHAT: Thing types (issue #15): kept beside the expansions, never making the numbers' filter active.
+eq('type off then on', [F.toggleType({}, 'Quests').offTypes, F.toggleType(F.toggleType({}, 'Quests'), 'Quests').offTypes], [['Quests'], []]);
+eq('types: None then one back', F.toggleType(F.setAllTypes({}, ['Quests', 'Toys'], false), 'Toys').offTypes, ['Quests']);
+eq('types: All keeps the expansions', F.setAllTypes({ offExp: ['1'], offTypes: ['Quests'] }, ['Quests'], true), F.normalize({ offExp: ['1'] }));
+eq('types: an expansion click keeps the types', F.toggleExp({ offTypes: ['Quests'] }, '1'), F.normalize({ offExp: ['1'], offTypes: ['Quests'] }));
+eq('typesActive: only for types the tab has', [F.typesActive({ offTypes: ['Decor'] }, ['Quests']), F.typesActive({ offTypes: ['Quests'] }, ['Quests'])], [false, true]);
+eq('a type filter is no number filter', F.isActive({ offTypes: ['Quests'] }, [{ key: '1' }]), false);
 
 // ------------------------------------------------------------------------------------------------
 // Real data (node tests/run-all.js --real)

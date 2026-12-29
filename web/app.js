@@ -914,6 +914,7 @@
 		const box = (attr, on, label, title) => `<label class="fb-box"${title ? ` title="${esc(title)}"` : ''}>` +
 			`<input type="checkbox" ${attr}${on ? ' checked' : ''}>${esc(label)}</label>`;
 		const keys = esc(JSON.stringify(fm.expansions.map(e => e.key)));
+		const typesOn = AttFilter.typesActive(f, fm.types);
 		return `<div class="filterbar${fm.active ? ' on' : ''}"><span class="fb-title">Count</span>` +
 			fm.expansions.map(e => box(`data-filter-exp="${esc(e.key)}"`, !f.offExp.includes(e.key), e.name)).join('') +
 			// WHAT: All / None for the expansion boxes. WHY: Picking one expansion out of twelve shouldn't take eleven clicks.
@@ -921,18 +922,57 @@
 			`<span class="fb-sep"></span>` +
 			box('data-filter-extra="outside"', f.outside, 'Outside any expansion', 'Things ATT counts in no zone, dungeon / raid or profession row: world drops, continent-wide things, ...') +
 			box('data-filter-extra="prof"', f.prof, 'Professions', 'Profession rows (they have no expansion)') +
+			typeToggleHtml(fm, typesOn) +
+			// WHAT: `fm.active` is about expansions / Outside / Professions; a type filter alone gets its own words.
+			// WHY:  With only types unticked the Table still shows ATT's own numbers, so "Filter on: each overall..." would be wrong.
 			(fm.active
 				? `<span class="fb-on">Filter on: each overall is the total of the shown rows, not ATT's own number</span><button data-filter-clear>Clear filters</button>`
-				: `<span class="fb-hint">Everything ticked: ATT's own numbers</span>`) +
-			`</div>`;
+				: typesOn
+					? `<span class="fb-on">Type filter on: applies to the missing lists only for now</span><button data-filter-clear>Clear filters</button>`
+					: `<span class="fb-hint">Everything ticked: ATT's own numbers</span>`) +
+			`</div>` + typeBarHtml(fm, box, typesOn);
 	}
 
-	// WHAT: Whether a tab's saved filter changes its numbers (filter.js isActive), from its loaded data; false without.
+	// WHAT: Whether the Filter bar's Thing-type row is unfolded, remembered across visits (one choice for both tabs).
+	// WHY:  Retail has 20 types; always showing them made the bar crowded (user, 2026-12-29), so they start folded.
+	const typesOpen = () => localStorage.getItem('attsum.filterTypesOpen') === '1';
+
+	// WHAT: The button that unfolds the Thing types: "Missing lists: all 20 types ▾", or "19 of 20 types" in amber while some
+	//       are unticked. '' when no character has lists.
+	// WHY:  Folded away, a type filter must still be visible, and the label says which part of the page it applies to.
+	function typeToggleHtml(fm, on) {
+		const types = fm.types || [];
+		if (!types.length) return '';
+		const ticked = types.filter(t => !fm.filter.offTypes.includes(t)).length;
+		return `<span class="fb-sep"></span><button class="fb-toggle${on ? ' on' : ''}" data-filter-types-open aria-expanded="${typesOpen()}" ` +
+			`title="Choose the Thing types shown on the missing lists (click a box in the Table to open one)">` +
+			`Missing lists: ${on ? `${ticked} of ${types.length}` : `all ${types.length}`} types ${typesOpen() ? '▴' : '▾'}</button>`;
+	}
+
+	// WHAT: The unfolded row: one box per Thing type on the tab's missing lists (thing-types.js), All / None, and a note that
+	//       types only filter the missing lists; '' while folded. `box` = filterBarHtml's.
+	// WHY:  PRD-003 stories 17, 18, 22, 23 (issue #15): saves have no counts per type yet, so the row says plainly that the
+	//       Table and History don't follow it.
+	function typeBarHtml(fm, box, on) {
+		const types = fm.types || [];
+		if (!types.length || !typesOpen()) return '';
+		const keys = esc(JSON.stringify(types));
+		return `<div class="filterbar fb-types${on ? ' on' : ''}">` +
+			types.map(t => box(`data-filter-type="${esc(t)}"`, !fm.filter.offTypes.includes(t), t)).join('') +
+			`<span class="seg fb-all"><a data-filter-types-all="${keys}" title="Tick every type">All</a><a data-filter-types-none="${keys}" title="Untick every type">None</a></span>` +
+			`<span class="fb-hint">Types apply to the missing lists only for now</span></div>`;
+	}
+
+	// WHAT: What a tab's saved filter leaves out, from its loaded data: 'numbers' (filter.js isActive), 'types' (only the
+	//       missing lists), or '' for nothing or no data.
 	// WHY:  PRD-003 story 5: the tab button shows the filter on every view, including the tab not being looked at.
 	function tabFiltered(tabId) {
 		const d = state.tabs[tabId].data;
-		if (!d || !window.AttFilter) return false;
-		return AttFilter.isActive(getFilter(tabId), AttFilter.expansionsOf(AttFilter.rowIndex(Object.values(d.characters || {}))));
+		if (!d || !window.AttFilter) return '';
+		const f = getFilter(tabId), chars = Object.values(d.characters || {});
+		if (AttFilter.isActive(f, AttFilter.expansionsOf(AttFilter.rowIndex(chars)))) return 'numbers';
+		// WHAT: Look for the tab's types only when one is unticked. WHY: Reading every Retail list takes a moment the first time.
+		return f.offTypes.length && window.AttThingTypes && AttFilter.typesActive(f, AttThingTypes.typesIn(chars)) ? 'types' : '';
 	}
 
 	// WHAT: The data without this tab's deleted History saves (deleted-saves.js); unchanged without that module.
@@ -958,12 +998,16 @@
 		// WHY:  Every page of the tab then reads the same filtered numbers (PRD-003 story 4); the accuracy record keeps
 		//       comparing ATT's own numbers, which a view filter must not change.
 		if (model && window.AttFilter) AttFilter.apply(model, getFilter(tabId));
+		// WHAT: The Thing types on this tab's missing lists, for the Filter bar's second row (thing-types.js).
+		if (model && model.filter && window.AttThingTypes) model.filter.types = AttThingTypes.typesIn(model.chars.map(ch => ch.raw));
 
 		// WHAT: Toolbar: tabs, file info + controls, view switches.
 		// WHAT: A small "filtered" mark on a tab whose Filter bar leaves something out (PRD-003 story 5).
 		const tabs = TABS.map(x => {
-			const filtered = x.id === tabId ? !!(model && model.filter && model.filter.active) : tabFiltered(x.id);
-			const mark = filtered ? `<span class="tab-filtered" title="A filter is on: numbers are totals of the shown rows">filtered</span>` : '';
+			// WHAT: The open tab reads its built model. WHY: That one leaves out forgotten characters, as the page does.
+			const mf = x.id === tabId && model ? model.filter : null;
+			const filtered = !mf ? tabFiltered(x.id) : mf.active ? 'numbers' : AttFilter.typesActive(mf.filter, mf.types) ? 'types' : '';
+			const mark = filtered ? `<span class="tab-filtered" title="${filtered === 'types' ? 'A type filter is on: the missing lists leave out some Thing types' : 'A filter is on: numbers are totals of the shown rows'}">filtered</span>` : '';
 			return `<button class="tab${x.id === tabId ? ' active' : ''}" data-tab="${x.id}">${esc(x.label)}${mark}</button>`;
 		}).join('');
 		const fileInfo = t.fileName ? `${esc(t.fileName)} · saved ${esc(new Date(t.lastModified).toLocaleString())}` : 'No file loaded';
@@ -1122,6 +1166,16 @@
 			render();
 			return;
 		}
+		// WHAT: Fold or unfold the Thing types.
+		if (ev.target.closest('[data-filter-types-open]')) { localStorage.setItem('attsum.filterTypesOpen', typesOpen() ? '0' : '1'); render(); return; }
+		// WHAT: The same All / None for the Thing types.
+		const fTypes = ev.target.closest('[data-filter-types-all],[data-filter-types-none]');
+		if (fTypes) {
+			const on = 'filterTypesAll' in fTypes.dataset;
+			setFilter(state.active, AttFilter.setAllTypes(getFilter(state.active), JSON.parse(on ? fTypes.dataset.filterTypesAll : fTypes.dataset.filterTypesNone), on));
+			render();
+			return;
+		}
 		if (ev.target.closest('[data-filter-clear]')) { setFilter(state.active, AttFilter.cleared()); render(); return; }
 		// WHAT: Toolbar "Stop": asks, then tells the server to stop (serve.py /api/shutdown); the page shows the
 		//       "server stopped" banner and reconnects by itself if it's started again.
@@ -1201,6 +1255,8 @@
 	document.addEventListener('change', ev => {
 		// WHAT: A Filter bar box: an expansion, Outside any expansion or Professions (filter.js), saved for this tab.
 		const ds = ev.target.dataset || {};
+		// WHAT: A Thing type box (thing-types.js).
+		if (ds.filterType != null) { setFilter(state.active, AttFilter.toggleType(getFilter(state.active), ds.filterType)); render(); return; }
 		if (ds.filterExp != null || ds.filterExtra != null) {
 			const f = getFilter(state.active);
 			setFilter(state.active, ds.filterExp != null ? AttFilter.toggleExp(f, ds.filterExp) : AttFilter.toggleExtra(f, ds.filterExtra));

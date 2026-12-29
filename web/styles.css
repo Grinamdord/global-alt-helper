@@ -632,6 +632,10 @@ table.matrix { border-collapse: separate; border-spacing: 0; }
 .filterbar { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; padding: 6px 14px; font-size: 12px;
 	background: var(--panel); border-bottom: 1px solid var(--line); }
 .filterbar.on { background: #2a2616; border-bottom-color: #8a6d1f; }
+/* WHAT: The unfolded Thing-type row right under the first one, and the button that unfolds it (amber while types are off).
+   WHY:  Retail has 20 types; folded by default, they don't crowd the bar. */
+.filterbar.fb-types { padding-top: 4px; padding-bottom: 6px; gap: 4px 14px; }
+.filterbar .fb-toggle.on { color: #f1c55a; border-color: #8a6d1f; }
 .filterbar .fb-title { color: var(--muted); font-weight: 600; }
 .filterbar .fb-box { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; user-select: none; white-space: nowrap; }
 .filterbar .fb-box input { margin: 0; cursor: pointer; }
@@ -685,6 +689,9 @@ table.matrix { border-collapse: separate; border-spacing: 0; }
 	background: #3a2d14; color: #f1c96b; border: 1px solid #6b5420; }
 .hunt-mark:hover { background: #4d3b18; color: #ffe09a; }
 body.hunt-open #content { margin-right: 380px; }
+/* WHAT: The Filter bar makes room for the open panel too (its boxes wrap instead).
+   WHY:  The panel lay over the bar's right end, hiding type boxes and Clear filters just when they filter that panel. */
+body.hunt-open #filterbar { margin-right: 405px; }
 .v3.hunt { padding: 10px 12px; }
 .hp-sum { color: var(--muted); font-size: 12px; margin: 0 0 10px; }
 .hp-group { margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }

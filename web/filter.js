@@ -1,7 +1,9 @@
 // filter.js — the Filter bar's logic (PRD-003, issue #14): which expansions to count, plus "Outside any expansion"
 // and "Professions", applied to a tab's view model.
 //
-// WHAT: Pure module (no DOM). A filter is { offExp: [unticked expansion keys], outside: bool, prof: bool }. With
+// WHAT: Pure module (no DOM). A filter is { offExp: [unticked expansion keys], outside: bool, prof: bool, offTypes:
+//       [unticked Thing types] }. offTypes (issue #15) only hides things on the missing panel (missing-view.js); nothing
+//       below counts with it, so it never changes the Table or History. For the rest: with
 //       everything ticked the filter is off and the model is left exactly as model.js built it (ATT's own numbers).
 //       With a filter on, rows of unticked expansions are hidden, group headers become the sum of their shown rows,
 //       and each character's overall (Table, hover card, History, trend) becomes the total of the shown rows, plus
@@ -40,6 +42,7 @@
 			offExp: Array.isArray(o.offExp) ? [...new Set(o.offExp.map(String))] : [],
 			outside: o.outside !== false,
 			prof: o.prof !== false,
+			offTypes: Array.isArray(o.offTypes) ? [...new Set(o.offTypes.map(String))] : [],
 		};
 	}
 
@@ -108,6 +111,14 @@
 	function isActive(filter, expansions) {
 		const f = normalize(filter);
 		return !f.outside || !f.prof || (expansions || []).some(e => f.offExp.includes(e.key));
+	}
+
+	// WHAT: Whether the filter leaves out any of these Thing types (the types the tab's lists have, thing-types.js).
+	// WHY:  Apart from isActive on purpose: until saves hold counts per type (issue #17), a type filter changes the missing
+	//       panel only, so the Table must keep its "ATT overall" label and numbers. A type the tab doesn't have is no filter.
+	function typesActive(filter, types) {
+		const f = normalize(filter);
+		return (types || []).some(t => f.offTypes.includes(t));
 	}
 
 	const expTicked = (f, key) => !f.offExp.includes(key);
@@ -324,11 +335,25 @@
 		if (which === 'outside' || which === 'prof') f[which] = !f[which];
 		return f;
 	}
+	// WHAT: The filter with one Thing type ticked or unticked.
+	// WHY:  Returns a new filter, like toggleExp: the page saves the result and never edits the saved one in place.
+	function toggleType(filter, type) {
+		const f = normalize(filter), t = String(type);
+		f.offTypes = f.offTypes.includes(t) ? f.offTypes.filter(x => x !== t) : f.offTypes.concat(t);
+		return f;
+	}
+	// WHAT: The filter with every given Thing type ticked (on) or unticked; the rest unchanged.
+	// WHY:  The type row's All / None, like the expansions': "mounts only" is None, then Mounts.
+	function setAllTypes(filter, types, on) {
+		const f = normalize(filter), ts = (types || []).map(String);
+		f.offTypes = on ? f.offTypes.filter(t => !ts.includes(t)) : [...new Set(f.offTypes.concat(ts))];
+		return f;
+	}
 	// WHAT: The cleared filter (everything counted). WHY: Story 6, one click back to ATT's own numbers.
 	const cleared = () => normalize({});
 
 	const api = {
-		normalize, rowIndex, expansionsOf, isActive, rowShown, apply, toggleExp, setAllExp, toggleExtra, cleared, UNKNOWN,
+		normalize, rowIndex, expansionsOf, isActive, typesActive, rowShown, apply, toggleExp, setAllExp, toggleExtra, toggleType, setAllTypes, cleared, UNKNOWN,
 		_t: { combine, savedRows, charOverall, filterHistory, filterSection, isUnit, expKey },
 	};
 	if (typeof module !== 'undefined' && module.exports) module.exports = api;
