@@ -49,14 +49,31 @@
 	// WHAT: The expansion key of a saved zone or instance record ("10"), or UNKNOWN.
 	const expKey = rec => (rec && rec.expansionID != null ? String(rec.expansionID) : UNKNOWN);
 
+	// WHAT: The Forever tab's two choices, and the number its new zones and dungeons / raids start above.
+	// WHY:  User, 2026-12-29: "Classic" must be everything except the new zones, "Forever" only the new ones. The saved
+	//       expansion says the opposite there: ATT stamps only the new zones (and calls them Classic), old zones have
+	//       none, and no dungeon or raid has one. Blizzard's own numbers do tell them apart: old maps and instances are
+	//       1458 and lower, the ones made for Forever 2482 and higher (checked against ATT's "added in 1.60.1" stamps).
+	//       Keys of their own, so a filter saved under the old, misleading boxes is dropped instead of meaning the reverse.
+	const FOREVER_NEW_ABOVE = 2000;
+	const FOREVER_SETS = { classic: 'Classic', forever: 'Forever' };
+
+	// WHAT: { exp, name } of a zone or instance row: its saved expansion, or on the Forever tab Classic / Forever by id.
+	// WHY:  The one place that decides which box a row belongs to, so the Table, missing panel and History agree.
+	function expansionOf(id, rec, tabId) {
+		if (tabId !== 'forever') return { exp: expKey(rec), name: rec.expansion || null };
+		const exp = Number(id) > FOREVER_NEW_ABOVE ? 'forever' : 'classic';
+		return { exp, name: FOREVER_SETS[exp] };
+	}
+
 	// WHAT: What the filter needs to know about each zone and instance row of a tab, from its characters' records:
 	//       zones: id -> { level, exp, name } where exp is the expansion of the zone row it belongs to (a sub-zone takes
 	//       its zone's, walking parentMapID); instances: id -> { exp, name }. `chars` = model characters ({ raw }) or
-	//       plain saved records.
+	//       plain saved records; `tabId` = the game tab ('forever' has its own split, see expansionOf).
 	// WHY:  A sub-zone is inside its zone's numbers, so it must be shown and hidden with its zone, or the Table would
 	//       show a row whose number the total leaves out (Retail: Echo Isles, Cataclysm, sits inside Durotar, Classic).
 	//       The union over characters matches model.js unionRecords (first record seen wins).
-	function rowIndex(chars) {
+	function rowIndex(chars, tabId) {
 		const zoneRecs = new Map(), instRecs = new Map();
 		for (const ch of chars || []) {
 			const raw = (ch && ch.raw) || ch || {};
@@ -71,11 +88,11 @@
 		const zones = new Map();
 		for (const [id, z] of zoneRecs) {
 			if (z.level === 'continent' && !withZones.has(String(id))) {
-				zones.set(id, { level: 'zone', exp: expKey(z), name: z.expansion || null, topLevel: true });
+				zones.set(id, Object.assign({ level: 'zone', topLevel: true }, expansionOf(id, z, tabId)));
 				continue;
 			}
 			// WHAT: Walk up from a sub-zone to the zone row above it; stop at a continent, an unknown map or a loop.
-			let top = z;
+			let top = z, topId = id;
 			const seen = new Set([id]);
 			while (top.level === 'subzone' && top.parentMapID != null) {
 				const pid = String(top.parentMapID);
@@ -83,13 +100,17 @@
 				if (!parent || seen.has(pid) || parent.level === 'continent') break;
 				seen.add(pid);
 				top = parent;
+				topId = pid;
 			}
-			zones.set(id, { level: z.level, exp: expKey(top), name: top.expansion || null });
+			zones.set(id, Object.assign({ level: z.level }, expansionOf(topId, top, tabId)));
 		}
 		const instances = new Map();
-		for (const [id, r] of instRecs) instances.set(id, { exp: expKey(r), name: r.expansion || null });
+		for (const [id, r] of instRecs) instances.set(id, expansionOf(id, r, tabId));
 		return { zones, instances };
 	}
+
+	// WHAT: An expansion key's place in the bar: its number; Classic before Forever; "Unknown expansion" last.
+	const expOrder = key => (key === UNKNOWN ? Infinity : key in FOREVER_SETS ? Object.keys(FOREVER_SETS).indexOf(key) : Number(key));
 
 	// WHAT: The expansions present in a tab's rows: [{ key, name }], oldest first, "Unknown expansion" last.
 	// WHY:  Story 7 / glossary: the bar offers one box per expansion that actually occurs in that tab's rows. Continent
@@ -100,7 +121,7 @@
 		for (const z of idx.zones.values()) if (z.level === 'zone' || z.level === 'subzone') add(z.exp, z.name);
 		for (const r of idx.instances.values()) add(r.exp, r.name);
 		return [...names.entries()]
-			.sort((a, b) => (a[0] === UNKNOWN ? Infinity : Number(a[0])) - (b[0] === UNKNOWN ? Infinity : Number(b[0])))
+			.sort((a, b) => expOrder(a[0]) - expOrder(b[0]))
 			.map(([key, name]) => ({ key, name: key === UNKNOWN ? UNKNOWN_NAME : (name || 'Expansion ' + key) }));
 	}
 
@@ -286,9 +307,9 @@
 	//       filtered = true.
 	// WHY:  One step after the model is built, so every page of the tab (Table, hover cards, missing panel, History)
 	//       reads the same filtered numbers (story 4). When inactive nothing else is touched (story 13).
-	function apply(model, rawFilter) {
+	function apply(model, rawFilter, tabId) {
 		const f = normalize(rawFilter);
-		const idx = rowIndex(model.chars);
+		const idx = rowIndex(model.chars, tabId);
 		const expansions = expansionsOf(idx);
 		const active = isActive(f, expansions);
 		model.filter = { active, filter: f, expansions };

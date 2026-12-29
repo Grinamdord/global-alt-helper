@@ -108,6 +108,8 @@ See also: Thing type, Outside any expansion.
 What ATT's overall number counts beyond the zone, dungeon/raid and profession rows: World Drops, things that belong to
 a whole continent rather than one of its zones, and so on. It is a choice of its own on the Filter bar, because these
 things have no expansion. Rows whose expansion simply wasn't saved are not part of it: they are "Unknown expansion".
+The Forever tab has two choices instead: "Classic" is every original zone, dungeon and raid, "Forever" only the ones
+added for Forever.
 
 See also: Filter bar.
 

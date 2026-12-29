@@ -970,7 +970,7 @@
 		const d = state.tabs[tabId].data;
 		if (!d || !window.AttFilter) return '';
 		const f = getFilter(tabId), chars = Object.values(d.characters || {});
-		if (AttFilter.isActive(f, AttFilter.expansionsOf(AttFilter.rowIndex(chars)))) return 'numbers';
+		if (AttFilter.isActive(f, AttFilter.expansionsOf(AttFilter.rowIndex(chars, tabId)))) return 'numbers';
 		// WHAT: Look for the tab's types only when one is unticked. WHY: Reading every Retail list takes a moment the first time.
 		return f.offTypes.length && window.AttThingTypes && AttFilter.typesActive(f, AttThingTypes.typesIn(chars)) ? 'types' : '';
 	}
@@ -997,7 +997,7 @@
 		// WHAT: The tab's Filter bar choices (filter.js), applied after the accuracy check.
 		// WHY:  Every page of the tab then reads the same filtered numbers (PRD-003 story 4); the accuracy record keeps
 		//       comparing ATT's own numbers, which a view filter must not change.
-		if (model && window.AttFilter) AttFilter.apply(model, getFilter(tabId));
+		if (model && window.AttFilter) AttFilter.apply(model, getFilter(tabId), tabId);
 		// WHAT: The Thing types on this tab's missing lists, for the Filter bar's second row (thing-types.js).
 		if (model && model.filter && window.AttThingTypes) model.filter.types = AttThingTypes.typesIn(model.chars.map(ch => ch.raw));
 

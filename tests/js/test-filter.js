@@ -57,6 +57,35 @@ eq('normalize: keeps unticked, as strings, once', F.normalize({ offExp: [4, '4',
 const idx = F.rowIndex([{ raw: makeChar() }]);
 eq('expansions: zones and instances, unknown last; continent not a source', F.expansionsOf(idx),
 	[{ key: '1', name: 'Classic' }, { key: '4', name: 'Cataclysm' }, { key: '?', name: 'Unknown expansion' }]);
+// WHAT: The Forever tab: ATT marks only the new zones, as "Classic"; the bar must say Classic = old rows, Forever = new.
+// WHY:  User report 2026-12-29 (incident 037): "Classic" showed only the new zones. Same shape as the real save: a new
+//       top-level zone (2521), a new zone (2482) with a low-numbered sub-zone, old rows and all dungeons without one.
+const foreverChar = makeChar({
+	global: { progress: 100, total: 1000 },
+	zones: {
+		1414: { name: 'Kalimdor', level: 'continent', continentID: 1414, progress: 50, total: 500 },
+		1411: { name: 'Durotar', level: 'zone', parentMapID: 1414, continentID: 1414, progress: 10, total: 100 },
+		461: { name: 'Valley of Trials', level: 'subzone', parentMapID: 1411, continentID: 1414, progress: 1, total: 10 },
+		2482: { name: 'Mount Hyjal', level: 'zone', parentMapID: 1414, continentID: 1414, expansionID: 1, expansion: 'Classic', progress: 7, total: 70 },
+		470: { name: 'New sub-zone', level: 'subzone', parentMapID: 2482, continentID: 1414, progress: 1, total: 7 },
+		2521: { name: 'Zephras Isle', level: 'continent', continentID: 2521, expansionID: 1, expansion: 'Classic', progress: 3, total: 30 },
+	},
+	instances: {
+		226: { name: 'Ragefire Chasm', type: 'dungeon', progress: 4, total: 40 },
+		2981: { name: 'Hyjal Summit', type: 'raid', progress: 2, total: 20 },
+	},
+});
+const foreverData = { characters: { 'Alt-Realm': foreverChar } };
+const foreverModel = f => F.apply(M.buildModel(foreverData, 'continent', 'name'), Object.assign({ outside: false, prof: false }, f), 'forever');
+// WHAT: Labels of every row shown, plus group headers that are zones themselves (Zephras Isle).
+const shownRows = m => m.sections.flatMap(s => (s.groups || []).flatMap(g => (g.rows.length ? g.rows : [g.header]).map(r => r.label))).sort();
+const fIdx = F.rowIndex([foreverChar], 'forever');
+eq('Forever: two boxes, Classic first', F.expansionsOf(fIdx), [{ key: 'classic', name: 'Classic' }, { key: 'forever', name: 'Forever' }]);
+eq('Forever: a sub-zone follows its zone, not its own number', [fIdx.zones.get('461').exp, fIdx.zones.get('470').exp], ['classic', 'forever']);
+eq('Forever: only Classic = all but the new rows', shownRows(foreverModel({ offExp: ['forever'] })), ['Durotar', 'Ragefire Chasm', 'Valley of Trials']);
+eq('Forever: only Forever = only the new rows', shownRows(foreverModel({ offExp: ['classic'] })), ['Hyjal Summit', 'Mount Hyjal', 'New sub-zone', 'Zephras Isle']);
+eq('Forever: totals follow', [overall(foreverModel({ offExp: ['forever'] })), overall(foreverModel({ offExp: ['classic'] }))], [[14, 140], [12, 120]]);
+eq('Forever: a filter saved under the old boxes is dropped', F.isActive({ offExp: ['1', '?'] }, F.expansionsOf(fIdx)), false);
 eq('sub-zone follows its zone (even two levels down)', [idx.zones.get('2').exp, idx.zones.get('3').exp], ['1', '1']);
 eq('rowIndex accepts plain saved records too', F.expansionsOf(F.rowIndex([makeChar()])).length, 3);
 const exps = F.expansionsOf(idx);
@@ -249,8 +278,16 @@ eq('a type filter is no number filter', F.isActive({ offTypes: ['Quests'] }, [{ 
 const real = realSaved();
 if (real) {
 	const base = M.buildModel(real, 'continent', 'name');
-	const keys = F.expansionsOf(F.rowIndex(base.chars)).map(e => e.key);
-	const only = (k, extra) => F.apply(M.buildModel(real, 'continent', 'name'), Object.assign({ offExp: keys.filter(x => x !== k), outside: false, prof: false }, extra || {}));
+	const keys = F.expansionsOf(F.rowIndex(base.chars, 'forever')).map(e => e.key);
+	const only = (k, extra) => F.apply(M.buildModel(real, 'continent', 'name'), Object.assign({ offExp: keys.filter(x => x !== k), outside: false, prof: false }, extra || {}), 'forever');
+	// WHAT: The real save (--real reads the Forever one) splits exactly where ATT's stamps do: every zone with a saved
+	//       expansion is Forever, every zone without is Classic; both boxes have zones and dungeons / raids.
+	const realIdx = F.rowIndex(base.chars, 'forever'), wrong = [];
+	for (const ch of base.chars) for (const [id, z] of Object.entries(ch.raw.zones || {})) {
+		if ((z.level === 'zone' || (realIdx.zones.get(id) || {}).topLevel) && realIdx.zones.get(id).exp !== (z.expansionID != null ? 'forever' : 'classic')) wrong.push(z.name);
+	}
+	eq('real: Classic / Forever split matches ATT\'s stamps', [...new Set(wrong)], []);
+	eq('real: both boxes have dungeons / raids', [...new Set([...realIdx.instances.values()].map(r => r.exp))].sort(), ['classic', 'forever']);
 	// WHAT: Each expansion alone, plus Outside alone and Professions alone, adds up to each character's overall.
 	const sums = base.chars.map(() => [0, 0]);
 	const parts = keys.map(k => only(k)).concat([only(null, { outside: true }), only(null, { prof: true })]);
