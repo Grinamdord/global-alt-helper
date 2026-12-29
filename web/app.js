@@ -933,6 +933,8 @@
 				(model.chars.length ? staleChipHtml(model) : '') +
 				// WHAT: "N on older ATT" note right after it (olderAttNoteHtml). WHY: Its own count, never mixed into the chip's.
 				olderAttNoteHtml(model) : '') +
+			// WHAT: GearQuest spec clashes (talents-view.js), on the Talents view. WHY: Same spot as the Table view's chip.
+			(model && view === 'talents' ? AttTalentView.mismatchChipHtml(model) : '') +
 			linkLightHtml() +
 			`<span class="fileinfo">${fileInfo}${state.link === 'live' && t.fileName ? ' · updates automatically' : ''}</span>` +
 			// WHAT: File controls only when the page was opened directly from disk (no serve.py).
