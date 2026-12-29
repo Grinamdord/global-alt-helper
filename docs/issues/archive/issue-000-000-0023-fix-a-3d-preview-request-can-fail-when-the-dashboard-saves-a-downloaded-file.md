@@ -1,6 +1,6 @@
 # Issue #0023: Fix: a 3D preview request can fail when the dashboard saves a downloaded file
 
-**Status:** open
+**Status:** closed
 **PRD:** N/A
 **GitHub:** https://github.com/Grinamdord/global-alt-helper/issues/23
 
