@@ -21,8 +21,9 @@ Today none of that is possible on the dashboard:
 - **Account Mode can't be compared with Solo.** Every Retail character last saved in ATT's Solo Unique Mode. If the
   player logs out once in Account Mode, that logout overwrites the character's solo numbers and missing lists, and its
   Table column then holds account numbers next to 25 solo ones.
-- **History can't be corrected.** Grinamdord's first three saves (14,370/14,699, then 5,886/5,954, then 49,510, all on
-  24 December) look wrong and squash the History chart's scale. There is no way to remove a save.
+- **History mixes ATT settings and can't be corrected.** On 24 and 27 December the player switched ATT to the current
+  expansion only, so some Retail saves count about 14,700 things and others about 81,000. A save made with settings the
+  player no longer uses squashes the History chart's scale, and there is no way to remove one.
 
 The dashboard can't simply copy ATT's options. Most of them change what ATT counts in the first place, and the
 dashboard only has what the addon saved. A filter on the dashboard can narrow what ATT counted; it can never bring back
@@ -47,7 +48,8 @@ The addon saves what the filters need:
 - At every logout it also counts collected/total per Thing type, for the overall number and for every zone, dungeon/raid
   and profession row. It saves these in the character's record and in each History save. A History save after the
   first one keeps only the rows that changed, as now.
-- Each History save records ATT's mode.
+- Each History save records ATT's mode and which of ATT's expansion filters were on, and History never joins saves
+  made with different settings: a character gets a separate line for each.
 - A logout in Account Mode is saved to a separate **account record** (numbers, missing lists, History), so it never
   overwrites a character's solo record.
 - `/gah timings` shows the per-type count's share of logout. Retail logout may grow by at most 2 seconds (3.7 s today).
@@ -148,14 +150,15 @@ It ships in two releases:
     Dragonflight, mounts only" is possible.
 36. As a player, I want a clear message under Account when no Account Mode logout exists yet, so that I know to log out
     once with ATT in Account Mode.
-37. As a player, I want each History save to record ATT's mode, so that solo and account saves are never drawn on the
-    same line.
+37. As a player, I want each History save to record ATT's mode and expansion filters, so that saves made with
+    different ATT settings (solo and account, all expansions and current expansion only) are never drawn on the same
+    line.
 
 ### History saves
 
 38. As a player, I want to click a dot on the History chart and see that save's date and numbers, so that I can tell
     whether it looks wrong.
-39. As a player, I want a "Delete this save" button there, so that I can remove a save like Grinamdord's 14,370/14,699.
+39. As a player, I want a "Delete this save" button there, so that I can remove a save I don't want on the chart, such as one made with ATT settings I no longer use.
 40. As a player, I want deleting a save to change only the dashboard, so that my game's saved file keeps everything.
 41. As a player, I want a line under the chart ("3 saves deleted · Show") listing deleted saves with Undo, so that a
     mistake is easy to undo.
@@ -190,7 +193,8 @@ It ships in two releases:
   achievement criteria and plain items belong, is checked against ATT's own settings source before it's fixed.
 - **Where it's saved.** The character's record gets the per-type counts for the overall number and every row. Each
   History save gets the per-type counts for the overall number and for the rows that changed since the previous save
-  (the first save holds every row, as now). Each History save also records ATT's mode string.
+  (the first save holds every row, as now). Each History save also records ATT's mode string and the list of ATT's expansion filters (one ATT setting per
+  expansion) that were on; both are only read, never changed.
 - **Account record (ADR candidate).** When ATT is in Account Mode at logout, the scan is saved to one account record
   shared by the whole WoW account: numbers, per-type counts, missing lists and its own History. The character's own
   record, missing lists and History are left untouched. In Solo mode the save is unchanged from today. This changes the
@@ -237,7 +241,7 @@ It ships in two releases:
 | ⬜ | 002 | [#15](https://github.com/Grinamdord/global-alt-helper/issues/15) | Thing types and a type filter for the missing panel | [#14](https://github.com/Grinamdord/global-alt-helper/issues/14) |
 | ⬜ | 003 | [#16](https://github.com/Grinamdord/global-alt-helper/issues/16) | Count collected/total per thing type at logout | [#15](https://github.com/Grinamdord/global-alt-helper/issues/15) |
 | ⬜ | 004 | [#17](https://github.com/Grinamdord/global-alt-helper/issues/17) | Type filters on the Table and hover cards | [#16](https://github.com/Grinamdord/global-alt-helper/issues/16) |
-| ⬜ | 005 | [#18](https://github.com/Grinamdord/global-alt-helper/issues/18) | Per-type counts and ATT mode in History saves | [#17](https://github.com/Grinamdord/global-alt-helper/issues/17) |
+| ⬜ | 005 | [#18](https://github.com/Grinamdord/global-alt-helper/issues/18) | Per-type counts, ATT mode and expansion filters in History saves | [#17](https://github.com/Grinamdord/global-alt-helper/issues/17) |
 | ⬜ | 006 | [#19](https://github.com/Grinamdord/global-alt-helper/issues/19) | Account record and Solo \| Account switch | [#18](https://github.com/Grinamdord/global-alt-helper/issues/18) |
 | ⬜ | 007 | [#20](https://github.com/Grinamdord/global-alt-helper/issues/20) | Delete History saves on the dashboard | — |
 
@@ -295,5 +299,6 @@ None.
 
 - All 26 Retail characters last saved in Solo Unique Mode, so the Account view stays empty until the player logs out
   once with ATT in Account Mode.
-- Grinamdord's 24 December saves record no ATT mode, so it's unknown whether a mode or filter change caused them.
-  Deleting them is the player's call.
+- Grinamdord's 14,370/14,699 save (24 December) and the ~14,700 saves of 27 December are real ATT counts with ATT set to
+  the current expansion only (confirmed by the player, 2026-12-28), not broken saves. Deleting any of them is the
+  player's call.

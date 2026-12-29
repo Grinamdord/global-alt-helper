@@ -30,6 +30,15 @@ eq('skyborne male body', V.modelId(95, 0), 218);
 eq('human male model', V.modelId(1, 0), 1);
 eq('troll female model', V.modelId(8, 1), 16);
 
+// addSkyborneHelm: Wowhead lists no Skyborne helm models, so the Blood Elf (10) ones stand in
+const helm = (...ms) => ({ ModelFiles: { 16456: ms.map(([Race, Gender, FileDataId]) => ({ FileDataId, Gender, Class: 0, Race, ExtraData: -1 })) } });
+const helmRaces = m => m.ModelFiles[16456].map(x => [x.Race, x.Gender, x.FileDataId]);
+eq('helm: blood elf models stand in for skyborne', helmRaces(V.addSkyborneHelm(helm([10, 1, 138419], [10, 0, 138420], [1, 0, 138429]))),
+	[[10, 1, 138419], [10, 0, 138420], [1, 0, 138429], [95, 1, 138419], [95, 0, 138420]]);
+eq('helm: own skyborne model kept', helmRaces(V.addSkyborneHelm(helm([10, 0, 5], [95, 0, 7]))), [[10, 0, 5], [95, 0, 7]]);
+eq('helm: no blood elf model -> unchanged', helmRaces(V.addSkyborneHelm(helm([1, 0, 5]))), [[1, 0, 5]]);
+eq('helm: no model files', V.addSkyborneHelm({ ModelFiles: null }), { ModelFiles: null });
+
 // wornAt: positional list (index 0 = slot 1) or keyed table
 eq('worn array', V.wornAt([null, null, null, 2576, 6786], 5), 6786);
 eq('worn array empty slot', V.wornAt([null, null, null, 2576], 1), null);

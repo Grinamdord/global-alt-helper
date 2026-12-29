@@ -29,6 +29,15 @@
 	};
 	const FACTION_ORDER = ['Alliance', 'Horde'];
 
+	// WHAT: Shorter display names for some races, keyed by the name the game saves.
+	// WHY:  User request: "High Order Skyborne" is just "Skyborne" in the dashboard. Renamed here, not in the addon,
+	//       so characters saved earlier get the short name too.
+	const RACE_LABELS = { 'High Order Skyborne': 'Skyborne' };
+
+	// WHAT: The race name to show for a saved or model character.
+	// WHY:  One place for the fallbacks and renames; the Crafting page reads saved characters, not model ones.
+	const raceLabel = c => RACE_LABELS[c.raceName] || c.raceName || c.race || 'Unknown';
+
 	// WHAT: Fallback class colours (RRGGBB) for exports made before the addon saved classColor.
 	// WHY:  New exports carry the in-game colour; these are WoW's standard RAID_CLASS_COLORS values.
 	const CLASS_COLORS = {
@@ -316,7 +325,7 @@
 			classFile: c.classFile || '',
 			color: '#' + (c.classColor || CLASS_COLORS[c.classFile] || 'cccccc'),
 			race: c.race || 'Unknown',
-			raceName: c.raceName || c.race || 'Unknown',
+			raceName: raceLabel(c),
 			faction: c.faction || 'Neutral',
 			level: c.level,
 			lastUpdated: c.lastUpdated,
@@ -454,12 +463,17 @@
 
 	// WHAT: Zones grouped by the expansion they were added in; group header = sum of the group's zones.
 	// WHY:  Retail users think in expansions. Continent rows are left out here (their zones are listed instead) so the
-	//       sum isn't double counted; sub-zones are left out of the sum because their zone already includes them.
+	//       sum isn't double counted, except a top-level zone with no zones under it (Nazjatar, Arcantina): nothing else
+	//       stands for it, so leaving it out dropped it from the table and from its expansion's sum. Sub-zones are
+	//       left out of the sum because their zone already includes them.
 	function buildZonesByExpansion(chars, meta, sorter) {
 		const byId = id => ch => { const z = (ch.raw.zones || {})[id]; return z ? estCell(ch, 'z:' + id, z.progress, z.total) : null; };
 		const buckets = new Map();
+		// WHAT: Continent ids that have at least one zone under them.
+		// WHY:  Tells a real continent from a zone that ATT files at the top level.
+		const withZones = new Set([...meta.values()].filter(z => z.level === 'zone').map(z => String(z.continentID)));
 		for (const [id, z] of meta.entries()) {
-			if (z.level !== 'zone') continue;
+			if (z.level !== 'zone' && !(z.level === 'continent' && !withZones.has(String(id)))) continue;
 			const key = z.expansionID != null ? String(z.expansionID) : '?';
 			if (!buckets.has(key)) buckets.set(key, { name: z.expansion || 'Unknown expansion', ids: [] });
 			buckets.get(key).ids.push(id);
@@ -698,7 +712,7 @@
 
 	// WHAT: trendOf / sumCells / cell are exported too. WHY: The Filter bar (filter.js) rebuilds trends, overall cells
 	//       and group sums from filtered numbers with the same rules as the unfiltered model.
-	const api = { buildModel, percent, restedOf, CLASS_COLORS, raceRank, FACTION_ORDER, updateNotice, compareVersions, trendOf, sumCells, cell };
+	const api = { buildModel, percent, restedOf, CLASS_COLORS, raceRank, raceLabel, FACTION_ORDER, updateNotice, compareVersions, trendOf, sumCells, cell };
 	if (typeof module !== 'undefined' && module.exports) module.exports = api;
 	else root.AttModel = api;
 })(typeof window !== 'undefined' ? window : globalThis);

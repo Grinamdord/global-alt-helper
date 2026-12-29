@@ -60,8 +60,17 @@
 			for (const [id, z] of Object.entries(raw.zones || {})) if (z && !zoneRecs.has(id)) zoneRecs.set(id, z);
 			for (const [id, r] of Object.entries(raw.instances || {})) if (r && !instRecs.has(id)) instRecs.set(id, r);
 		}
+		// WHAT: Continent ids with at least one zone under them; a "continent" without any is a top-level zone.
+		// WHY:  ATT files some zones where continents go (Zephras Isle, Nazjatar, Arcantina); model.js shows them as plain
+		//       zone rows (no sub-rows) in both groupings, so here they must count, show and hide like any zone row with
+		//       their own expansion, or a filter would drop them into Outside any expansion.
+		const withZones = new Set([...zoneRecs.values()].filter(z => z.level === 'zone').map(z => String(z.continentID)));
 		const zones = new Map();
 		for (const [id, z] of zoneRecs) {
+			if (z.level === 'continent' && !withZones.has(String(id))) {
+				zones.set(id, { level: 'zone', exp: expKey(z), name: z.expansion || null, topLevel: true });
+				continue;
+			}
 			// WHAT: Walk up from a sub-zone to the zone row above it; stop at a continent, an unknown map or a loop.
 			let top = z;
 			const seen = new Set([id]);
@@ -242,6 +251,9 @@
 		if (sec.id === 'professions') return f.prof ? sec : null;
 		if (!sec.groups) return sec;
 		const groups = sec.groups.map(g => {
+			// WHAT: A group without rows is a top-level zone drawn as one row (model.js / app.js 'group leaf'): kept as it
+			//       is when its own expansion is ticked. WHY: Its header is the zone's own number, already a counted unit.
+			if (!g.rows.length) { const ref = rowRef(g.header); return ref && rowShown(idx, f, ref[0], ref[1]) ? g : null; }
 			const rows = g.rows.filter(r => { const ref = rowRef(r); return !ref || rowShown(idx, f, ref[0], ref[1]); });
 			if (!rows.length) return null;
 			const units = rows.filter(r => { const ref = rowRef(r); return ref && isUnit(idx, ref[0], ref[1]); });
