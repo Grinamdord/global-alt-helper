@@ -1,6 +1,6 @@
 # Issue #15: Thing types and a type filter for the missing panel
 
-**Status:** open
+**Status:** closed
 **Type:** AFK
 **PRD:** [PRD-003](docs/prd/PRD-003-filter-bar-and-account-mode.md)
 **PRD Issue #:** 002
