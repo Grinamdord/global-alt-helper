@@ -472,6 +472,11 @@
 			});
 			st.drawnKey = key;
 			await settled(seq);
+			// WHAT: Apply the appearance choices again now that every model file is in.
+			// WHY:  The viewer hides the unused parts of a body's add-on models (Skyborne's horns, blindfold, loincloth) only
+			//       once, when the body itself is ready. An add-on file arriving after that kept every part visible, so the
+			//       same character came up with or without demon-hunter horns depending on download order.
+			if (seq === drawSeq && st.viewer) st.viewer.method('setAppearance', { options });
 			if (seq === drawSeq) busy(false);
 		} catch (e) {
 			st.drawnKey = '';
