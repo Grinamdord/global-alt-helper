@@ -99,4 +99,14 @@ One set of choices per game tab (Retail, Forever): which expansions and which Th
 everything on that tab at once (Table, hover cards, missing lists, History), so every page shows the same numbers,
 and the tab remembers it. It can only narrow down what ATT counted at logout, never bring back what ATT left out.
 
-See also: Thing type.
+See also: Thing type, Outside any expansion.
+
+---
+
+## Outside any expansion
+
+What ATT's overall number counts beyond the zone, dungeon/raid and profession rows: World Drops, things that belong to
+a whole continent rather than one of its zones, and so on. It is a choice of its own on the Filter bar, because these
+things have no expansion. Rows whose expansion simply wasn't saved are not part of it: they are "Unknown expansion".
+
+See also: Filter bar.
