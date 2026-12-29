@@ -195,6 +195,8 @@ The helper ignores command-line flags it doesn't know and starts on its default 
 - **JS** (`tests/js/test-*.js`): load the dashboard's pure modules in Node and check their outputs on small hand-built
   data, e.g. `test-estimate.js`, `test-accuracy.js`, `test-missing.js`, `test-sets.js`. `tests/js/real-data.js`
   loads the real file for the `--real` passes.
+- **Python** (`tests/py/test-*.py`): check the dashboard server (`web/serve.py`) with faked downloads and a temporary
+  cache folder; `run-all.js` needs Python for these.
 - **Lua** (`tests/lua/test-*.lua`): run addon files under Fengari (Lua in JS, installed with `npm install` in
   `tests/`) with stubs for the WoW and ATT APIs: `node tests/lua/run.js test-X.lua addon/GlobalAltHelper/X.lua`.
 - Behaviour that needs the game (what ATT and the client really return) is checked in game, with `/gah` debugging

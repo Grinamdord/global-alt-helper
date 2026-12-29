@@ -21,6 +21,7 @@ data/storage-rules.json
 data/forgotten-characters.json
 data/deleted-saves.json
 data/reported-items.json
+data/estimate-accuracy.json
 # The windowless dashboard server's log (Start Dashboard.cmd / serve.py); local only.
 data/dashboard.log
 .claude/

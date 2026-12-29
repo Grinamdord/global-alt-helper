@@ -271,42 +271,73 @@ MAP_BASE = "https://wow.zamimg.com/images/wow/classicplus/maps/enus/original/"
 MAP_NAME_RE = re.compile(r"\d{1,6}(-\d{1,2})?\.jpg")
 
 
+# WHAT: One lock per cached file, by path; CACHE_LOCKS_GUARD protects the dict itself.
+# WHY:  Per file, so a 3D model's many different files still load at the same time.
+CACHE_LOCKS = {}
+CACHE_LOCKS_GUARD = threading.Lock()
+
+
+def read_cached(local):
+    """WHAT: The saved copy's content, or None if there is none or it can't be read.
+    WHY:  Another program (a virus scanner, say) can briefly lock a file; that must not fail the request (#23)."""
+    try:
+        with open(local, "rb") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def save_cached(local, body):
+    """WHAT: Saves body as local: written to a temp name, then swapped in. A failure is logged, never raised.
+    WHY:  The swap means a half-written file is never served. The cache only saves time, so a request whose file is
+          already downloaded must still be answered when saving fails (#23)."""
+    tmp = f"{local}.{threading.get_ident()}.tmp"
+    try:
+        os.makedirs(os.path.dirname(local), exist_ok=True)
+        with open(tmp, "wb") as f:
+            f.write(body)
+        os.replace(tmp, local)
+    except OSError as e:
+        print(f"Couldn't save {local} to the cache: {e}")
+        # WHAT: Remove the temp file, if it got as far as being made. WHY: Nothing else ever cleans them up.
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+
+
 def cached_fetch(url, local, text_like=False):
     """WHAT: (bytes, None) for url, from the local copy or fetched and saved there; (None, status) if missing.
     WHY:  One caching path for model files and map images: misses remembered per run (ZAM_MISSING), text files
-          re-fetched weekly, an expired copy used when offline, and per-thread temp files so parallel requests
-          for the same file never clash."""
-    import time
+          re-fetched weekly, an expired copy used when offline. Requests for the same file take turns: on Windows,
+          swapping in a new copy fails while another thread has the file open, and so can opening it mid-swap (#23).
+          Taking turns also means one download, as the later requests find the first one's saved copy."""
     import urllib.error
-    import urllib.request
-    # WHAT: Files Wowhead said don't exist, remembered until the server restarts.
-    # WHY:  The item lookup checks model files that may not exist (chest vs robe); don't ask Wowhead twice.
-    if url in ZAM_MISSING:
-        return None, 404
-    if os.path.isfile(local) and not (text_like and time.time() - os.path.getmtime(local) > ZAM_TTL_TEXT):
-        with open(local, "rb") as f:
-            return f.read(), None
-    try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=30) as r:
-            body = r.read()
-    except urllib.error.HTTPError as e:
-        if e.code in (403, 404):
-            ZAM_MISSING.add(url)
-        return None, e.code
-    except (urllib.error.URLError, OSError):
-        # WHAT: Offline: fall back to an expired cached copy if there is one.
-        if os.path.isfile(local):
-            with open(local, "rb") as f:
-                return f.read(), None
-        return None, 502
-    # WHAT: Write to a per-thread temp name, then swap in. WHY: Parallel requests for the same file never clash.
-    import threading
-    os.makedirs(os.path.dirname(local), exist_ok=True)
-    tmp = f"{local}.{threading.get_ident()}.tmp"
-    with open(tmp, "wb") as f:
-        f.write(body)
-    os.replace(tmp, local)
-    return body, None
+    with CACHE_LOCKS_GUARD:
+        lock = CACHE_LOCKS.setdefault(local, threading.Lock())
+    with lock:
+        # WHAT: Files Wowhead said don't exist, remembered until the server restarts.
+        # WHY:  The item lookup checks model files that may not exist (chest vs robe); don't ask Wowhead twice.
+        if url in ZAM_MISSING:
+            return None, 404
+        if os.path.isfile(local) and not (text_like and time.time() - os.path.getmtime(local) > ZAM_TTL_TEXT):
+            body = read_cached(local)
+            # WHAT: An unreadable copy falls through to a fresh download.
+            if body is not None:
+                return body, None
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=30) as r:
+                body = r.read()
+        except urllib.error.HTTPError as e:
+            if e.code in (403, 404):
+                ZAM_MISSING.add(url)
+            return None, e.code
+        except (urllib.error.URLError, OSError):
+            # WHAT: Offline: fall back to an expired cached copy if there is one.
+            body = read_cached(local)
+            return (body, None) if body is not None else (None, 502)
+        save_cached(local, body)
+        return body, None
 
 
 def zam_type(rel):
