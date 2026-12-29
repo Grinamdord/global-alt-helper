@@ -1,6 +1,6 @@
 # Issue #14: Filter bar with expansions
 
-**Status:** open
+**Status:** closed
 **Type:** AFK
 **PRD:** [PRD-003](docs/prd/PRD-003-filter-bar-and-account-mode.md)
 **PRD Issue #:** 001
