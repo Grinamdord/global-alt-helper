@@ -110,3 +110,13 @@ a whole continent rather than one of its zones, and so on. It is a choice of its
 things have no expansion. Rows whose expansion simply wasn't saved are not part of it: they are "Unknown expansion".
 
 See also: Filter bar.
+
+---
+
+## Deleted save
+
+A History save the user has hidden on the dashboard. It leaves the chart, the hover card's trend line and the update
+size, but the game's saved file is never changed, the Table is unchanged, and Undo brings it back. Each game tab keeps
+its own list.
+
+See also: Filter bar.
