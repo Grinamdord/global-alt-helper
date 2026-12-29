@@ -1,6 +1,6 @@
 # Issue #0021: Fix: tell apart different item sets that share a name on the Sets page
 
-**Status:** open
+**Status:** closed
 **PRD:** N/A
 **GitHub:** https://github.com/Grinamdord/global-alt-helper/issues/21
 
