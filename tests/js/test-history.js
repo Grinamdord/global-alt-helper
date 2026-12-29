@@ -33,5 +33,15 @@ click({ histHide: '["Bea","Dot"]' });
 eq('hiding a group keeps the grouping', [rows(page()).length, lines(page()).length], [2, 2]);
 store['attsum.hist.t'] = '{"group":"bogus"}';
 eq('unknown saved grouping: race', rows(page()).length, 4);
+// WHAT: The chart's title says when the Filter bar (filter.js model.filter) filters its lines. WHY: PRD-003 story 12.
+const title = () => page().match(/<h2 class="hist-title">([^<]*)</)[1];
+store['attsum.hist.t'] = '{"measure":"pct"}';
+eq('title: ATT overall without a filter', title(), 'Overall completion (ATT %)');
+model.filter = { active: true };
+eq('title: filtered', title(), 'Total of shown rows (%)');
+store['attsum.hist.t'] = '{"measure":"count"}';
+eq('title: filtered count', title(), 'Items collected (total of shown rows)');
+model.filter = { active: false };
+eq('title: inactive filter = ATT overall', title(), 'Items collected (ATT overall)');
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
