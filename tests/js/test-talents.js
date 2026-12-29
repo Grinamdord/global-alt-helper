@@ -65,5 +65,18 @@ const custom = { id: 'custom-1', cls: 'WARRIOR', name: 'Mine', points: [] };
 plansWith({ primary: 'custom-1' }, { 'custom-1': custom });
 check('custom build → none', V.specWarning(KEY, 'WARRIOR', { active: 1 }, 'arms') === '');
 
+// 16. mismatchChipHtml: counts only real clashes, names both specs, and is empty when nothing clashes.
+globalThis.ATT_TALENT_TREES = { WARRIOR: { trees: [] } };
+const warrior = name => ({ key: name + '-Realm', name, classFile: 'WARRIOR', color: '#fff', raw: { talents: { active: 1 } } });
+const chipModel = specs => ({ chars: Object.keys(specs).map(warrior),
+	crafting: { upgrades: Object.fromEntries(Object.entries(specs).map(([n, spec]) => [n + '-Realm', { spec }])) } });
+V._test.setPlans({ assignments: { 'Aa-Realm': { primary: 'warrior-prot' }, 'Bb-Realm': { primary: 'warrior-prot' }, 'Cc-Realm': { primary: 'warrior-prot' } }, builds: {} });
+const chip = V.mismatchChipHtml(chipModel({ Aa: 'arms', Bb: 'protection', Cc: null, Dd: 'arms' }));
+check('chip counts one clash', /1 GearQuest spec doesn't match/.test(chip), chip);
+check('chip lists only the clashing character, both specs', /data-tl-page="Aa-Realm"/.test(chip) && !/Bb|Cc|Dd/.test(chip) && /GearQuest: Arms, build: Protection/.test(chip), chip);
+check('chip plural', /2 GearQuest specs don't match/.test(V.mismatchChipHtml(chipModel({ Aa: 'arms', Bb: 'fury' }))));
+check('no clash → no chip', V.mismatchChipHtml(chipModel({ Bb: 'protection' })) === '');
+check('no crafting data → no chip', V.mismatchChipHtml({ chars: [warrior('Aa')] }) === '');
+
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

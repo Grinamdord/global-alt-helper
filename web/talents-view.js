@@ -185,6 +185,24 @@
 	// WHAT: GearQuest's saved spec for a character (the Crafting data's upgrades record), or null.
 	const gqSpecOf = (model, key) => ((((model && model.crafting) || {}).upgrades || {})[key] || {}).spec || null;
 
+	// WHAT: Toolbar chip ("⚠ 2 GearQuest specs don't match") whose hover/focus popover lists each character whose saved
+	//       GearQuest spec isn't one its active build fits, with both specs; '' when all match. Clicking a name opens its page.
+	// WHY:  User request: the per-card warnings are easy to miss among ~20 alts, so the Talents view gets the same kind
+	//       of notice as the Table view's "need a login" chip (same stale-chip / stale-pop classes). It uses the same check
+	//       as specWarning, so the chip and the cards can't disagree; unknown sides are never counted.
+	function mismatchChipHtml(model) {
+		const list = model.chars.filter(ch => (root.ATT_TALENT_TREES || {})[ch.classFile])
+			.map(ch => ({ ch, m: T.specMismatch(activeBuildSpecs(ch.key, ch.classFile, ch.raw.talents), gqSpecOf(model, ch.key)) }))
+			.filter(x => x.m);
+		if (!list.length) return '';
+		// WHAT: Two sibling cells per character (no wrapper). WHY: The popover's CSS grid lines them up in columns.
+		const items = list.map(({ ch, m }) =>
+			`<span class="who tl-link" data-tl-page="${esc(ch.key)}" title="Open ${esc(ch.name)}'s talent page" style="color:${esc(ch.color)}">${esc(ch.name)}</span>` +
+			`<span class="why">GearQuest: ${esc(specLabel(m.have))}, build: ${esc(m.want.map(specLabel).join(' / '))}</span>`).join('');
+		return `<span class="stale-chip" tabindex="0">⚠ ${list.length} GearQuest spec${list.length === 1 ? " doesn't" : "s don't"} match` +
+			`<span class="stale-pop"><b>GearQuest ranks gear for a different spec than the build here:</b>${items}</span></span>`;
+	}
+
 	// WHAT: One character card. gqSpec = GearQuest's saved spec (see specWarning), shown under the name when it clashes.
 	function charCard(ch, gqSpec) {
 		const classTrees = (root.ATT_TALENT_TREES || {})[ch.classFile];
@@ -618,6 +636,6 @@
 	}
 
 	// WHAT: specWarning is shared with the Crafting view's alt panels (issue #7).
-	root.AttTalentView = { init, html, afterRender, handleClick, handleChange, handleInput, handleContextMenu, isTyping, specWarning,
+	root.AttTalentView = { init, html, afterRender, handleClick, handleChange, handleInput, handleContextMenu, isTyping, specWarning, mismatchChipHtml,
 		_test: { expand, compress, buildsFor, setPlans: p => { plans = normalise(p); } } };
 })(typeof window !== 'undefined' ? window : globalThis);
