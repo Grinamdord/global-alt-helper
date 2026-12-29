@@ -19,7 +19,10 @@ Each rule came from incident reports in `docs/incidents/archive/` (numbers in br
    list, Wowhead's Forever data, ATT's source) instead of assuming, and count from the local data before recommending
    something. A saved number that looks wrong may be ATT counting with other settings: before calling it bad data or
    building on it, look for the same total in other characters' and later saves, and ask the user whether ATT's
-   settings changed. [001, 002, 005, 006, 007, 008, 012, 013, 014, 018, 022, 029, 031, 036]
+   settings changed. When rows are sorted into named groups or filters, list the real rows in each group, on both
+   game tabs, and check that they are what a player would expect from the name; matching totals don't show this. If
+   most rows land in an "Unknown" group, find out why before building on the split.
+   [001, 002, 005, 006, 007, 008, 012, 013, 014, 018, 022, 029, 031, 036, 037]
 4. **Search before naming or re-implementing.** Before registering a slash command or global, grep ATT's source and
    the other installed addons for the name. Before writing a helper, check whether the addon already has one (for
    example `BagContainers()` in Inventory.lua). [003, 020]
