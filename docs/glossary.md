@@ -172,3 +172,13 @@ be less than where the character has really been, so a zone that isn't on the li
 "not visited".
 
 See also: Camping spot.
+
+---
+
+## Gold per kill
+
+What one kill of a rare is worth to a character on average: each drop's chance times what it sells for, added up. A drop that
+hardly sells at the character's auction house counts at what a vendor pays. A drop whose chance isn't known is left out, so the
+real value can be higher.
+
+See also: Camping spot.

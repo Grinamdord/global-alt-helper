@@ -24,7 +24,7 @@
 	let rerender = () => {};
 	// WHAT: Page state, not saved: unfolded cards, the character a rare is being picked for, whether from the recommended
 	//       ones or from all, whether those still need looking up, the search text and the rare looked at. WHY: Kept here because every new game save redraws the whole page.
-	const ui = { unfolded: new Set(), picking: null, recommend: false, fetch: false, find: '', look: null };
+	const ui = { unfolded: new Set(), picking: null, recommend: false, fetch: false, find: '', look: null, market: null };
 	let last = null;   // what the newest html() was built from: camping.js's ctx { data, chars, rares, zones } and the kills
 
 	let served = false;   // serve.py answers this page; without it nothing can be looked up
@@ -96,17 +96,61 @@
 		if (shown) showNews(model);
 	}
 
+	// WHAT: Auction prices: `by` = { Alliance: { day, asOf, items, error }, Horde: ... } as camping.js reads them, `key` = the
+	//       request they answer, `at` = when they were asked for; `guess` = region and realm type the game files suggest.
+	const market = { by: null, key: '', at: 0, asking: false, error: null, guess: null };
+	const PRICES_AGAIN = 10 * 60 * 1000;
+
+	// WHAT: Gets the prices of every rare drop for the factions that camp, once the player has confirmed the auction house.
+	//       app.js calls it with fetchDetails; it asks again when the choice, the drops or the date changes, else every 10 min.
+	// WHY:  Issue #29. serve.py decides whether to download (once a day per house); asking it now and then is how a new day,
+	//       or a retry after a failure, reaches a page that stays open.
+	async function fetchPrices(model, shown) {
+		if (!served || market.asking || !model) return;
+		if (!data.market) return suggestMarket(shown);
+		const ctx = context(model), items = [...new Set(ctx.rares.flatMap(r => r.drops.map(d => d.id)))];
+		const factions = ['Alliance', 'Horde'].filter(f => ctx.chars.some(c => data.chars[c.key] && c.faction === f));
+		if (!factions.length || !items.length) return;
+		const body = JSON.stringify(Object.assign({}, data.market, { factions: factions.map(f => f.toLowerCase()), items }));
+		const key = new Date().toDateString() + body;
+		if (key === market.key && Date.now() - market.at < PRICES_AGAIN) return;
+		market.asking = true;
+		try {
+			const res = await fetch('/api/auction-prices', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-AttSum': '1' }, body });
+			market.error = res.ok ? null : res.status === 404 ? 'the dashboard server is older than this page; stop it and start it again' : `the dashboard server answered ${res.status}`;
+			if (res.ok) {
+				const got = await res.json();
+				market.by = Object.fromEntries(factions.map(f => [f, got[f.toLowerCase()]]));
+			}
+		} catch (e) { market.error = 'the dashboard server didn\'t answer'; }
+		market.asking = false; market.key = key; market.at = Date.now();
+		if (shown) showNews(model);
+	}
+	// WHAT: Asks once what the game files say about the region and realm type. WHY: Suggested, never assumed (PRD-004).
+	async function suggestMarket(shown) {
+		if (market.guess) return;
+		market.guess = {};
+		try {
+			const res = await fetch('/api/market-guess');
+			if (res.ok) market.guess = await res.json();
+		} catch (e) { /* WHY: Without a suggestion the player picks both. */ }
+		if (shown) rerender();
+	}
+
 	// WHAT: Redraws the page only when something on it changed; otherwise just the progress line.
 	// WHY:  Details come in every few seconds for half an hour. Redrawing each time would zoom an opened map back in and
-	//       undo a text selection, mostly for rares that aren't on screen. While the player is typing a level limit or
-	//       has the character list open, a redraw would throw that away, so it waits for the next call.
+	//       undo a text selection, mostly for rares that aren't on screen. While the player is typing a limit or has a
+	//       list open, a redraw would throw that away, so it waits for the next call.
 	function showNews(model) {
 		html(model);
 		const line = document.getElementById('cp-progress'), on = document.activeElement;
-		const choosing = !!on && (on.id === 'cp-add' || !!(on.dataset && on.dataset.cpMargin));
+		const choosing = !!on && (['cp-add', 'cp-region', 'cp-type'].includes(on.id) || isLimitBox(on));
 		if (!line || (drawn !== onScreen && !choosing)) rerender();
 		else line.textContent = progressText();
 	}
+
+	// WHAT: Whether an element is one of the page's number boxes.
+	const isLimitBox = el => !!(el.dataset && (el.dataset.cpMargin || el.dataset.cpLimit));
 
 	// WHAT: "Looking up 214 of 331 rares…", when Wowhead is asked again after a pause, or '' when all is known.
 	function progressText() {
@@ -114,11 +158,11 @@
 		if (back.old) return 'The dashboard server is older than this page and can\'t look up the remaining rares: press Stop on the toolbar and start Start Dashboard.cmd again.';
 		// WHAT: Before the helper's first answer. WHY: What it already has saved would be counted as missing.
 		if (!back.at) return last.rares.length ? 'Checking which rares still need looking up…' : '';
-		const todo = last.rares.filter(r => (r.npc && !HV().npcInfo(r.npc)) || r.drops.some(d => !HV().itemSource(d.id))).length;
+		const todo = last.rares.filter(r => (r.npc && !HV().npcInfo(r.npc)) || r.drops.some(d => (HV().itemSource(d.id) || {}).vendor === undefined)).length;
 		if (!todo) return '';
 		const n = `${todo} of ${last.rares.length} rares`;
 		if (back.retry > 0) return `Wowhead isn't answering, so looking up ${n} is paused until about ${new Date(Date.now() + back.retry * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`;
-		return `Still looking up ${n} (level, spawn points, drop chances), a few seconds apart. New details appear here by themselves while the dashboard is open.`;
+		return `Still looking up ${n} (level, spawn points, drop chances, vendor prices), a few seconds apart. New details appear here by themselves while the dashboard is open.`;
 	}
 
 	// ---------------------------------------------------------------------------------------------
@@ -144,19 +188,46 @@
 		return `chance from your own kills: ${c.pct >= 10 ? Math.round(c.pct) : Number(c.pct.toFixed(1))}%`;
 	}
 
-	// WHAT: A rare's drops with their chance and the player's own counts, then its spawn map and /way line.
-	function rareHtml(rare) {
+	// WHAT: "10g 90s per kill" for a value from camping.js spotValue; "at least" when a drop's chance or vendor price is missing.
+	// WHY:  "0c per kill" would read as worthless when the vendor prices just haven't been looked up yet.
+	function perKill(v) {
+		if (v.copper == null) return 'value unknown';
+		if (!v.copper && v.pending) return 'value not looked up yet';
+		return `${v.unknown || v.pending ? 'at least ' : ''}${C.moneyText(v.copper)} per kill`;
+	}
+	// WHAT: The same for a rare and a character, '' while there are no prices for its auction house.
+	const worthText = (ch, rare) => (rare && C.hasPrices(last, ch) ? perKill(C.spotValue(last, ch, rare, HV().itemSource)) : '');
+
+	// WHAT: What a drop is worth and where that comes from.
+	// WHY:  PRD-004 story 25: the player can check the number. A listed drop that misses a limit shows its price too, so it's
+	//       clear why it counts for so little.
+	function valueText(v) {
+		const sold = v.sales == null ? 'sales unknown' : `${v.sales >= 10 ? Math.round(v.sales) : Number(v.sales.toFixed(1))} sold a day`;
+		if (v.from === 'auction') return `Auction house: ${C.moneyText(v.average)}, ${sold} (AzerothAuctions)`;
+		const vendor = v.from ? `vendor price ${C.moneyText(v.copper)} (Wowhead)` : v.pending ? 'vendor price not looked up yet' : 'no vendor price known';
+		if (v.average == null) return `Not on the auction house: ${vendor}`;
+		return `Counts at ${v.from ? vendor : `0 (${vendor})`}: listed at ${C.moneyText(v.average)}, ${sold}, below your limits (AzerothAuctions)`;
+	}
+
+	// WHAT: The credit the price site asks for. WHY: Its terms: readable, with a link, wherever the prices are shown.
+	const CREDIT = 'Data: <a href="https://azerothauctions.com" target="_blank" rel="noopener">AzerothAuctions</a>';
+
+	// WHAT: A rare's drops with their chance, value and the player's own counts, then its spawn map and /way line.
+	function rareHtml(rare, ch) {
 		const stats = H.killStats(last.kills, { npc: rare.npc, mob: rare.name || '' }, null);
 		const slots = root.AttSets && root.AttSets.SLOT_LABEL;
-		const drops = rare.drops.map(d => {
+		const priced = C.hasPrices(last, ch), worth = C.spotValue(last, ch, rare, HV().itemSource);
+		const drops = worth.drops.map(({ drop: d, value }) => {
 			const rate = H.rateText(stats, d.id);
 			return `<li><span style="color:${HV().qColor(d.q)}">${esc(d.n || 'Item ' + d.id)}</span>` +
 				`<span class="hp-slot">${esc((slots && slots[d.e]) || d.e || '')}${d.rl ? ` · needs ${esc(d.rl)}` : ''}</span>` +
-				(rate ? `<span class="hp-rate">${esc(rate)}</span>` : '') + `<span class="hp-rate hp-odds">${esc(chanceText(rare, d, stats))}</span></li>`;
+				(rate ? `<span class="hp-rate">${esc(rate)}</span>` : '') + `<span class="hp-rate hp-odds">${esc(chanceText(rare, d, stats))}</span>` +
+				(priced ? `<span class="hp-rate">${esc(valueText(value))}</span>` : '') + `</li>`;
 		}).join('');
 		const since = last.kills && last.kills.since ? ' since ' + new Date(last.kills.since * 1000).toLocaleDateString() : '';
 		return `<div class="hp-group cp-rare"><div><p class="hp-info">${stats ? `Killed ${stats.k}×, counted by the addon${esc(since)}` : 'No kills counted by the addon yet'}</p>` +
-			`<ul>${drops}</ul></div><div>${HV().mapHtml({ npc: rare.npc, mob: C.rareName(rare) }, busy > 0) || '<p class="hp-hint">No spawn map: this rare\'s NPC number isn\'t known.</p>'}</div></div>`;
+			`<ul>${drops}</ul>` + (priced ? `<p class="cp-worth"><b>Average: ${esc(perKill(worth))}</b>${worth.unknown ? ` · ${worth.unknown} drop${worth.unknown === 1 ? '' : 's'} with an unknown chance not counted` : ''}${worth.pending ? ` · ${worth.pending} vendor price${worth.pending === 1 ? '' : 's'} still to look up` : ''} · ${CREDIT}</p>` : '') +
+			`</div><div>${HV().mapHtml({ npc: rare.npc, mob: C.rareName(rare) }, busy > 0) || '<p class="hp-hint">No spawn map: this rare\'s NPC number isn\'t known.</p>'}</div></div>`;
 	}
 
 	const RESULTS_MAX = 50;
@@ -175,9 +246,9 @@
 	// WHY:  PRD-004: a short list and one click. While levels are being looked up the list can still grow, so it says so
 	//       and leaves the reasons for when it is complete.
 	function recommendedHtml(ch) {
-		const { picks, reasons } = C.suggest(last, ch, infoOf);
+		const { picks, reasons } = C.suggest(last, ch, infoOf, HV().itemSource);
 		return picks.map(p => `<div class="cp-pickrow"><button class="cp-hit${ui.look === p.rare.key ? ' on' : ''}" data-cp-look="${esc(p.rare.key)}"><b>${esc(C.rareName(p.rare))}</b>` +
-			`<span>level ${p.level}${p.elite ? ' elite' : ''} · ${esc(C.rareZone(p.rare, last.zones))}${p.distance ? ' · ' + p.distance : ''}</span></button>` +
+			`<span>${p.value ? `<b class="cp-gold">${esc(perKill(p.value))}</b> · ` : ''}level ${p.level}${p.elite ? ' elite' : ''} · ${esc(C.rareZone(p.rare, last.zones))}${p.distance ? ' · ' + p.distance : ''}</span></button>` +
 			`<button data-cp-assign="${esc(p.rare.key)}" title="Assign to ${esc(ch.name)}">Assign</button></div>`).join('') +
 			(!picks.length && !busy ? '<p class="cp-hint"><b>No rare to recommend right now.</b></p>' : '') +
 			(busy ? '<p class="cp-hint">Looking up the levels of the rares there…</p>' : reasons.map(r => `<p class="cp-hint">${esc(r)}</p>`).join(''));
@@ -190,7 +261,7 @@
 		if (rare) {
 			const warn = C.warnings(last, ch, { npc: rare.npc, name: rare.name }, infoOf(rare.npc));
 			side = `<div class="cp-line"><b>${esc(C.rareName(rare))}</b> <span class="cp-dim">${esc(levelText(rare.npc))} · ${esc(C.rareZone(rare, last.zones))}</span>` +
-				`<button class="cp-go" data-cp-assign="${esc(rare.key)}">${warn.length ? 'Assign anyway' : 'Assign'} to ${esc(ch.name)}</button></div>` + warningsHtml(warn) + rareHtml(rare);
+				`<button class="cp-go" data-cp-assign="${esc(rare.key)}">${warn.length ? 'Assign anyway' : 'Assign'} to ${esc(ch.name)}</button></div>` + warningsHtml(warn) + rareHtml(rare, ch);
 		}
 		const key = esc(ch.key);
 		return `<div class="cp-pick"><div><div class="cp-line cp-modes"><button class="${ui.recommend ? 'on' : ''}" data-cp-recommend="${key}">Recommended</button>` +
@@ -207,6 +278,7 @@
 		const picking = ui.picking === ch.key;
 		const state = C.status(last, ch, spot);
 		const key = esc(ch.key);
+		const gold = worthText(ch, rare), worth = gold ? `<span class="cp-gold">${esc(gold)}</span>` : '';
 		const pill = state ? `<span class="cp-state ${state === 'parked' ? 'parked' : ''}">${state}</span>` : '';
 		// WHAT: A folded card is one line: character → rare, its status, and a ⚠ that names any warnings on hover.
 		// WHY:  User request (2026-12-30): with many alts the page should read as a list of character-rare pairs. A card
@@ -215,14 +287,14 @@
 			const list = spot ? C.warnings(last, ch, spot, infoOf(rare ? rare.npc : spot.npc)) : [];
 			return `<section class="cp-card folded"><button class="cp-fold" data-cp-fold="${key}" aria-expanded="false" title="Show the whole card">` +
 				`<span class="cp-caret">▸</span><span class="cp-name" style="color:${esc(ch.color)}">${esc(ch.name)}</span><span class="cp-dim">→</span>` +
-				(spot ? `<b>${esc(rare ? C.rareName(rare) : spot.name || 'NPC ' + spot.npc)}</b>` : '<span class="cp-dim">no spot yet</span>') + pill +
+				(spot ? `<b>${esc(rare ? C.rareName(rare) : spot.name || 'NPC ' + spot.npc)}</b>` : '<span class="cp-dim">no spot yet</span>') + worth + pill +
 				(list.length ? `<span class="cp-mark" title="${esc(list.join('\n'))}">⚠</span>` : '') + `</button></section>`;
 		}
 		let line = '<span class="cp-dim">No spot yet.</span>', warn = '';
 		if (spot) {
 			const npc = rare ? rare.npc : spot.npc;
 			const zone = rare ? C.rareZone(rare, last.zones) : (last.zones.byId[spot.map] || {}).name || 'zone unknown';
-			line = `<b>${esc(rare ? C.rareName(rare) : spot.name || 'NPC ' + spot.npc)}</b> <span class="cp-dim">${esc(levelText(npc))} · ${esc(zone)}</span>`;
+			line = `<b>${esc(rare ? C.rareName(rare) : spot.name || 'NPC ' + spot.npc)}</b> <span class="cp-dim">${esc(levelText(npc))} · ${esc(zone)}</span>${worth}`;
 			warn = warningsHtml(C.warnings(last, ch, spot, infoOf(npc)));
 			if (!rare && last.rares.length) warn += warningsHtml(['This rare isn\'t in the item database any more.']);
 		}
@@ -234,7 +306,7 @@
 			`<div class="cp-line">${line}<span class="cp-acts">` +
 			(last.rares.length && !picking ? `<button class="cp-rec" data-cp-recommend="${key}">Recommend</button><button data-cp-pick="${key}">${spot ? 'Change' : 'Choose a rare'}</button>` : '') +
 			(spot ? `<button data-cp-clear="${key}">Clear</button>` : '') + `</span></div>` +
-			warn + (picking ? pickerHtml(ch) : rare ? rareHtml(rare) : '') + `</section>`;
+			warn + (picking ? pickerHtml(ch) : rare ? rareHtml(rare, ch) : '') + `</section>`;
 	}
 
 	// WHAT: What camping.js works on, from a model: { data, chars, rares, zones }, the kills, and rares without a name yet.
@@ -246,7 +318,7 @@
 		const names = {};
 		const nameless = [];
 		for (const r of C.rareList(items, zones)) if (!r.name) { const m = HV().npcInfo(r.npc); if (m && m.name) names[r.npc] = m.name; else nameless.push(r.npc); }
-		return { data, chars, zones, kills: model.kills, rares: C.rareList(items, zones, names), nameless };
+		return { data, chars, zones, prices: market.by, kills: model.kills, rares: C.rareList(items, zones, names), nameless };
 	}
 
 	// WHAT: The page's HTML without the progress line: as built last, and as put on screen last (showNews compares them).
@@ -275,7 +347,7 @@
 			free.map(c => `<option value="${esc(c.key)}">${esc(c.name)} (level ${esc(c.level == null ? '?' : c.level)} ${esc(c.raw && c.raw.class)}, ${esc(c.faction)})</option>`).join('') + `</select>` +
 			`<span class="cp-dim">${camping.length ? `${camping.length} camping, ${parked} parked. ` : ''}Log a character out in its rare's zone and it shows as parked.</span>` +
 			(camping.length > 1 ? `<span class="cp-acts"><button data-cp-all="fold">Collapse all</button><button data-cp-all="unfold">Expand all</button></span>` : '') + `</div>` +
-			(camping.length ? marginsHtml() : '') +
+			(camping.length ? marginsHtml() + (served ? marketHtml() : '') : '') +
 			(disk.error ? `<p class="error">${esc(disk.error)}</p>` : '') +
 			(failedStill() ? `<p class="cp-hint">Couldn't look up every rare's level and map (${esc(lookupError)}). <button data-cp-retry>Try again</button></p>` : '') +
 			(HV().scanHintHtml ? HV().scanHintHtml(model) : '') + noRares +
@@ -298,13 +370,36 @@
 		return `<div class="cp-line cp-margins cp-dim">Easy to kill means at least ${box('normal')} levels below the character for a rare, ${box('elite')} for an elite.</div>`;
 	}
 
+	// WHAT: The auction house to take prices from, the two price limits, and how old the prices are.
+	// WHY:  PRD-004 stories 20, 26, 27 and 29. Until the player confirms the auction house nothing is downloaded, so its
+	//       button says what it does.
+	function marketHtml() {
+		const chosen = data.market, pre = chosen || ui.market || market.guess || {};
+		const list = (id, names, on, title) => `<select id="${id}" title="${title}"><option value="">${title}…</option>` +
+			Object.entries(names).map(([k, n]) => `<option value="${k}"${k === on ? ' selected' : ''}>${n}</option>`).join('') + `</select>`;
+		const box = (kind, step) => `<input type="number" min="0" step="${step}" id="cp-limit-${kind}" data-cp-limit="${kind}" value="${data.limits[kind]}">`;
+		const where = `<div class="cp-line cp-margins cp-dim">${chosen ? 'Prices from' : 'To rank by gold per kill, confirm where you play:'} ${list('cp-region', C.REGIONS, pre.region, 'Region')} ` +
+			`${list('cp-type', C.REALM_TYPES, pre.type, 'Realm type')}` + (chosen ? ` ${pricesText()}` :
+			` <button data-cp-market>Load prices</button> Your computer then downloads them once a day from AzerothAuctions; nothing about you is sent.` +
+			(market.guess && (market.guess.region || market.guess.type) && !ui.market ? ' Suggested from your game files.' : '')) + `</div>`;
+		return where + (chosen ? `<div class="cp-line cp-margins cp-dim">A drop counts at its auction price from ${box('sales', 1)} sales a day and an average of ${box('gold', 'any')} gold; below that at its vendor price.</div>` : '');
+	}
+	// WHAT: "Asking prices of 12/30/2026, before the auction house's cut", with the credit, or what went wrong.
+	function pricesText() {
+		const houses = Object.entries(market.by || {}), day = houses.map(([, h]) => h.asOf).filter(Boolean).sort()[0];
+		const errors = market.error ? [market.error] : houses.filter(([, h]) => h.error).map(([f, h]) => `${f}: ${h.error}`);
+		const date = day && new Date(day).toLocaleDateString();
+		return (day ? `<span>Asking prices of ${esc(date)}, a 7-day average before the auction house's cut. ${CREDIT}</span>` : errors.length ? '' : '<span>Loading prices…</span>') +
+			(errors.length ? `<span class="cp-warn">⚠ Couldn't update the prices (${esc(errors.join('; '))}). ${day ? `The ones of ${esc(date)} stay in use.` : 'Spots are ordered by level until it works.'}</span>` : '');
+	}
+
 	// WHAT: Remembers the caret and the list's scroll position before the page is replaced; afterRender puts them back.
 	// WHY:  A new save or a finished lookup redraws the page, which must not interrupt typing.
 	let focus = null, marginFocus = null;
 	function noteFocus() {
 		// WHAT: Also a level limit box. WHY: Each step with the arrow keys redraws the page.
 		const on = document.activeElement;
-		marginFocus = on && on.dataset && on.dataset.cpMargin ? on.id : null;
+		marginFocus = on && isLimitBox(on) ? on.id : null;
 		const box = document.getElementById('cp-find'), hits = document.getElementById('cp-hits');
 		focus = box ? { typing: document.activeElement === box, caret: box.selectionStart, scroll: hits ? hits.scrollTop : 0 } : null;
 	}
@@ -350,6 +445,11 @@
 		if ((b = at('recommend'))) { pick(b.dataset.cpRecommend, true); return true; }
 		if (at('cancel')) { pick(null); return true; }
 		if ((b = at('look'))) { ui.look = b.dataset.cpLook; return true; }
+		if (at('market')) {
+			const pick2 = Object.assign({}, market.guess, ui.market);
+			if (pick2.region && pick2.type) keep(C.setMarket(data, pick2.region, pick2.type));
+			return true;
+		}
 		if (at('retry')) { asked.clear(); lookupError = null; ui.fetch = ui.recommend; return true; }
 		if ((b = at('assign'))) {
 			const rare = last && last.rares.find(r => r.key === b.dataset.cpAssign);
@@ -358,10 +458,19 @@
 		}
 		return false;
 	}
+	// WHAT: Another region or realm type: kept for the button before the first confirmation, used at once after it. The old
+	//       house's prices go away. WHY: They would be wrong for the new one while its own are loading.
+	function chooseMarket(part, value) {
+		if (!data.market) { ui.market = Object.assign({}, market.guess, ui.market, { [part]: value || null }); return; }
+		const next = Object.assign({}, data.market, { [part]: value });
+		if (value) { market.by = null; market.error = null; keep(C.setMarket(data, next.region, next.type)); }
+	}
 	// WHAT: "Add a Camping character": flags it and opens its recommended rares, the next thing to do. Also a changed
 	//       level limit; a value that makes no sense is put back by the redraw.
 	function handleChange(target) {
 		if (target.dataset && target.dataset.cpMargin) { keep(C.setMargin(data, target.dataset.cpMargin, target.value === '' ? NaN : Number(target.value))); return true; }
+		if (target.dataset && target.dataset.cpLimit) { keep(C.setLimit(data, target.dataset.cpLimit, target.value === '' ? NaN : Number(target.value))); return true; }
+		if (target.id === 'cp-region' || target.id === 'cp-type') { chooseMarket(target.id === 'cp-region' ? 'region' : 'type', target.value); return true; }
 		if (target.id !== 'cp-add' || !target.value) return false;
 		keep(C.flag(data, target.value));
 		pick(target.value, true);
@@ -376,7 +485,7 @@
 		return true;
 	}
 
-	const api = { init, html, fetchDetails, afterRender, handleClick, handleChange, handleInput };
+	const api = { init, html, fetchDetails, fetchPrices, afterRender, handleClick, handleChange, handleInput };
 	root.AttCampingView = api;
 	if (inNode) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

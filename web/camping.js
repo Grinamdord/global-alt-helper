@@ -5,7 +5,8 @@
 //       (camping-view.js draws the page) and no lookups: a rare's level is passed in as Wowhead's text.
 // WHY:  PRD-004, issue #26. Not built on the hunting lists' result (hunting.js buildHunts): those leave out looks the
 //       account already has, and a collected item sells just as well.
-// Data: { chars: { "Name-Realm": { spot: null | { npc, name, map } } }, margins: { normal, elite } }. A character in `chars` is a Camping character;
+// Data: { chars: { "Name-Realm": { spot: null | { npc, name, map } } }, margins: { normal, elite }, limits: { sales, gold },
+//       market: null | { region, type } }. A character in `chars` is a Camping character;
 //       with the spot inside its entry it can't have two, and unflagging frees it.
 
 (function (root) {
@@ -20,6 +21,13 @@
 	// WHAT: How far below the character a rare's level must be to count as easy to kill, until the player changes it.
 	// WHY:  PRD-004's defaults; elites hit harder, so they need more room.
 	const MARGIN = { normal: 2, elite: 4 };
+
+	// WHAT: From how many sales a day, at what average price in gold, a drop counts at its auction price, until the player
+	//       changes it. WHY: PRD-004: a price nobody pays must not make a spot look good.
+	const LIMIT = { sales: 3, gold: 1 };
+	// WHAT: The auction houses with prices, as the price site names them. The page offers these to choose from.
+	const REGIONS = { us: 'US', eu: 'EU', kr: 'Korea', tw: 'Taiwan' };
+	const REALM_TYPES = { normal: 'PvE', pvp: 'PvP', rp: 'RP', rppvp: 'RP-PvP' };
 
 	// WHAT: Each capital city's map number -> the zone around it.
 	// WHY:  The game gives cities a map of their own beside the zones, so nothing saved says Ironforge lies in Dun Morogh.
@@ -214,20 +222,22 @@
 	// WHAT: "A", "A and B", "A, B and C".
 	const andList = names => (names.length < 2 ? names.join('') : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1]);
 
-	// WHAT: Up to five spots for a character, highest level first: { picks: [{ rare, level, elite, distance }], reasons }.
-	//       `infoOf(npc)` gives Wowhead's level line. `reasons` says why there are fewer than five, as sentences.
-	// WHY:  PRD-004 stories 7 to 16. Ordered by level until prices exist (issue #29); the distance is only a label.
-	function suggest(ctx, ch, infoOf) {
+	// WHAT: Up to five spots for a character, most gold per kill first: { picks: [{ rare, level, elite, distance, value }], reasons }.
+	//       `infoOf(npc)` gives Wowhead's level line, `sourceOf(item)` its answer for a drop; value = spotValue(), null without prices. `reasons` says why there are fewer than five, as sentences.
+	// WHY:  PRD-004 stories 7 to 17. Without prices, or between equal values, the highest level goes first. A rare whose
+	//       value can't be worked out goes last: it may be good, but nothing says so. The distance is only a label.
+	function suggest(ctx, ch, infoOf, sourceOf) {
 		const { visited, taken, rares } = reachable(ctx, ch), margins = ctx.data.margins;
-		const easy = [], needed = [];
+		const easy = [], needed = [], priced = hasPrices(ctx, ch);
+		const worth = p => (p.value && p.value.copper != null ? p.value.copper : -1);
 		let unknown = 0;
 		for (const rare of rares) {
 			const l = levelOf(infoOf(rare.npc));
 			if (!l) unknown++;
-			else if (ch.level && levelNeeded(l, margins) <= ch.level) easy.push({ rare, level: l.level, elite: l.elite, distance: distance(ch, rare.maps, ctx.zones) });
+			else if (ch.level && levelNeeded(l, margins) <= ch.level) easy.push({ rare, level: l.level, elite: l.elite, distance: distance(ch, rare.maps, ctx.zones), value: priced ? spotValue(ctx, ch, rare, sourceOf) : null });
 			else needed.push(levelNeeded(l, margins));
 		}
-		const picks = easy.sort((a, b) => b.level - a.level || rareName(a.rare).localeCompare(rareName(b.rare))).slice(0, SUGGEST_MAX);
+		const picks = easy.sort((a, b) => worth(b) - worth(a) || b.level - a.level || rareName(a.rare).localeCompare(rareName(b.rare))).slice(0, SUGGEST_MAX);
 		return { picks, reasons: picks.length < SUGGEST_MAX ? reasonsFor(ctx, ch, { visited, taken, unknown, needed, none: !picks.length }) : [] };
 	}
 	// WHAT: The sentences behind a short or empty list. WHY: PRD-004 story 16: the player should know what to do about it.
@@ -266,6 +276,54 @@
 		return null;
 	}
 
+	// ---------------------------------------------------------------------------------------------
+	// Value
+	// ---------------------------------------------------------------------------------------------
+
+	// WHAT: What a drop is worth to this character, in copper: { copper, from: 'auction' | 'vendor' | null, average, sales }.
+	//       `average` and `sales` are the auction house's figures (null when the item isn't listed), also when the drop
+	//       counts at its vendor price because they miss a limit. `source` = Wowhead's answer, for the vendor price;
+	//       `pending: true` is added while Wowhead hasn't been asked for it yet.
+	// WHY:  Issue #29. The site's 7-day average, not today's lowest offer: one odd listing shouldn't move it (the 14-day
+	//       smoothing is issue #30). Each faction has an auction house of its own. Chances saved before vendor prices were
+	//       read have no `vendor` at all; that isn't the same as an item no vendor buys (`vendor: null`).
+	function dropValue(ctx, ch, itemID, source) {
+		const house = ctx.prices && ctx.prices[ch.faction], row = house && house.items[itemID], limits = ctx.data.limits;
+		const average = row ? row[2] : null, sales = row ? row[3] : null;
+		if (average != null && sales != null && sales >= limits.sales && average >= limits.gold * 10000) return { copper: average, from: 'auction', average, sales };
+		const vendor = source && source.vendor;
+		const value = { copper: vendor || 0, from: vendor ? 'vendor' : null, average, sales };
+		return vendor === undefined || source == null ? Object.assign(value, { pending: true }) : value;
+	}
+
+	// WHAT: Whether there are prices for this character's auction house.
+	const hasPrices = (ctx, ch) => !!(ctx.prices && ctx.prices[ch.faction] && ctx.prices[ch.faction].day);
+
+	// WHAT: A spot's average value per kill for a character: { copper, unknown, pending, drops: [{ drop, chance, value, share }] }.
+	//       copper = the sum of chance x value, null when no drop's chance is known; unknown = how many are left out;
+	//       pending = how many count at 0 only because their vendor price hasn't been looked up yet;
+	//       share = one drop's part of the sum. `sourceOf(item)` gives Wowhead's answer.
+	// WHY:  PRD-004 stories 17 to 19 and 28: a guess must not be counted as a fact, but the reader should see it's missing.
+	function spotValue(ctx, ch, rare, sourceOf) {
+		const stats = Hunting.killStats(ctx.kills, { npc: rare.npc, mob: rare.name || '' }, null);
+		const drops = rare.drops.map(drop => {
+			const source = sourceOf(drop.id), chance = dropChance(rare, drop.id, source, stats), value = dropValue(ctx, ch, drop.id, source);
+			return { drop, chance, value, share: chance ? (chance.pct / 100) * value.copper : null };
+		});
+		const known = drops.filter(d => d.chance);
+		return { copper: known.length ? known.reduce((n, d) => n + d.share, 0) : null, unknown: drops.length - known.length, pending: known.filter(d => d.value.pending).length, drops };
+	}
+
+	// WHAT: 184321 -> "18g 43s", 4321 -> "43s 21c", 7 -> "7c": the two largest coins, rounded.
+	// WHY:  An average is never exact to the copper; the third coin would only be noise.
+	function moneyText(copper) {
+		const n = Math.round(copper >= 10000 ? copper / 100 : copper), high = Math.floor(n / 100), low = n % 100;
+		const [a, b] = copper >= 10000 ? ['g', 's'] : ['s', 'c'];
+		// WHAT: 9999.6 copper rounds up to a full gold.
+		if (a === 's' && high >= 100) return '1g';
+		return [high && high + a, low && low + b].filter(Boolean).join(' ') || '0c';
+	}
+
 	// WHAT: How far a rare's level usually is above the level its drops need.
 	// WHY:  Measured on the player's save (2026-12-30): 0 to 5 above for the 40 rares with a known level, mostly 3.
 	const ABOVE_DROPS = 3;
@@ -298,6 +356,9 @@
 	// The player's choices
 	// ---------------------------------------------------------------------------------------------
 
+	// WHAT: A price limit is any number from 0 to 10,000 (0.5 gold makes sense too).
+	const goodLimit = n => typeof n === 'number' && n >= 0 && n <= 10000;
+
 	// WHAT: The saved file's contents made safe to use: anything that isn't a known shape is dropped.
 	// WHY:  The file can be edited by hand or damaged; one bad entry must not break the page.
 	function clean(data) {
@@ -311,7 +372,10 @@
 		}
 		// WHAT: A level limit is a whole number from 0 to 60 (the highest level); anything else becomes the default.
 		const margin = kind => { const n = data && data.margins && data.margins[kind]; return Number.isInteger(n) && n >= 0 && n <= 60 ? n : MARGIN[kind]; };
-		return { chars, margins: { normal: margin('normal'), elite: margin('elite') } };
+		const limit = kind => { const n = data && data.limits && data.limits[kind]; return goodLimit(n) ? n : LIMIT[kind]; };
+		const m = data && data.market;
+		return { chars, margins: { normal: margin('normal'), elite: margin('elite') }, limits: { sales: limit('sales'), gold: limit('gold') },
+			market: m && Object.hasOwn(REGIONS, m.region) && Object.hasOwn(REALM_TYPES, m.type) ? { region: m.region, type: m.type } : null };
 	}
 
 	// WHAT: The player's choices; each returns new data and leaves the old alone.
@@ -324,6 +388,9 @@
 	}
 	// WHAT: Changes one level limit ("normal" or "elite"); a value that makes no sense changes nothing.
 	const setMargin = (data, kind, value) => (Number.isInteger(value) && value >= 0 && value <= 60 ? Object.assign({}, data, { margins: Object.assign({}, data.margins, { [kind]: value }) }) : data);
+	// WHAT: Changes one price limit ("sales" or "gold"), and the auction houses to take prices from.
+	const setLimit = (data, kind, value) => (goodLimit(value) ? Object.assign({}, data, { limits: Object.assign({}, data.limits, { [kind]: value }) }) : data);
+	const setMarket = (data, region, type) => clean(Object.assign({}, data, { market: { region, type } }));
 	const assign = (data, key, rare) => withChar(data, key, { spot: { npc: rare.npc, name: rare.name, map: rare.maps[0] || null } });
 	const clearSpot = (data, key) => (data.chars[key] ? withChar(data, key, { spot: null }) : data);
 
@@ -369,7 +436,7 @@
 	}
 
 	const api = { zoneIndex, wholeZone, logoutText, rareList, rareName, rareZone, search, findRare, levelOf, clean, flag, unflag, assign, clearSpot, setMargin,
-		visitedZones, reachable, suggest, dropChance, lookupOrder, warnings, status };
+		visitedZones, reachable, suggest, dropChance, spotValue, hasPrices, moneyText, lookupOrder, setLimit, setMarket, REGIONS, REALM_TYPES, warnings, status };
 	if (inNode) module.exports = api;
 	else root.AttCamping = api;
 })(typeof window !== 'undefined' ? window : globalThis);

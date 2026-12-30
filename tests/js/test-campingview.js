@@ -13,9 +13,14 @@ let gate = null, asked = [], file = {}, down = false;
 const NPCS = { 1119: { name: 'Hammerspine', info: 'Level 12 Humanoid (Rare)', zone: 1, floor: 0, coords: [[40, 50]] }, 61: { name: 'Thuros', info: 'Level 11 Humanoid (Rare)', zone: null } };
 // WHAT: The background lookup's route: what the page sent, and the helper's next answer.
 const sent = [];
+// WHAT: The price route (issue #29): what the page asked for, and the helper's next answer.
+const bought = [];
+let guesses = 0, shop = null;
 let helper = () => ({ ok: true, status: 200, json: async () => ({ at: 1, npcs: {}, items: {}, left: 0, retry: 0 }) });
 globalThis.fetch = async (url, o) => {
 	if (url === '/api/camping') { if (o && o.method === 'PUT') file = JSON.parse(o.body); return { ok: true, status: 200, json: async () => file }; }
+	if (url === '/api/market-guess') { guesses++; return { ok: true, status: 200, json: async () => ({ region: 'us', type: null }) }; }
+	if (url === '/api/auction-prices') { bought.push(JSON.parse(o.body)); return shop(); }
 	if (url === '/api/rare-lookup') { sent.push(JSON.parse(o.body)); return helper(); }
 	asked.push(url);
 	if (gate) await gate;
@@ -168,7 +173,7 @@ const has = (h, ...parts) => parts.map(p => h.includes(p));
 	const draw = () => { const t = V.html(m2); V.afterRender(); return t; };
 	eq('progress: no count before the helper\'s first answer', has(draw(), 'Checking which rares', 'Still looking up'), [true, false]);
 	globalThis.document.getElementById = id => (id === 'cp-progress' ? line : null);
-	answer({ at: 100, npcs: { 202: { name: 'Oldtusk', info: 'Level 7 Beast (Rare)', zone: null } }, items: { 13: { npc: 202, mob: 'Oldtusk', chance: 5 } } });
+	answer({ at: 100, npcs: { 202: { name: 'Oldtusk', info: 'Level 7 Beast (Rare)', zone: null } }, items: { 13: { npc: 202, mob: 'Oldtusk', chance: 5, vendor: 90 } } });
 	redraws = 0;
 	await V.fetchDetails(m2, true);
 	eq('sent: the character\'s own zone first, each rare followed by its drops; everything since the start', sent.pop(), { order: ['n201', 'i11', 'i12', 'i14', 'n202', 'i13'], since: 0 });
@@ -177,7 +182,7 @@ const has = (h, ...parts) => parts.map(p => h.includes(p));
 	eq('chances: unknown before the lookup, own rate from 20 kills', has(draw(), 'chance from your own kills: 4%', 'Wowhead: 1 in'), [true, false]);
 	await wait(10); draw();
 	// WHAT: 11 = this rare's; 12 = another mob's (own kills count); 14 = a mob that isn't known.
-	answer({ at: 200, npcs: { 201: { name: 'Snowpaw', info: 'Level 33 Beast (Rare)', zone: null } }, items: { 11: { npc: 201, mob: 'Snowpaw', chance: 10 }, 12: { npc: 999, mob: 'Other', chance: 50 }, 14: { npc: null, mob: null, chance: null } } });
+	answer({ at: 200, npcs: { 201: { name: 'Snowpaw', info: 'Level 33 Beast (Rare)', zone: null } }, items: { 11: { npc: 201, mob: 'Snowpaw', chance: 10, vendor: 500 }, 12: { npc: 999, mob: 'Other', chance: 50, vendor: null }, 14: { npc: null, mob: null, chance: null, vendor: 250 } } });
 	redraws = 0;
 	await V.fetchDetails(m2, true);
 	eq('asks only for what is new since the last answer', sent.pop().since, 100);
@@ -197,6 +202,58 @@ const has = (h, ...parts) => parts.map(p => h.includes(p));
 	answer({ at: 400 });
 	await V.fetchDetails(m2, true);
 	eq('no redraw while typing a limit; made up for afterwards', [typing, redraws], [0, 1]);
+
+	// --- Gold per kill (issue #29) ---
+	const house = (items, more) => Object.assign({ day: '2026-12-30', asOf: '2026-12-30T21:16:11Z', items, error: null }, more);
+	const sell = a => { shop = () => ({ ok: true, status: 200, json: async () => a }); };
+	click('cancel');
+	await V.fetchPrices(m2, true); await V.fetchPrices(m2, true);
+	h = draw();
+	eq('before the player confirms: asked the game files once, suggested, nothing downloaded', [guesses, bought.length, ...has(h, '<option value="us" selected>', 'Suggested from your game files', 'data-cp-market', 'Counts at', 'per kill<', 'AzerothAuctions</a>')], [1, 0, true, true, true, false, false, false]);
+	click('market');
+	eq('half a choice is not enough', has(draw(), 'data-cp-market'), [true]);
+	V.handleChange({ id: 'cp-type', value: 'normal' });
+	eq('choosing alone doesn\'t confirm', has(draw(), 'data-cp-market', '<option value="normal" selected>'), [true, true]);
+	click('market');
+	eq('confirmed: loading', has(draw(), 'data-cp-market', 'Loading prices'), [false, true]);
+	await wait(5);
+	eq('kept in the file', [file.market, file.limits], [{ region: 'us', type: 'normal' }, { sales: 3, gold: 1 }]);
+	// WHAT: 11 sells at 20g, 12 is listed but hardly sells, 14 isn't listed.
+	sell({ alliance: house({ 11: [1, 1, 200000, 5.7], 12: [1, 1, 30000, 0.5] }) });
+	redraws = 0;
+	await V.fetchPrices(m2, true);
+	eq('asked: every drop, the factions that camp, the house; no character', bought.pop(), { region: 'us', type: 'normal', factions: ['alliance'], items: [13, 11, 12, 14] });
+	click('pick', 'Bob-R'); click('look', 'n:snowpaw');
+	h = draw();
+	eq('each drop: price, sales, source; below the limits; not listed', [redraws, ...has(h, 'Auction house: 20g, 5.7 sold a day (AzerothAuctions)', 'Counts at 0 (no vendor price known): listed at 3g, 0.5 sold a day, below your limits', 'Not on the auction house: vendor price 2s 50c (Wowhead)')], [1, true, true, true]);
+	// WHAT: 10% x 20g + own kills 4% x 0 + own kills 0% x 2s 50c.
+	eq('the average, the credit, the date, asking prices', has(h, 'Average: 2g per kill', 'href="https://azerothauctions.com"', 'Asking prices of ' + new Date('2026-12-30T21:16:11Z').toLocaleDateString(), 'auction house\'s cut'), [true, true, true, true]);
+	click('assign', 'n:snowpaw');
+	click('all', 'fold');
+	eq('on a folded card too', has(draw(), 'Snowpaw</b><span class="cp-gold">2g per kill</span>'), [true]);
+	await V.fetchPrices(m2, true);
+	eq('nothing changed: not asked again', bought.length, 0);
+	V.handleChange({ id: 'cp-limit-gold', value: '25', dataset: { cpLimit: 'gold' } });
+	eq('a higher limit: counted at the vendor price', [...has(draw(), '50c per kill', 'data-cp-limit="gold" value="25"')], [true, true]);
+	V.handleChange({ id: 'cp-limit-gold', value: '', dataset: { cpLimit: 'gold' } });
+	V.handleChange({ id: 'cp-limit-gold', value: '0.5', dataset: { cpLimit: 'gold' } });
+	eq('emptied: ignored; half a gold works', has(draw(), 'data-cp-limit="gold" value="0.5"', '2g per kill'), [true, true]);
+
+	// WHAT: The site down with older prices, then with none, then the helper failing.
+	V.handleChange({ id: 'cp-region', value: 'eu' });
+	eq('another region: the old prices are gone at once', has(draw(), 'Loading prices', 'per kill'), [true, false]);
+	sell({ alliance: house({ 11: [1, 1, 200000, 5.7] }, { error: 'the site can\'t be reached' }) });
+	await V.fetchPrices(m2, true);
+	eq('failed download: said, last good prices stay in use', has(draw(), 'Couldn&#39;t update', 'Couldn\'t update the prices (Alliance: the site can&#39;t be reached). The ones of', '2g per kill'), [false, true, true]);
+	V.handleChange({ id: 'cp-region', value: 'us' });
+	sell({ alliance: { day: null, asOf: null, items: {}, error: 'the site answered 404' } });
+	await V.fetchPrices(m2, true);
+	eq('nothing saved either: ordered by level, no made-up value', has(draw(), 'Spots are ordered by level until it works', 'per kill', 'Loading prices'), [true, false, false]);
+	V.handleChange({ id: 'cp-type', value: 'pvp' });
+	shop = () => ({ ok: false, status: 404 });
+	await V.fetchPrices(m2, true);
+	eq('older helper: told', has(draw(), 'server is older than this page'), [true]);
+	click('clear', 'Bob-R');
 
 	// WHAT: Paused, an older helper, a stopped one, another page open, and nobody camping.
 	const lacking = M.buildModel(Object.assign({}, world, { itemDB: { items: { 21: { n: 'New', q: 2, e: 'HEAD', ap: 21, k: 0, rl: 9, hunt: hunt(1426, 301, 'Unseen') } } } }), 'continent', 'name');

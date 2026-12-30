@@ -833,6 +833,13 @@ body.v3-open #content { margin-right: 380px; }
 .cp-card button.cp-rec, .cp-modes button.on { border-color: var(--accent); }
 .cp-margins { margin-bottom: 12px; font-size: 12px; }
 .cp-margins input { width: 44px; background: var(--header); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 2px 4px; font: inherit; }
+/* WHAT: Gold per kill, and the auction house choice. */
+.cp-gold { color: #f1c96b; font-weight: 600; }
+.cp-hit .cp-gold { display: inline; }
+.cp-worth { margin: 8px 0; }
+.cp a { color: var(--accent); }
+.cp-margins select { background: var(--header); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 2px 4px; font: inherit; }
+.cp-margins .cp-warn { margin: 0; }
 /* WHAT: A folded card: the whole line is the button that unfolds it. */
 .cp-card.folded { padding: 0; margin-bottom: 4px; }
 .cp-card .cp-fold { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 0; border: 0; background: none; font-size: 13px; text-align: left; }

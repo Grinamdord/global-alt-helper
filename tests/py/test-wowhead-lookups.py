@@ -67,11 +67,12 @@ def npc_page(name, *lines, coords=None):
     return json.dumps(out)
 
 
-def item_page(npc=None, mob="", chance=None):
+def item_page(npc=None, mob="", chance=None, vendor=None):
     """WHAT: An item XML answer, cut down to the parts serve.py reads."""
     more = f'"sourcemore":[{{"n":"{mob}","t":1,"ti":{npc},"z":1}}]' if npc else '"source":[2]'
     drop = f"Drop Chance: {chance}%" if chance is not None else ""
-    return f'<?xml version="1.0"?><wowhead><item><htmlTooltip>{drop}</htmlTooltip><json><![CDATA[{more}]]></json></item></wowhead>'
+    sell = f'<jsonEquip><![CDATA["sellprice":{vendor},"sta":3]]></jsonEquip>' if vendor is not None else ""
+    return f'<?xml version="1.0"?><wowhead><item><htmlTooltip>{drop}</htmlTooltip><json><![CDATA[{more}]]></json>{sell}</item></wowhead>'
 
 
 def fresh_start(folder):
@@ -87,9 +88,9 @@ def fresh_start(folder):
 def test_saved_copies(folder):
     """WHAT: What the hunting lists rely on: saved answers, their age, and working offline."""
     items, npcs = fresh_start(folder)
-    answers["i1"] = item_page(808, "Grik'nir", 4.35)
+    answers["i1"] = item_page(808, "Grik'nir", 4.35, 121)
     answers["n808"] = npc_page("Grik'nir", "Level 5 Humanoid (Normal)", coords={"0": [], "1": [[28.3, 79.7], ["x"]]})
-    want_item = {"npc": 808, "mob": "Grik'nir", "chance": 4.35}
+    want_item = {"npc": 808, "mob": "Grik'nir", "chance": 4.35, "vendor": 121}
     want_npc = {"name": "Grik'nir", "info": "Level 5 Humanoid (Normal)", "zone": 1, "floor": 1, "coords": [[28.3, 79.7]]}
     check("an item's main mob and chance", items.get([1]), {"1": want_item})
     check("a mob's level line, zone, floor and points", npcs.get([808]), {"808": want_npc})
@@ -161,7 +162,7 @@ def test_order_and_pause(folder):
     check("a pause after each, then idle", waits, [3, 3, 3, 3, 5, 5])
     got = work.want(["n2", "i5", "n7", "n1"], first["at"])
     check("next answer: the new ones, nothing left; the unknown rare is one of them",
-          (sorted(got["npcs"]), got["items"], got["left"], got["npcs"]["7"]), (["1", "2", "7"], {"5": {"npc": 2, "mob": "Two", "chance": 10.0}}, 0, {"zone": None}))
+          (sorted(got["npcs"]), got["items"], got["left"], got["npcs"]["7"]), (["1", "2", "7"], {"5": {"npc": 2, "mob": "Two", "chance": 10.0, "vendor": None}}, 0, {"zone": None}))
     clock.now += 1
     check("answer after that: only what is new since", [work.want(["n2", "i5"], clock.now)[k] for k in ("npcs", "items")], [{}, {}])
     work.want(["n3", "n2"], clock.now)
@@ -172,6 +173,18 @@ def test_order_and_pause(folder):
     # WHAT: n1 and n2 have no spawn map in this test, so like the unknown n7 they are asked again after a week.
     go(work, clock, 5)
     check("after a week: refreshed once", asked[5:], ["n1", "n2", "i5", "n7"])
+
+
+def test_vendor_price_added(folder):
+    """WHAT: An answer saved before vendor prices were read. WHY: Only the slow background lookup may ask for it again."""
+    work, clock = worker_start(folder)
+    serve.ITEM_SOURCES.cache["5"] = {"npc": 2, "mob": "Two", "chance": 10.0, "at": clock.now - DAY}
+    answers["i5"] = item_page(2, "Two", 11, 350)
+    check("a hunting list uses it as it is", (serve.ITEM_SOURCES.get([5]), asked), ({"5": {"npc": 2, "mob": "Two", "chance": 10.0}}, []))
+    first = work.want(["i5"], 0)
+    check("the background lookup still counts it, and serves it meanwhile", (first["left"], first["items"]["5"]["chance"]), (1, 10.0))
+    go(work, clock, 3)
+    check("asked again once, now with the vendor price", (asked, work.want(["i5"], 0)["items"]["5"]), (["i5"], {"npc": 2, "mob": "Two", "chance": 11.0, "vendor": 350}))
 
 
 def test_page_closed(folder):

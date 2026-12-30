@@ -11,9 +11,13 @@ WHY:  Browsers refuse to open files under "C:\\Program Files" through a web page
 Run:  python serve.py        (or double-click "Start Dashboard.cmd" in the project folder)
 """
 
+import csv
+import datetime
 import glob
+import gzip
 import http.client
 import http.server
+import io
 import json
 import os
 import re
@@ -24,6 +28,7 @@ import time
 import urllib.error
 import urllib.request
 import webbrowser
+import zlib
 
 # WHAT: Where to look for WoW, and which flavor folders map to which dashboard tab.
 # WHY:  Auto-discovery means no account names or paths need configuring; extra install roots can be added here.
@@ -513,11 +518,16 @@ class WowheadLookup:
         hit = self.cache.get(str(key))
         return self.public(hit) if hit else None
 
-    def refresh(self, key):
-        """WHAT: Asks Wowhead unless the saved answer is fresh; True when a usable answer is saved afterwards.
+    def is_complete(self, key):
+        """WHAT: As is_fresh, and nothing the background lookup is after is missing from the saved answer."""
+        return self.is_fresh(key)
+
+    def refresh(self, key, complete=False):
+        """WHAT: Asks Wowhead unless the saved answer is fresh (or, on request, complete); True when a usable answer is
+              saved afterwards.
         WHY:  The check comes after waiting for the lock: another request may just have fetched the same number."""
         with WOWHEAD.lock:
-            if self.is_fresh(key):
+            if self.is_complete(key) if complete else self.is_fresh(key):
                 return True
             found = self._lookup(key)
             if found is None:
@@ -538,9 +548,9 @@ class WowheadLookup:
 
 
 class ItemSources(WowheadLookup):
-    """WHAT: Item number -> {"npc": NPC number, "mob": its name, "chance": drop chance in % from that mob} of the item's
-          main drop source, from Wowhead's Forever item XML (the "sourcemore" list in its JSON part, and the tooltip's
-          "Drop Chance: 4.35%" line), cached in data/item-source-forever.json. {"npc": None} when Wowhead names no
+    """WHAT: Item number -> {"npc": NPC number, "mob": its name, "chance": drop chance in % from that mob, "vendor": what a
+          vendor pays, in copper} of the item's main drop source, from Wowhead's Forever item XML (the "sourcemore" list
+          in its JSON part, and the tooltip's "Drop Chance: 4.35%" line), cached in data/item-source-forever.json. {"npc": None} when Wowhead names no
           single mob (e.g. drops from any mob of a zone); "chance" None when the tooltip has no drop chance.
     WHY:  The Table page's hunting list groups a zone's missing looks by the mob to kill. ATT files most of them only
           as "Zone Drop"; Wowhead's item data names the mob that drops it most (e.g. Trogg Hand Axe: Rockjaw Raider).
@@ -553,14 +563,14 @@ class ItemSources(WowheadLookup):
 
     @staticmethod
     def _lookup(item_id):
-        """WHAT: {"npc", "mob", "chance"} for one item ({"npc": None} when there's no single mob or Wowhead doesn't know
-              the item), None if Wowhead can't be asked."""
+        """WHAT: {"npc", "mob", "chance", "vendor"} for one item ({"npc": None} when there's no single mob or Wowhead
+              doesn't know the item), None if Wowhead can't be asked."""
         return WOWHEAD.ask(f"https://www.wowhead.com/forever/item={item_id}&xml", ItemSources.parse,
-                           {"npc": None, "mob": None, "chance": None})
+                           {"npc": None, "mob": None, "chance": None, "vendor": None})
 
     @staticmethod
     def parse(xml):
-        """WHAT: {"npc", "mob", "chance"} from one item XML.
+        """WHAT: {"npc", "mob", "chance", "vendor"} from one item XML.
         WHY:  Split from _lookup so the parsing can be tested without the network."""
         # WHAT: Anything but Wowhead's item XML is an error. WHY: A block or error page would otherwise be saved for a
         #       week as "no single mob". An unknown item is XML too ("Item not found!").
@@ -569,16 +579,26 @@ class ItemSources(WowheadLookup):
         # WHAT: The tooltip's 'Drop Chance: 4.35%' (the main mob's chance; absent when Wowhead has too few reports).
         c = re.search(r'Drop Chance:\s*([\d.]+)\s*%', xml)
         chance = float(c.group(1)) if c else None
+        # WHAT: "sellprice":121 = 1 silver 21 copper; absent when no vendor buys the item.
+        # WHY:  Issue #29 needs it for drops nobody buys at auction. Auctionator saves only the vendor prices the player
+        #       has come across (474 items), and this comes with the drop chance at no extra request.
+        v = re.search(r'"sellprice":(\d+)', xml)
+        vendor = int(v.group(1)) if v else None
         # WHAT: "sourcemore":[{"n":"Rockjaw Raider","t":1,"ti":1718,"z":1}, ...]; t 1 = NPC. First NPC entry wins.
         m = re.search(r'"sourcemore":(\[.*?\])', xml)
         if m:
             try:
                 for s in json.loads(m.group(1)):
                     if isinstance(s, dict) and s.get("t") == 1 and s.get("ti"):
-                        return {"npc": int(s["ti"]), "mob": str(s.get("n") or ""), "chance": chance}
+                        return {"npc": int(s["ti"]), "mob": str(s.get("n") or ""), "chance": chance, "vendor": vendor}
             except ValueError:
                 pass
-        return {"npc": None, "mob": None, "chance": None}
+        return {"npc": None, "mob": None, "chance": None, "vendor": vendor}
+
+    def is_complete(self, key):
+        """WHAT: Fresh, and read since vendor prices were. WHY: Older answers lack one. Only the slow background lookup
+              asks for those again; a zone's hunting list doesn't need it and shouldn't wait for it."""
+        return self.is_fresh(key) and "vendor" in self.cache[str(key)]
 
     @staticmethod
     def fresh(hit, now):
@@ -594,8 +614,10 @@ class ItemSources(WowheadLookup):
 
     @staticmethod
     def public(hit):
-        """WHAT: A saved entry as the page gets it. WHY: "at" is only for this file; older entries lack "chance"."""
-        return {"npc": hit.get("npc"), "mob": hit.get("mob"), "chance": hit.get("chance")}
+        """WHAT: A saved entry as the page gets it. WHY: "at" is only for this file; older entries lack "chance", and
+              one without "vendor" stays without, so the page can tell "not asked yet" from "no vendor price"."""
+        out = {"npc": hit.get("npc"), "mob": hit.get("mob"), "chance": hit.get("chance")}
+        return dict(out, vendor=hit["vendor"]) if "vendor" in hit else out
 
 
 ITEM_SOURCES = ItemSources()
@@ -691,7 +713,7 @@ class RareLookups:
     def _is_fresh(self, key):
         """WHAT: Whether the number behind a key needs no lookup."""
         store, number = self._store(key)
-        return store.is_fresh(number)
+        return store.is_complete(number)
 
     def want(self, order, since):
         """WHAT: Takes the page's list and answers {at, npcs, items, left, retry}: details saved from `since` on (the
@@ -705,7 +727,7 @@ class RareLookups:
             hit = store.cache.get(str(number))
             if hit and hit.get("at", 0) >= since:
                 out["npcs" if key[0] == "n" else "items"][str(number)] = store.public(hit)
-            out["left"] += not store.is_fresh(number)
+            out["left"] += not store.is_complete(number)
         with self.lock:
             self.wanted, self.heard = keys, at
             if out["left"] and not self.running:
@@ -732,7 +754,7 @@ class RareLookups:
         if key is None:
             return self.IDLE
         store, number = self._store(key)
-        if store.refresh(number):
+        if store.refresh(number, complete=True):
             self.failed.pop(key, None)
         else:
             self.failed[key] = now
@@ -752,6 +774,136 @@ class RareLookups:
 
 
 RARE_LOOKUPS = RareLookups()
+
+
+AUCTION_PATH = os.path.join(DATA_DIR, "auction-prices.json")
+
+
+class AuctionPrices:
+    """WHAT: Auction prices of the player's rare drops, from AzerothAuctions' published file of one auction house
+          (data.azerothauctions.com/forever/<region>/<type>-<faction>.csv.gz), kept per day in data/auction-prices.json:
+          {house: {day: {"asOf": time of the data, "items": {item: [lowest, median, 7-day average, sales a day]}}}},
+          prices in copper.
+    WHY:  Issue #29 (PRD-004). The site publishes whole files for tools to download, without a key, and asks for a
+          visible credit (the page shows it) and no copying of the data for others: only the drops asked for are kept.
+          The address names a region, a realm type and a faction; nothing about the player is sent. 30 days are kept
+          for the smoothing in issue #30."""
+    REGIONS = ("us", "eu", "kr", "tw")
+    TYPES = ("normal", "pvp", "rp", "rppvp")
+    FACTIONS = ("alliance", "horde")
+    COLUMNS = ("item_id", "min_buyout", "median", "avg_7d", "sales_per_day", "updated_at")
+    KEEP_DAYS = 30
+    RETRY = 3600            # after a failed download
+    MAX_BYTES = 60_000_000  # unpacked; the real files are under 3 MB
+
+    def __init__(self):
+        # WHAT: One download at a time. WHY: Two open pages would otherwise fetch the same file at once.
+        self.lock = threading.Lock()
+        self.failed = {}    # house -> (when, why)
+        try:
+            with open(AUCTION_PATH, "r", encoding="utf-8") as f:
+                self.houses = json.load(f)
+        except (OSError, ValueError):
+            self.houses = {}
+
+    @staticmethod
+    def today():
+        return datetime.date.fromtimestamp(time.time()).isoformat()
+
+    @staticmethod
+    def number(text):
+        """WHAT: A cell as a number, None when it's empty."""
+        return float(text) if text else None
+
+    @classmethod
+    def parse(cls, text, wanted):
+        """WHAT: {"asOf", "items"} from a house's file, for the item numbers in `wanted`. ValueError when the columns or
+              the values aren't the expected ones.
+        WHY:  An item can have several rows (variants). The one that sells most counts: that is what the drop usually is."""
+        rows = csv.DictReader(io.StringIO(text))
+        if not set(cls.COLUMNS) <= set(rows.fieldnames or []):
+            raise ValueError("the file has other columns than expected")
+        items, best, as_of = {}, {}, ""
+        for row in rows:
+            as_of = max(as_of, row["updated_at"] or "")
+            if not row["item_id"].isdigit() or int(row["item_id"]) not in wanted:
+                continue
+            low, median, average, sales = (cls.number(row[c]) for c in ("min_buyout", "median", "avg_7d", "sales_per_day"))
+            key = row["item_id"]
+            if key not in best or (sales or 0) > best[key]:
+                best[key] = sales or 0
+                items[key] = [low, median, average, sales]
+        if not as_of:
+            raise ValueError("the file is empty")
+        return {"asOf": as_of, "items": items}
+
+    def _download(self, house, wanted):
+        """WHAT: Today's prices for a house, or an error text."""
+        url = f"https://data.azerothauctions.com/forever/{house}.csv.gz"
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=30) as r:
+                packed = gzip.GzipFile(fileobj=io.BytesIO(r.read(self.MAX_BYTES)))
+                return self.parse(packed.read(self.MAX_BYTES).decode("utf-8"), wanted), None
+        except urllib.error.HTTPError as e:
+            return None, f"the site answered {e.code}"
+        except (ValueError, TypeError, AttributeError, csv.Error, EOFError, zlib.error, gzip.BadGzipFile) as e:
+            print(f"Auction prices {house}: {e!r}")
+            return None, str(e) if str(e).startswith("the file") else "the file couldn't be read"
+        except (OSError, http.client.HTTPException):
+            return None, "the site can't be reached"
+
+    def _update(self, house, wanted):
+        """WHAT: Downloads a house's file unless today's is saved or a download failed within the hour.
+        WHY:  Once a day is what PRD-004 promises the site; a failure keeps the days saved earlier."""
+        days = self.houses.get(house, {})
+        when, _ = self.failed.get(house, (0, None))
+        if self.today() in days or time.time() - when < self.RETRY:
+            return
+        found, error = self._download(house, wanted)
+        if error:
+            self.failed[house] = (time.time(), error)
+            return
+        self.failed.pop(house, None)
+        oldest = (datetime.date.fromisoformat(self.today()) - datetime.timedelta(days=self.KEEP_DAYS - 1)).isoformat()
+        self.houses[house] = {d: v for d, v in days.items() if d >= oldest}
+        self.houses[house][self.today()] = found
+        save_cached(AUCTION_PATH, json.dumps(self.houses).encode("utf-8"))
+
+    def get(self, region, realm_type, factions, items):
+        """WHAT: {faction: {"day", "asOf", "items", "error"}} from each house's newest saved day, after downloading today's
+              where due. "day" is None when nothing is saved; "error" says why today's is missing."""
+        out = {}
+        for faction in factions:
+            house = f"{region}/{realm_type}-{faction}"
+            with self.lock:
+                self._update(house, items)
+                days = self.houses.get(house, {})
+                day = max(days, default=None)
+                newest = days.get(day, {"asOf": None, "items": {}})
+                out[faction] = {"day": day, "asOf": newest["asOf"], "items": newest["items"], "error": self.failed.get(house, (0, None))[1]}
+        return out
+
+
+AUCTION_PRICES = AuctionPrices()
+
+
+def guess_market():
+    """WHAT: {"region", "type"} of the player's auction houses as far as the game files tell, each None when they don't.
+          Region: the login portal in Forever's Config.wtf. Realm type: the names under which the Auctionator addon saves
+          its prices ("PvE Alliance").
+    WHY:  Only a suggestion for the page, which asks the player to confirm it. GlobalAltHelper's own saves have no realm."""
+    region = realm_type = None
+    for root in wow_roots():
+        base = os.path.join(root, FLAVORS["forever"], "WTF")
+        config = read_cached(os.path.join(base, "Config.wtf")) or b""
+        m = re.search(rb'^SET portal "(\w+)"', config, re.M)
+        if not region and m and m.group(1).decode().lower() in AuctionPrices.REGIONS:
+            region = m.group(1).decode().lower()
+        for path in sorted(glob.glob(os.path.join(base, "Account", "*", "SavedVariables", "Auctionator.lua"))):
+            m = re.search(rb'^\["(PvE|PvP|RP|RP[- ]?PvP) (?:Alliance|Horde)"\] = ', read_cached(path) or b"", re.M)
+            if not realm_type and m:
+                realm_type = {"PvE": "normal", "PvP": "pvp", "RP": "rp"}.get(m.group(1).decode(), "rppvp")
+    return {"region": region, "type": realm_type}
 
 
 # WHAT: This dashboard's version. Keep equal to the addon .toc's "## Version" (tools/build-release.ps1 checks).
@@ -905,6 +1057,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             raw = (query.get("ids") or [""])[0]
             ids = [int(x) for x in raw.split(",") if x.isdigit() and 0 < int(x) < 10_000_000]
             return self.send_json(ITEM_SOURCES.get(ids))
+        if path == "/api/market-guess":
+            # WHAT: Region and realm type suggested from the game files (see guess_market).
+            return self.send_json(guess_market())
         if path == "/api/latest-release":
             # WHAT: The latest released version and this dashboard's version (see LatestRelease).
             return self.send_json(LATEST_RELEASE.get())
@@ -927,33 +1082,51 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def do_POST(self):
         """WHAT: POST /api/shutdown stops the server (the dashboard's "Stop" button); /api/rare-lookup takes the Camping
-              page's list of numbers to look up and answers what is known so far (see RareLookups).
+              page's list of numbers to look up and answers what is known so far (see RareLookups); /api/auction-prices
+              answers the prices of the items named (see AuctionPrices).
         WHY:  The server runs without a window (pythonw, see Start Dashboard.cmd), so there's no window to close. Same
               guard as the save routes: the X-AttSum header and JSON content type can't be sent by another site without
               a CORS preflight this server never approves, so only the dashboard page itself can stop it, or make it ask
               Wowhead for hundreds of numbers."""
         path = self.path.split("?", 1)[0]
-        if path not in ("/api/shutdown", "/api/rare-lookup"):
+        if path not in ("/api/shutdown", "/api/rare-lookup", "/api/auction-prices"):
             return self.send_json({"error": "not found"}, 404)
         if self.headers.get("X-AttSum") != "1" or not (self.headers.get("Content-Type") or "").startswith("application/json"):
             return self.send_json({"error": "forbidden"}, 403)
         if path == "/api/rare-lookup":
             return self.rare_lookup()
+        if path == "/api/auction-prices":
+            return self.auction_prices()
         self.send_json({"ok": True})
         print("Stopped from the dashboard page.")
         # WHAT: shutdown() waits for serve_forever to return, so it must run on another thread than this request's.
         threading.Thread(target=self.server.shutdown, daemon=True).start()
 
-    def rare_lookup(self):
-        """WHAT: Body {"order": ["n808", "i2054", ...], "since": time of the last answer}; answers RareLookups.want()."""
+    def json_body(self):
+        """WHAT: The request's JSON object, {} when it isn't one. WHY: The callers then find their fields missing: 400."""
         length = int(self.headers.get("Content-Length") or 0)
         if length <= 0 or length > PLANS_MAX_BYTES:
-            return self.send_json({"error": "bad size"}, 400)
+            return {}
         try:
             data = json.loads(self.rfile.read(length).decode("utf-8"))
         except ValueError:
-            return self.send_json({"error": "not JSON"}, 400)
-        order, since = (data.get("order"), data.get("since", 0)) if isinstance(data, dict) else (None, 0)
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def auction_prices(self):
+        """WHAT: Body {"region", "type", "factions", "items": [item numbers]}; answers AuctionPrices.get().
+        WHY:  Region, type and faction become part of a web address, so only the known ones are let through."""
+        data = self.json_body()
+        region, realm_type, factions, items = (data.get(k) for k in ("region", "type", "factions", "items"))
+        if region not in AuctionPrices.REGIONS or realm_type not in AuctionPrices.TYPES or not isinstance(factions, list) \
+                or not isinstance(items, list) or not items or any(f not in AuctionPrices.FACTIONS for f in factions):
+            return self.send_json({"error": "expected region, type, factions and items"}, 400)
+        return self.send_json(AUCTION_PRICES.get(region, realm_type, factions, {i for i in items if isinstance(i, int)}))
+
+    def rare_lookup(self):
+        """WHAT: Body {"order": ["n808", "i2054", ...], "since": time of the last answer}; answers RareLookups.want()."""
+        data = self.json_body()
+        order, since = data.get("order"), data.get("since", 0)
         if not isinstance(order, list) or not isinstance(since, (int, float)):
             return self.send_json({"error": "expected order and since"}, 400)
         return self.send_json(RARE_LOOKUPS.want(order, since))

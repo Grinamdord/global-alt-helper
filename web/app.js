@@ -209,7 +209,7 @@
 		}
 	}
 
-	// WHAT: Keeps the Camping page's background lookup going (camping-view.js fetchDetails), whatever page is open.
+	// WHAT: Keeps the Camping page's background lookup and prices going (camping-view.js fetchDetails, fetchPrices), whatever page is open.
 	// WHY:  Issue #28: rares are looked up while the dashboard is open, not only while that page is. It needs Forever's
 	//       characters even when the Retail tab is showing, so it builds its own model; again only after a redraw,
 	//       because every change to the data or to a choice redraws the page, and building takes a noticeable moment.
@@ -221,7 +221,9 @@
 			const base = window.AttForget ? AttForget.filter(d) : d;
 			campingModel = { renders, model: AttModel.buildModel(deletedSaves(base, 'forever'), getGrouping('forever'), getSort('forever')) };
 		}
-		AttCampingView.fetchDetails(campingModel.model, state.active === 'forever' && !!document.querySelector('#content .cp'));
+		const shown = state.active === 'forever' && !!document.querySelector('#content .cp');
+		AttCampingView.fetchDetails(campingModel.model, shown);
+		AttCampingView.fetchPrices(campingModel.model, shown);
 	}
 
 	// WHAT: The toolbar's connection light and its hover text, without a full redraw.
@@ -1195,7 +1197,8 @@
 		if (window.AttDeletedSaves && AttDeletedSaves.handleClick(ev.target, state.active)) { render(); return; }
 		if (AttTalentView.handleClick(ev.target, ev)) { render(); return; }
 		if (AttCraftView.handleClick(ev.target)) { render(); return; }
-		if (AttCampingView.handleClick(ev.target)) { render(); return; }
+		// WHAT: "Load prices" also starts the download at once. WHY: Not for every click: it rebuilds the model, which takes a moment.
+		if (AttCampingView.handleClick(ev.target)) { render(); if (ev.target.closest('[data-cp-market]')) fetchCampingDetails(); return; }
 		if (window.AttStorageView && AttStorageView.handleClick(ev.target, document.getElementById('content').storageModel)) { render(); return; }
 		if (AttSetsView.handleClick(ev.target, state.active)) { render(); return; }
 		if (AttWeaponsView.handleClick(ev.target, state.active)) { render(); return; }
