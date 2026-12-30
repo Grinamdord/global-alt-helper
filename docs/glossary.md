@@ -142,3 +142,23 @@ History of its own. There is one per WoW account, whichever character logged out
 characters' own (Solo) numbers. The Filter bar's Solo | Account switch chooses which of the two is shown.
 
 See also: History line, Filter bar.
+
+---
+
+## Camping spot
+
+The place where one rare mob spawns, picked because the rare is easy to kill for the character and drops things worth
+selling. A character is parked (logged out) there; the player logs in, kills the rare if it is up, and moves on. It is
+a check of a minute or two, not a place to farm ordinary mobs.
+
+See also: Camping character.
+
+---
+
+## Camping character
+
+A character the player has flagged for camping, usually an alt that isn't being levelled. It has at most one Camping
+spot, and each spot normally has one character, since two would be waiting for the same rare. It is "on the way" until it
+logs out in the spot's zone, then "parked".
+
+See also: Camping spot.
