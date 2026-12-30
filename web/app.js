@@ -253,11 +253,17 @@
 		const n = AttModel.updateNotice(state.release, pick(d => d.addonVersion), pick(d => d.newestSeen));
 		if (!n || localStorage.getItem('gah.updateDismissed') === n.latest) return '';
 		const parts = [];
-		if (n.addon) parts.push(`the addon (you have ${esc(n.addonVersion)}): update it in the CurseForge app or from ` +
-			`<a href="${CURSEFORGE_URL}" target="_blank" rel="noopener">its CurseForge page</a>, then restart the game`);
-		if (n.dashboard) parts.push(`this dashboard (you have ${esc(n.dashboardVersion)}): download it from ` +
-			(n.url ? `<a href="${esc(n.url)}" target="_blank" rel="noopener">the release page</a>` : 'the GitHub release page'));
-		return `<div class="link-banner update"><b>⬆ Global Alt Helper ${esc(n.latest)} is out.</b> Update ${parts.join('; and ')}. ` +
+		// WHAT: The addon part says which version the last game save came from, and how to clear the message if already updated.
+		// WHY:  The dashboard only knows the version the addon last saved (config.lastVersion), not the installed one, so
+		//       right after an update it still sees the old one. "You have 0.5.3" made the user think they had to reinstall.
+		if (n.addon) parts.push(`Your last game save is from addon version ${esc(n.addonVersion)}. ` +
+			`<b>Already updated the addon?</b> Log in to any character, then log out, and this message goes away. ` +
+			`If not, update it in the CurseForge app or from ` +
+			`<a href="${CURSEFORGE_URL}" target="_blank" rel="noopener">its CurseForge page</a>, then restart the game.`);
+		// WHAT: The dashboard part keeps "you have". WHY: serve.py reports its own version, so this one is always right.
+		if (n.dashboard) parts.push(`Update this dashboard (you have ${esc(n.dashboardVersion)}): download it from ` +
+			(n.url ? `<a href="${esc(n.url)}" target="_blank" rel="noopener">the release page</a>` : 'the GitHub release page') + '.');
+		return `<div class="link-banner update"><b>⬆ Global Alt Helper ${esc(n.latest)} is out.</b> ${parts.join(' ')} ` +
 			`<button class="update-dismiss" data-update-dismiss="${esc(n.latest)}">Hide</button></div>`;
 	}
 
