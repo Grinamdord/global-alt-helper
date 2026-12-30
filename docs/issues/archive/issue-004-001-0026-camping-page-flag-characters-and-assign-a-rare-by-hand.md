@@ -1,6 +1,6 @@
 # Issue #0026: Camping page: flag characters and assign a rare by hand
 
-**Status:** open
+**Status:** closed
 **Type:** AFK
 **PRD:** [PRD-004](docs/prd/PRD-004-camping-tab.md)
 **PRD Issue #:** 001
@@ -34,5 +34,5 @@ Decisions made:
 - Added on the user's request (2026-12-30): cards fold to one line, character → rare with status and a warning mark. Folded by default; Collapse all / Expand all. An unfolded card always shows the drops and map (no button to hide them).
 Self-review: manual code review, no findings left. All 63 test files pass with --real (331 rares, 401 drops on the real save).
 Checked in a browser on port 8799 with a scratch copy, and opened from disk without the helper.
-Waiting for: the user's look at the page.
+The user tried the page and closed the issue (2026-12-30).
 Blockers: none
