@@ -153,7 +153,7 @@ const saved = (s, body) => new Promise(r => s.save(body, r));
 		// WHAT: The two without a change made here only have to load. WHY: Their edits need a whole page; the store is the same.
 		eq(name + (change ? ': the choice reaches the file on the next load' : ': loads'), change ? !!server.files[api] : true, true);
 	}
-	eq('contents reached the file', [server.files['/api/crafts'].mode, Object.keys(server.files['/api/deleted-saves'].tabs.retail), Object.keys(server.files['/api/reported'].items), Object.keys(server.files['/api/forgotten'].keys), server.files['/api/camping']], ['gather', ['A-R'], ['77'], ['A-R'], { chars: { 'A-R': { spot: null } } }]);
+	eq('contents reached the file', [server.files['/api/crafts'].mode, Object.keys(server.files['/api/deleted-saves'].tabs.retail), Object.keys(server.files['/api/reported'].items), Object.keys(server.files['/api/forgotten'].keys), server.files['/api/camping'].chars], ['gather', ['A-R'], ['77'], ['A-R'], { 'A-R': { spot: null } }]);
 	console.log(`${pass} passed, ${fail} failed`);
 	process.exit(fail ? 1 : 0);
 })().catch(e => { console.log('ERROR', e && e.stack || e); process.exit(1); });

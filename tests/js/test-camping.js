@@ -44,42 +44,100 @@ eq('search by name, by zone, several words, nothing typed, no match', [names('ha
 const [ham, thuros] = rares;
 const empty = C.clean(null);
 let d = C.flag(empty, 'A');
-eq('flag; the old data is untouched; flagging again keeps the spot', [d, empty, C.flag(C.assign(d, 'A', ham), 'A').chars.A.spot.name], [{ chars: { A: { spot: null } } }, { chars: {} }, 'Hammerspine']);
+eq('flag; the old data is untouched; flagging again keeps the spot', [{ chars: d.chars }, { chars: empty.chars }, C.flag(C.assign(d, 'A', ham), 'A').chars.A.spot.name], [{ chars: { A: { spot: null } } }, { chars: {} }, 'Hammerspine']);
 d = C.assign(C.assign(d, 'A', ham), 'A', thuros);
 eq('a second spot replaces the first', d.chars.A, { spot: { npc: 61, name: 'Thuros Lightfingers', map: 1429 } });
-eq('clear keeps the flag; unflag frees the spot', [C.clearSpot(d, 'A'), C.unflag(d, 'A')], [{ chars: { A: { spot: null } } }, { chars: {} }]);
+eq('clear keeps the flag; unflag frees the spot', [C.clearSpot(d, 'A').chars, C.unflag(d, 'A').chars], [{ A: { spot: null } }, {}]);
 eq('saved by name only, by number only, gone from the database', [{ name: 'hammerspine' }, { npc: 1119 }, { npc: 3, name: 'Gone' }].map(s => (C.findRare(rares, s) || {}).key), ['n:hammerspine', 'n:hammerspine', undefined]);
-eq('a damaged file is made safe', C.clean({ chars: { A: 5, B: { spot: 'x' }, C: { spot: { npc: '61', name: 7 } }, D: null } }), { chars: { B: { spot: null }, C: { spot: { npc: 61, name: null, map: null } } } });
+eq('a damaged file is made safe', C.clean({ chars: { A: 5, B: { spot: 'x' }, C: { spot: { npc: '61', name: 7 } }, D: null } }).chars, { B: { spot: null }, C: { spot: { npc: 61, name: null, map: null } } });
 
 // --- Levels and warnings ---
 eq('level lines', ['Level 11 - 12 Beast (Rare)', 'Level 50 Humanoid (Rare Elite)', 'Level 6 Beast (Elite)', 'The Great Mother', '', undefined].map(C.levelOf),
 	[{ level: 12, elite: false }, { level: 50, elite: true }, { level: 6, elite: true }, null, null, null]);
 const ch = (key, level, currentZone, stats) => ({ key, name: key, level, currentZone, stats: stats || {} });
 const spot = s => C.assign(empty, 'x', s).chars.x.spot;
-const warn = (level, info, data, chars) => C.warnings(data || empty, chars || [], ch('A', level), spot(ham), rares, info).length;
+const ctx = (data, chars) => ({ data, chars, rares, zones });
+const warn = (level, info, data) => C.warnings(ctx(data || empty, []), ch('A', level, 1426), spot(ham), info).length;
 eq('normal rare: fine at 2 below, warned at 1 below; a range counts as its highest level', [warn(14, 'Level 12 Beast (Rare)'), warn(13, 'Level 12 Beast (Rare)'), warn(13, 'Level 11 - 12 Beast (Rare)')], [0, 1, 1]);
 eq('elite: fine at 4 below, warned at 3 below', [warn(16, 'Level 12 Beast (Rare Elite)'), warn(15, 'Level 12 Beast (Rare Elite)')], [0, 1]);
 eq('unknown level: no warning', [warn(1, ''), warn(1, 'The Great Mother')], [0, 0]);
-const A = ch('A', 60), B = ch('B', 60);
+const A = ch('A', 60, 1426), B = ch('B', 60, 1426);
 const both = C.assign(C.assign(empty, 'B', ham), 'A', ham);
-eq('taken: names who has it', C.warnings(both, [A, B], A, spot(ham), rares, ''), ['B already camps this rare.']);
+eq('taken: names who has it', C.warnings(ctx(both, [A, B]), A, spot(ham), ''), ['B already camps this rare.']);
 eq('taken is still allowed: both keep it', [both.chars.A.spot.name, both.chars.B.spot.name], ['Hammerspine', 'Hammerspine']);
-eq('own spot is not "taken"', C.warnings(C.assign(empty, 'A', ham), [A, B], A, spot(ham), rares, ''), []);
-eq('a hidden (ignored or forgotten) character does not hold a spot', C.warnings(both, [A], A, spot(ham), rares, ''), []);
-eq('taken across a name-only and a number-only record', C.warnings({ chars: { B: { spot: { npc: null, name: 'Hammerspine' } } } }, [A, B], A, { npc: 1119, name: null }, rares, '').length, 1);
+eq('own spot is not "taken"', C.warnings(ctx(C.assign(empty, 'A', ham), [A, B]), A, spot(ham), ''), []);
+eq('a hidden (ignored or forgotten) character does not hold a spot', C.warnings(ctx(both, [A]), A, spot(ham), ''), []);
+eq('taken across a name-only and a number-only record', C.warnings(ctx(C.clean({ chars: { B: { spot: { name: 'Hammerspine' } } } }), [A, B]), A, { npc: 1119, name: null }, '').length, 1);
 
 // --- Parked ---
-const st = (zoneNow, s, stats) => C.status(ch('A', 10, zoneNow, stats), s, rares, zones);
+const st = (zoneNow, s, stats) => C.status(ctx(empty, []), ch('A', 10, zoneNow, stats), s);
 eq('parked: in the zone, in its sub-zone, in its city', [1426, 427, 1455].map(z => st(z, spot(ham))), ['parked', 'parked', 'parked']);
 eq('on the way: elsewhere, or logout zone unknown', [st(1429, spot(ham)), st(null, spot(ham))], ['on the way', 'on the way']);
 eq('no spot: no status', st(1426, null), null);
 eq('older save without a map number: by zone name', st(undefined, spot(ham), { zone: 'Dun Morogh' }), 'parked');
 eq('a rare gone from the database: the saved zone still counts', st(1455, { npc: 9, name: 'Gone', map: 1426 }), 'parked');
 const inn = ch('A', 13, 1429, { zone: "Lion's Pride Inn", subzone: '' });
-eq('an inn the game calls a zone: the map number decides', [C.logoutText(inn, zones), C.status(inn, spot(thuros), rares, zones)], ["Elwynn Forest (Lion's Pride Inn)", 'parked']);
+eq('an inn the game calls a zone: the map number decides', [C.logoutText(inn, zones), C.status(ctx(empty, []), inn, spot(thuros))], ["Elwynn Forest (Lion's Pride Inn)", 'parked']);
 eq('logout text: with a sub-zone, same name twice, nothing saved', [
 	C.logoutText(ch('A', 1, 1455, { zone: 'Ironforge', subzone: 'The Great Forge' }), zones), C.logoutText(ch('A', 1, 1455, { zone: 'Ironforge', subzone: 'Ironforge' }), zones), C.logoutText(ch('A', 1, null), zones)],
 	['Ironforge (The Great Forge)', 'Ironforge', 'unknown']);
+
+// --- Suggestions (issue #27) ---
+// WHAT: A small world: two home zones per faction side, a shared one, and characters with flight path lists.
+const w = C.zoneIndex([{ zones: Object.fromEntries([[1429, 'Elwynn Forest', 1415], [1426, 'Dun Morogh', 1415], [1455, 'Ironforge', 1415], [1437, 'Wetlands', 1415], [1440, 'Ashenvale', 1414], [1413, 'The Barrens', 1414], [1450, 'Moonglade', 1414], [2521, 'Zephras Isle', 2521]]
+	.map(([id, name, continentID]) => [id, { name, level: 'zone', parentMapID: continentID, continentID }])) }]);
+const lv = {}, wItems = {};
+const rare = (npc, name, m, info) => { lv[npc] = info; wItems[npc] = { n: 'Drop ' + npc, k: 2, hunt: [r(m, npc, name)] }; };
+rare(1, 'Ten', 1429, 'Level 10 Beast (Rare)'); rare(2, 'Eleven', 1429, 'Level 10 - 11 Beast (Rare)'); rare(3, 'Elite Eight', 1426, 'Level 8 Beast (Rare Elite)');
+rare(4, 'Elite Nine', 1426, 'Level 9 Beast (Rare Elite)'); rare(5, 'Mystery', 1429, ''); rare(6, 'Far', 1440, 'Level 5 Beast (Rare)'); rare(7, 'Horde Side', 1413, 'Level 5 Beast (Rare)');
+rare(8, 'Isle', 2521, 'Level 6 Beast (Rare)');
+const wRares = C.rareList(wItems, w);
+// WHAT: paths = { zone: [path numbers] } still missing. Stored as the addon does: "heading,key;heading,key".
+const who = (key, level, zoneNow, paths, more) => Object.assign({ key, name: key, level, faction: 'Alliance', currentZone: zoneNow, stats: {},
+	raw: { attVersion: '5.5.12', missing: paths && { z: Object.fromEntries(Object.entries(paths).map(([z2, l]) => [z2, l.map(p => `3,f:${p};1,q:99`).join(';')])) } } }, more);
+const infoOf = npc => lv[npc] || '';
+const w2 = (chars, data) => ({ data: data || empty, chars, rares: wRares, zones: w });
+const visited = (c, chars) => [...C.visitedZones(c, chars, w)].sort();
+const everyPath = { 1437: [7], 1440: [28], 1455: [6], 1450: [63] };
+const newbie = who('New', 1, 2521, everyPath);
+const me = who('Me', 12, 1429, { 1437: [7], 1440: [28] });
+eq('visited: logout zone, and a known path (Ironforge counts as Dun Morogh); Nighthaven is for druids only', visited(me, [me, newbie]), [1426, 1429]);
+eq('visited: a path missing for both is not known', visited(newbie, [me, newbie]), [2521]);
+eq('visited: no lists at all, or no path on them, says nothing', [visited(who('Old', 1, 1429), [newbie]), visited(who('Filtered', 12, 1429, { 1437: [] }), [newbie])], [[1429], [1429]]);
+eq('visited: another faction\'s list does not count', visited(me, [me, who('H', 1, 1413, everyPath, { faction: 'Horde' })]), [1429]);
+const oldAtt = who('Me', 12, 1429, { 1437: [7] }); oldAtt.raw.attVersion = '5.5.9';
+eq('visited: a list from a newer ATT does not count, one from an older ATT does', [visited(oldAtt, [newbie]), visited(me, [Object.assign({}, newbie, { raw: Object.assign({}, newbie.raw, { attVersion: '5.5.9' }) })])], [[1429], [1426, 1429]]);
+const sug = (c, chars, data) => C.suggest(w2(chars || [c, newbie], data), c, infoOf);
+const line = s => s.picks.map(p => `${p.rare.name} ${p.level}${p.elite ? 'E' : ''} ${p.distance}`);
+eq('level 12: 2 below for rares (range: highest level), 4 for elites; only visited zones; unknown level left out', line(sug(me)), ['Ten 10 already in this zone', 'Elite Eight 8E same continent']);
+const at = l => sug(Object.assign({}, me, { level: l })).picks.map(p => p.rare.name);
+eq('one level more adds exactly the next ones, highest first', at(13), ['Eleven', 'Ten', 'Elite Nine', 'Elite Eight']);
+eq('one level less', at(11), []);
+eq('few: says why', sug(me).reasons, ['Only Dun Morogh and Elwynn Forest are known to be visited; other zones aren\'t suggested.', '2 more rares there are too high; the next one needs level 13.', '1 rare there has no known level yet.']);
+eq('too low: says the level needed', sug(Object.assign({}, me, { level: 1 })).reasons[1], 'Level 1 is too low for the rares there: the easiest needs level 12.');
+const other = who('Other', 60, 1429, everyPath);
+const takenBy = key => C.assign(empty, key, wRares.find(x => x.name === 'Ten'));
+eq('taken: not suggested to another, and counted', [at(12), sug(me, [me, newbie, other], takenBy('Other')).picks.map(p => p.rare.name), sug(me, [me, newbie, other], takenBy('Other')).reasons.pop()], [['Ten', 'Elite Eight'], ['Elite Eight'], '1 rare there is already camped.']);
+eq('its own spot is not suggested again, nor called taken', [sug(me, [me, newbie], takenBy('Me')).picks.map(p => p.rare.name), sug(me, [me, newbie], takenBy('Me')).reasons.some(x => /camped/.test(x))], [['Elite Eight'], false]);
+const lost = who('Lost', 60, 1413, everyPath);
+eq('enemy home zone: never, even when logged out there', [line(sug(lost)), sug(lost).reasons], [[], ['No other visited zone is known, so there is nowhere to suggest.', 'The Barrens is left out: Horde territory.']]);
+eq('the same zone is fine for the Horde', line(sug(who('H', 60, 1413, everyPath, { faction: 'Horde' }))), ['Horde Side 5 already in this zone']);
+eq('Zephras Isle is open to both factions', ['Alliance', 'Horde'].map(f => line(sug(who('S', 60, 2521, everyPath, { faction: f })))), [['Isle 6 already in this zone'], ['Isle 6 already in this zone']]);
+const far = who('Far', 60, 2521, { 1437: [7] });
+eq('distance is only a label: highest level first all the same', line(sug(far)),
+	['Elite Nine 9E other continent', 'Elite Eight 8E other continent', 'Isle 6 already in this zone', 'Far 5 other continent']);
+const many = {}; for (let i = 1; i <= 7; i++) many[i] = { hunt: [r(1429, i, 'R' + i)] };
+const full = C.suggest({ data: empty, chars: [me], rares: C.rareList(many, w), zones: w }, me, n => `Level ${n} Beast (Rare)`);
+eq('five at most, then no reasons', [full.picks.map(p => p.level), full.reasons], [[7, 6, 5, 4, 3], []]);
+eq('level not saved: nothing suggested, said', [sug(who('N', undefined, 1429, everyPath)).picks, sug(who('N', undefined, 1429, everyPath)).reasons[1]], [[], 'N\'s level isn\'t saved yet; log in once.']);
+// WHAT: The level limits as settings.
+let loose = C.setMargin(C.setMargin(empty, 'normal', 1), 'elite', 0);
+eq('limits are settings, also for the warning', [sug(me, null, loose).picks.map(p => p.rare.name), C.warnings(w2([me, newbie], loose), me, { npc: 2 }, lv[2]), C.warnings(w2([me, newbie]), me, { npc: 2 }, lv[2]).length], [['Eleven', 'Ten', 'Elite Nine', 'Elite Eight'], [], 1]);
+eq('limits survive choices and a reload; nonsense is refused', [C.clean(JSON.parse(JSON.stringify(C.unflag(C.flag(loose, 'A'), 'A')))).margins, C.setMargin(empty, 'normal', NaN).margins, C.setMargin(empty, 'normal', -1).margins, C.clean({ margins: { normal: 'x', elite: 99 } }).margins],
+	[{ normal: 1, elite: 0 }, { normal: 2, elite: 4 }, { normal: 2, elite: 4 }, { normal: 2, elite: 4 }]);
+// WHAT: Warnings on a rare picked by hand.
+const byHand = (c, npc) => C.warnings(w2([c, newbie]), c, { npc }, '');
+eq('by hand: enemy home zone, unvisited zone, visited zone', [byHand(me, 7), byHand(me, 6), byHand(me, 3)], [['The Barrens is Horde territory.'], ['Me isn\'t known to have visited Ashenvale.'], []]);
 
 // WHAT: Real data, when given (GAH_SAVED, see real-data.js): counted a second way, straight from the item database.
 const real = require('./real-data.js')();

@@ -18,3 +18,6 @@
 
 ## Working Log
 <!-- address-issue appends timestamped entries here -->
+
+### 2026-12-30 — Found while working on #27
+Den'dralass (Zephras Isle) has a title, "The Great Mother", where serve.py (`NpcMaps._lookup`, `lines[1]`) expects the level line, so its level stays unknown and it is never recommended. Look for the line that starts with "Level" instead; the wrong text is already in the cached file.

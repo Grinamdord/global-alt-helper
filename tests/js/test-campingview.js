@@ -42,8 +42,9 @@ const has = (h, ...parts) => parts.map(p => h.includes(p));
 	eq('nothing looked up before a rare is on screen', asked, []);
 
 	V.handleChange({ id: 'cp-add', value: 'Ann-R' });
+	click('pick', 'Ann-R');
 	h = page();
-	eq('added: level, class, logout zone; picker open; no longer offered', has(h, 'Level 13 Mage · last logout: Elwynn Forest (Somewhere)', 'id="cp-find"', 'value="Ann-R"'), [true, true, false]);
+	eq('added, all rares opened: level, class, logout zone; picker open; no longer offered', has(h, 'Level 13 Mage · last logout: Elwynn Forest (Somewhere)', 'id="cp-find"', 'value="Ann-R"'), [true, true, false]);
 	eq('both rares listed, the collected drop\'s too', has(h, '<b>Hammerspine</b>', '<b>Thuros</b>'), [true, true]);
 	V.handleInput({ id: 'cp-find', value: 'dun mor' });
 	h = page();
@@ -53,7 +54,7 @@ const has = (h, ...parts) => parts.map(p => h.includes(p));
 	let open; gate = new Promise(r => { open = r; });
 	click('look', 'n:hammerspine');
 	h = page();
-	eq('while looking up: says so, and can already be assigned', has(h, 'looking up the level…', 'Loading the map…', '>Assign to Ann<'), [true, true, true]);
+	eq('while looking up: says so, can already be assigned; warned about the unvisited zone', has(h, 'looking up the level…', 'Loading the map…', '>Assign anyway to Ann<', 'known to have visited Dun Morogh'), [true, true, true, true]);
 	open(); gate = null;
 	await wait(10);
 	h = page();
@@ -63,9 +64,10 @@ const has = (h, ...parts) => parts.map(p => h.includes(p));
 	eq('assigned: drops, map, /way, Copy, kills and drops', has(h, 'Old Helm', '/wmap/1.jpg', '/way 40 50 Hammerspine', 'data-hunt-copy', 'Killed 14×', 'dropped 2× in 14 kills (14%)', 'needs 7'), Array(7).fill(true));
 	eq('warning stays; on the way; picker closed', has(h, 'Too high for level 13', '>on the way<', 'id="cp-find"'), [true, true, false]);
 	await wait(5);
-	eq('kept in the file', file, { chars: { 'Ann-R': { spot: { npc: 1119, name: 'Hammerspine', map: 1426 } } } });
+	eq('kept in the file', { chars: file.chars }, { chars: { 'Ann-R': { spot: { npc: 1119, name: 'Hammerspine', map: 1426 } } } });
 
 	V.handleChange({ id: 'cp-add', value: 'Bob-R' });
+	click('pick', 'Bob-R');
 	click('look', 'n:hammerspine');
 	eq('taken: warned', has(page(), 'Ann already camps this rare.', 'Assign anyway to &lt;Bob&gt;'), [true, true]);
 	click('assign', 'n:hammerspine');
@@ -95,20 +97,58 @@ const has = (h, ...parts) => parts.map(p => h.includes(p));
 	h = page();
 	eq('stopped: offered again, spot freed', has(h, 'value="Ann-R"', '1 camping'), [true, true]);
 	await wait(5);
-	eq('file follows', file, { chars: { 'Bob-R': { spot: null } } });
+	eq('file follows', { chars: file.chars }, { chars: { 'Bob-R': { spot: null } } });
+
+	// --- Recommend (issue #27) ---
+	// WHAT: Bob (level 40, logged out in Dun Morogh) can be sent there only; Ann is no longer camping.
+	click('recommend', 'Bob-R');
+	h = page();
+	eq('recommended: level, zone, distance, one-click Assign; reason for a short list; other zones absent', has(h, 'level 12 · Dun Morogh · already in this zone', '>Assign</button>', 'Only Dun Morogh is known to be visited', '<b>Thuros</b>', 'id="cp-find"'), [true, true, true, false, false]);
+	click('assign', 'n:hammerspine');
+	h = page();
+	eq('one click assigned it, without warnings', has(h, '>parked<', '⚠', 'data-cp-assign'), [true, false, false]);
+	click('clear', 'Bob-R');
+	// WHAT: The level limits on the page.
+	V.handleChange({ id: 'cp-margin-normal', value: '30', dataset: { cpMargin: 'normal' } });
+	click('recommend', 'Bob-R');
+	h = page();
+	eq('limit changed: kept in its box, too low now, with the level needed', has(h, 'data-cp-margin="normal" value="30"', 'Level 40 is too low for the rares there: the easiest needs level 42.', 'No rare to recommend right now'), [true, true, true]);
+	V.handleChange({ id: 'cp-margin-normal', value: '', dataset: { cpMargin: 'normal' } });
+	eq('an emptied box changes nothing', has(page(), 'data-cp-margin="normal" value="30"'), [true]);
+	await wait(5);
+	eq('limits kept in the file', file.margins, { normal: 30, elite: 4 });
+	V.handleChange({ id: 'cp-margin-normal', value: '2', dataset: { cpMargin: 'normal' } });
+	// WHAT: A rare whose level isn't known yet, with a slow Wowhead: asked for by Recommend, and the page says it's looking.
+	NPCS[77] = { name: 'Newfound', info: 'Level 20 Beast (Rare)', zone: null };
+	const more = Object.assign({}, base, { itemDB: { items: Object.assign({ 3: { n: 'Cap', q: 2, e: 'HEAD', ap: 3, k: 0, hunt: hunt(1426, 77, 'Newfound') } }, base.itemDB.items) } });
+	asked = []; gate = new Promise(r => { open = r; });
+	page(more);
+	eq('not asked for before Recommend is pressed', asked.length, 0);
+	click('recommend', 'Bob-R');
+	h = page(more);
+	eq('while looking up: says so, what is known is already there, no reasons yet', has(h, 'Looking up the levels', '<b>Hammerspine</b>', '<b>Newfound</b>', 'known to be visited'), [true, true, false, false]);
+	open(); gate = null;
+	await wait(10);
+	h = page(more);
+	eq('answered: added, highest level first; asked once', [h.indexOf('<b>Newfound</b>') < h.indexOf('<b>Hammerspine</b>') && h.includes('<b>Newfound</b>'), has(h, 'Looking up the levels', 'known to be visited'), asked.length], [true, [false, true], 1]);
+	click('cancel');
 
 	const noScan = page(Object.assign({}, base, { itemDB: undefined }));
-	eq('no item scan: explained, nothing to pick', has(noScan, 'Rares appear here after an item scan', '/gah scanitems', 'Choose a rare'), [true, true, false]);
+	eq('no item scan: explained, nothing to pick', has(noScan, 'Rares appear here after an item scan', '/gah scanitems', 'Choose a rare', 'Recommend<'), [true, true, false, false]);
 
 	// WHAT: Wowhead unreachable: said, assignable, and not asked again on every redraw.
 	down = true; asked = [];
-	click('pick', 'Bob-R'); click('look', 'n:thuros');
-	page(); await wait(10); page(); await wait(10);
-	h = page();
+	const page5 = () => page(Object.assign({}, base, { itemDB: { items: { 5: { n: 'Hat', q: 2, e: 'HEAD', ap: 5, k: 0, hunt: hunt(1426, 88, 'Hidden One') } } } }));
+	NPCS[88] = { name: 'Hidden One', info: 'Level 11 Beast (Rare)', zone: null };
+	click('recommend', 'Bob-R');
+	page5(); await wait(10); page5(); await wait(10);
+	eq('unreachable: Recommend says the level is unknown', has(page5(), 'Try again', '1 rare there has no known level yet.', 'Looking up'), [true, true, false]);
+	click('pick', 'Bob-R'); click('look', 'n:hidden one');
+	h = page5();
 	eq('unreachable: said once, level unknown, still assignable', [...has(h, 'Try again', 'level unknown', '>Assign to '), asked.length], [true, true, true, 1]);
 	down = false;
-	click('retry'); page(); await wait(10);
-	eq('try again: found', has(page(), 'Try again', 'level 11'), [false, true]);
+	click('retry'); page5(); await wait(10);
+	eq('try again: found', has(page5(), 'Try again', 'level 11'), [false, true]);
 	console.log(`${pass} passed, ${fail} failed`);
 	process.exit(fail ? 1 : 0);
 })().catch(e => { console.log('ERROR', e && e.stack || e); process.exit(1); });

@@ -1,11 +1,11 @@
 // camping.js — the Camping page's logic: which rares there are, who camps where, and what to warn about.
 //
 // WHAT: rareList() turns the item database into one entry per rare mob with everything it drops; the functions below it
-//       flag characters, give them a spot, and work out warnings and "parked" / "on the way". No page code
+//       flag characters, give them a spot, suggest spots, and work out warnings and "parked" / "on the way". No page code
 //       (camping-view.js draws the page) and no lookups: a rare's level is passed in as Wowhead's text.
 // WHY:  PRD-004, issue #26. Not built on the hunting lists' result (hunting.js buildHunts): those leave out looks the
 //       account already has, and a collected item sells just as well.
-// Data: { chars: { "Name-Realm": { spot: null | { npc, name, map } } } }. A character in `chars` is a Camping character;
+// Data: { chars: { "Name-Realm": { spot: null | { npc, name, map } } }, margins: { normal, elite } }. A character in `chars` is a Camping character;
 //       with the spot inside its entry it can't have two, and unflagging frees it.
 
 (function (root) {
@@ -14,14 +14,27 @@
 	const inNode = typeof module !== 'undefined' && module.exports;
 	// WHAT: hunting.js reads a rare's place from the source text of items scanned before the `hunt` field.
 	const Hunting = inNode ? require('./hunting.js') : root.AttHunting;
+	// WHAT: model.js, for comparing ATT versions (visitedZones).
+	const Model = inNode ? require('./model.js') : root.AttModel;
 
-	// WHAT: How far below the character a rare's level must be to count as easy to kill. WHY: PRD-004's defaults; elites
-	//       hit harder, so they need more room.
+	// WHAT: How far below the character a rare's level must be to count as easy to kill, until the player changes it.
+	// WHY:  PRD-004's defaults; elites hit harder, so they need more room.
 	const MARGIN = { normal: 2, elite: 4 };
 
 	// WHAT: Each capital city's map number -> the zone around it.
 	// WHY:  The game gives cities a map of their own beside the zones, so nothing saved says Ironforge lies in Dun Morogh.
 	const CITY_ZONE = { 1453: 1429, 1455: 1426, 1457: 1438, 1454: 1411, 1456: 1412, 1458: 1420 };
+
+	// WHAT: The zones that are one faction's own territory. WHY: PRD-004 story 12: an alt is never sent into the other
+	//       faction's. Forever's new zones aren't here: Zephras Isle is shared, and the others are nobody's home.
+	const HOME = {
+		Alliance: [1429, 1426, 1438, 1436, 1432, 1439],   // Elwynn, Dun Morogh, Teldrassil, Westfall, Loch Modan, Darkshore
+		Horde: [1411, 1412, 1420, 1421, 1413],            // Durotar, Mulgore, Tirisfal, Silverpine, The Barrens
+	};
+	// WHAT: Nighthaven's flight paths (Alliance, Horde). WHY: Only druids can use them, so they are on druids' lists only
+	//       and would look known for every other class.
+	const DRUID_PATHS = new Set(['63', '62']);
+	const SUGGEST_MAX = 5;
 
 	const lower = s => String(s == null ? '' : s).trim().toLowerCase();
 
@@ -136,6 +149,111 @@
 		return m ? { level: Math.max(Number(m[1]), Number(m[2] || 0)), elite: /\([^)]*Elite[^)]*\)/.test(info) } : null;
 	}
 
+	// ---------------------------------------------------------------------------------------------
+	// Where a character can go
+	// ---------------------------------------------------------------------------------------------
+
+	// WHAT: A saved record's missing flight paths: Map path number -> zone it is listed under. Kept per record.
+	// WHY:  Every card compares against every other character; reading the lists again each time would be slow.
+	const pathCache = new WeakMap();
+	function missingPaths(raw) {
+		if (pathCache.has(raw)) return pathCache.get(raw);
+		const out = new Map();
+		for (const [mapID, list] of Object.entries((raw.missing && raw.missing.z) || {})) {
+			for (const m of String(list).matchAll(/,(?:f|flightpathID):(\d+)/g)) if (!DRUID_PATHS.has(m[1])) out.set(m[1], Number(mapID));
+		}
+		pathCache.set(raw, out);
+		return out;
+	}
+
+	// WHAT: The whole zones a character is known to have been in: where it logged out, and where it knows a flight path.
+	// WHY:  The game's saves have no list of visited zones yet (issue #31). A path counts as known when it's missing from
+	//       this character's list but on that of another of its faction. Two cases say nothing: a character without any
+	//       path on its lists (an old save, or paths filtered out in ATT), and a list made with a newer ATT, which can
+	//       hold paths this character's ATT didn't know.
+	function visitedZones(ch, chars, zones) {
+		const out = new Set();
+		const here = wholeZone(logoutMap(ch, zones), zones);
+		if (here) out.add(here);
+		const mine = missingPaths(ch.raw || {});
+		if (!mine.size) return out;
+		const version = ch.raw.attVersion;
+		for (const o of chars) {
+			if (o.key === ch.key || o.faction !== ch.faction || !o.raw) continue;
+			const theirs = o.raw.attVersion;
+			if (theirs !== version && !(theirs && version && Model.compareVersions(theirs, version) < 0)) continue;
+			for (const [path, mapID] of missingPaths(o.raw)) if (!mine.has(path)) out.add(wholeZone(mapID, zones));
+		}
+		return out;
+	}
+
+	const otherFaction = ch => (ch.faction === 'Alliance' ? 'Horde' : ch.faction === 'Horde' ? 'Alliance' : null);
+	const enemyHome = (ch, zone) => (HOME[otherFaction(ch)] || []).includes(zone);
+
+	// WHAT: How far a zone is from where the character logged out, as the page words it; '' when that isn't known.
+	function distance(ch, maps, zones) {
+		const here = wholeZone(logoutMap(ch, zones), zones);
+		const continent = id => zones.byId[id] && zones.byId[id].continentID;
+		if (!here) return '';
+		if (maps.includes(here)) return 'already in this zone';
+		return maps.some(m => continent(m) && continent(m) === continent(here)) ? 'same continent' : 'other continent';
+	}
+
+	// WHAT: The lowest character level at which a rare of level `l` ({ level, elite }) is an easy kill.
+	const levelNeeded = (l, margins) => l.level + (l.elite ? margins.elite : margins.normal);
+
+	// WHAT: The rares a character could be sent to: in a visited zone that isn't the other faction's, without another
+	//       character, and not its own spot. `taken` counts the ones left out because someone has them.
+	function reachable(ctx, ch) {
+		const visited = visitedZones(ch, ctx.chars, ctx.zones), own = ctx.data.chars[ch.key];
+		const there = ctx.rares.filter(r => r.maps.some(m => visited.has(m) && !enemyHome(ch, m)));
+		const free = there.filter(r => !campers(ctx, ch.key, r).length);
+		return { visited, taken: there.length - free.length, rares: free.filter(r => !own || findRare(ctx.rares, own.spot) !== r) };
+	}
+
+	// WHAT: "A", "A and B", "A, B and C".
+	const andList = names => (names.length < 2 ? names.join('') : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1]);
+
+	// WHAT: Up to five spots for a character, highest level first: { picks: [{ rare, level, elite, distance }], reasons }.
+	//       `infoOf(npc)` gives Wowhead's level line. `reasons` says why there are fewer than five, as sentences.
+	// WHY:  PRD-004 stories 7 to 16. Ordered by level until prices exist (issue #29); the distance is only a label.
+	function suggest(ctx, ch, infoOf) {
+		const { visited, taken, rares } = reachable(ctx, ch), margins = ctx.data.margins;
+		const easy = [], needed = [];
+		let unknown = 0;
+		for (const rare of rares) {
+			const l = levelOf(infoOf(rare.npc));
+			if (!l) unknown++;
+			else if (ch.level && levelNeeded(l, margins) <= ch.level) easy.push({ rare, level: l.level, elite: l.elite, distance: distance(ch, rare.maps, ctx.zones) });
+			else needed.push(levelNeeded(l, margins));
+		}
+		const picks = easy.sort((a, b) => b.level - a.level || rareName(a.rare).localeCompare(rareName(b.rare))).slice(0, SUGGEST_MAX);
+		return { picks, reasons: picks.length < SUGGEST_MAX ? reasonsFor(ctx, ch, { visited, taken, unknown, needed, none: !picks.length }) : [] };
+	}
+	// WHAT: The sentences behind a short or empty list. WHY: PRD-004 story 16: the player should know what to do about it.
+	function reasonsFor(ctx, ch, { visited, taken, unknown, needed, none }) {
+		const out = [], s = n => (n === 1 ? '' : 's');
+		const name = id => (ctx.zones.byId[id] || {}).name || 'zone ' + id;
+		const enemy = [...visited].filter(m => enemyHome(ch, m)), usable = [...visited].filter(m => !enemyHome(ch, m));
+		// WHAT: The zones come first. WHY: The sentences after it say "there".
+		out.push(usable.length ? `Only ${andList(usable.map(name).sort())} ${usable.length === 1 ? 'is' : 'are'} known to be visited; other zones aren't suggested.`
+			: `No ${enemy.length ? 'other ' : ''}visited zone is known, so there is nowhere to suggest.`);
+		if (!ch.level) out.push(`${ch.name}'s level isn't saved yet; log in once.`);
+		else if (needed.length) {
+			const next = Math.min(...needed);
+			out.push(none ? `Level ${ch.level} is too low for the rares there: the easiest needs level ${next}.`
+				: `${needed.length} more rare${s(needed.length)} there ${needed.length === 1 ? 'is' : 'are'} too high; the next one needs level ${next}.`);
+		}
+		if (unknown) out.push(`${unknown} rare${s(unknown)} there ${unknown === 1 ? 'has' : 'have'} no known level yet.`);
+		if (taken) out.push(`${taken} rare${s(taken)} there ${taken === 1 ? 'is' : 'are'} already camped.`);
+		if (enemy.length) out.push(`${andList(enemy.map(name))} ${enemy.length === 1 ? 'is' : 'are'} left out: ${otherFaction(ch)} territory.`);
+		return out;
+	}
+
+	// ---------------------------------------------------------------------------------------------
+	// The player's choices
+	// ---------------------------------------------------------------------------------------------
+
 	// WHAT: The saved file's contents made safe to use: anything that isn't a known shape is dropped.
 	// WHY:  The file can be edited by hand or damaged; one bad entry must not break the page.
 	function clean(data) {
@@ -147,51 +265,67 @@
 			const npc = Number(s.npc) || null, name = typeof s.name === 'string' && s.name ? s.name : null;
 			chars[key] = { spot: npc || name ? { npc, name, map: Number(s.map) || null } : null };
 		}
-		return { chars };
+		// WHAT: A level limit is a whole number from 0 to 60 (the highest level); anything else becomes the default.
+		const margin = kind => { const n = data && data.margins && data.margins[kind]; return Number.isInteger(n) && n >= 0 && n <= 60 ? n : MARGIN[kind]; };
+		return { chars, margins: { normal: margin('normal'), elite: margin('elite') } };
 	}
 
 	// WHAT: The player's choices; each returns new data and leaves the old alone.
-	const withChar = (data, key, entry) => ({ chars: Object.assign({}, data.chars, { [key]: entry }) });
+	const withChar = (data, key, entry) => Object.assign({}, data, { chars: Object.assign({}, data.chars, { [key]: entry }) });
 	const flag = (data, key) => (data.chars[key] ? data : withChar(data, key, { spot: null }));
 	function unflag(data, key) {
 		const chars = Object.assign({}, data.chars);
 		delete chars[key];
-		return { chars };
+		return Object.assign({}, data, { chars });
 	}
+	// WHAT: Changes one level limit ("normal" or "elite"); a value that makes no sense changes nothing.
+	const setMargin = (data, kind, value) => (Number.isInteger(value) && value >= 0 && value <= 60 ? Object.assign({}, data, { margins: Object.assign({}, data.margins, { [kind]: value }) }) : data);
 	const assign = (data, key, rare) => withChar(data, key, { spot: { npc: rare.npc, name: rare.name, map: rare.maps[0] || null } });
 	const clearSpot = (data, key) => (data.chars[key] ? withChar(data, key, { spot: null }) : data);
 
 	// WHAT: The other characters shown on the page that camp the same rare.
 	// WHY:  Only the ones shown (`chars`): an ignored or forgotten character's spot counts as free.
-	const campers = (data, chars, key, spot, rares) =>
-		chars.filter(c => c.key !== key && data.chars[c.key] && sameSpot(data.chars[c.key].spot, spot, rares));
+	//       ctx = { data, chars, rares, zones }: the choices, the characters shown, rareList() and zoneIndex().
+	const campers = (ctx, key, spot) =>
+		ctx.chars.filter(c => c.key !== key && ctx.data.chars[c.key] && sameSpot(ctx.data.chars[c.key].spot, spot, ctx.rares));
 
 	// WHAT: What to warn about when `ch` camps this spot, as sentences; [] when nothing. `info` = Wowhead's level line.
 	// WHY:  PRD-004 story 32: a warning, never a block. An unknown level says nothing here; the page shows it as unknown.
-	function warnings(data, chars, ch, spot, rares, info) {
-		const out = [];
-		const others = campers(data, chars, ch.key, spot, rares);
+	function warnings(ctx, ch, spot, info) {
+		const out = [], margins = ctx.data.margins;
+		const others = campers(ctx, ch.key, spot);
 		if (others.length) out.push(`${others.map(c => c.name).join(', ')} already camp${others.length === 1 ? 's' : ''} this rare.`);
 		const l = levelOf(info);
 		if (l && ch.level) {
-			const margin = l.elite ? MARGIN.elite : MARGIN.normal;
-			if (l.level > ch.level - margin) {
-				out.push(`Too high for level ${ch.level}: this ${l.elite ? 'elite' : 'rare'} is level ${l.level}, and an easy kill needs level ${l.level + margin}.`);
-			}
+			const need = levelNeeded(l, margins);
+			if (need > ch.level) out.push(`Too high for level ${ch.level}: this ${l.elite ? 'elite' : 'rare'} is level ${l.level}, and an easy kill needs level ${need}.`);
+		}
+		// WHAT: The other faction's territory, else a zone the character isn't known to have been in. WHY: One of the two is
+		//       enough: a character that hasn't been to an enemy zone needn't be told twice to stay away.
+		const maps = spotZones(ctx, spot), names = maps.map(m => (ctx.zones.byId[m] || {}).name || 'This zone').join(', ');
+		if (maps.length && maps.every(m => enemyHome(ch, m))) out.push(`${names} is ${otherFaction(ch)} territory.`);
+		else if (maps.length) {
+			const visited = visitedZones(ch, ctx.chars, ctx.zones);
+			if (!maps.some(m => visited.has(m))) out.push(`${ch.name} isn't known to have visited ${names}.`);
 		}
 		return out;
 	}
 
-	// WHAT: 'parked' when the character logged out in the spot's zone, else 'on the way'; null without a spot.
-	function status(ch, spot, rares, zones) {
-		if (!spot) return null;
-		const rare = findRare(rares, spot);
-		const here = wholeZone(logoutMap(ch, zones), zones);
-		const there = rare ? rare.maps : spot.map ? [wholeZone(spot.map, zones)] : [];
-		return here && there.includes(here) ? 'parked' : 'on the way';
+	// WHAT: The whole zones of a saved spot: its rare's, or the zone saved with it when the rare is gone.
+	function spotZones(ctx, spot) {
+		const rare = findRare(ctx.rares, spot);
+		return rare ? rare.maps : spot.map ? [wholeZone(spot.map, ctx.zones)] : [];
 	}
 
-	const api = { zoneIndex, wholeZone, logoutText, rareList, rareName, rareZone, search, findRare, levelOf, clean, flag, unflag, assign, clearSpot, warnings, status };
+	// WHAT: 'parked' when the character logged out in the spot's zone, else 'on the way'; null without a spot.
+	function status(ctx, ch, spot) {
+		if (!spot) return null;
+		const here = wholeZone(logoutMap(ch, ctx.zones), ctx.zones);
+		return here && spotZones(ctx, spot).includes(here) ? 'parked' : 'on the way';
+	}
+
+	const api = { zoneIndex, wholeZone, logoutText, rareList, rareName, rareZone, search, findRare, levelOf, clean, flag, unflag, assign, clearSpot, setMargin,
+		visitedZones, reachable, suggest, warnings, status };
 	if (inNode) module.exports = api;
 	else root.AttCamping = api;
 })(typeof window !== 'undefined' ? window : globalThis);

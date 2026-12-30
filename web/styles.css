@@ -825,6 +825,13 @@ body.v3-open #content { margin-right: 380px; }
 .cp-card .cp-hit { display: block; width: 100%; text-align: left; margin-bottom: 3px; padding: 5px 8px; }
 .cp-hit span { display: block; color: var(--muted); font-size: 11px; }
 .cp-hit.on { border-color: var(--accent); }
+/* WHAT: Recommended rares: the rare and its Assign button side by side. */
+.cp-pickrow { display: flex; gap: 6px; align-items: stretch; margin-bottom: 3px; }
+.cp-card .cp-pickrow .cp-hit { margin: 0; }
+.cp-modes { margin-bottom: 6px; }
+.cp-card button.cp-rec, .cp-modes button.on { border-color: var(--accent); }
+.cp-margins { margin-bottom: 12px; font-size: 12px; }
+.cp-margins input { width: 44px; background: var(--header); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 2px 4px; font: inherit; }
 /* WHAT: A folded card: the whole line is the button that unfolds it. */
 .cp-card.folded { padding: 0; margin-bottom: 4px; }
 .cp-card .cp-fold { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 0; border: 0; background: none; font-size: 13px; text-align: left; }

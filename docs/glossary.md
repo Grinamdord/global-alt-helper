@@ -162,3 +162,13 @@ spot, and each spot normally has one character, since two would be waiting for t
 logs out in the spot's zone, then "parked".
 
 See also: Camping spot.
+
+---
+
+## Visited zone
+
+A whole zone the dashboard knows a character has been in. Camping spots are only recommended in these. What is known can
+be less than where the character has really been, so a zone that isn't on the list is "not known to be visited", never
+"not visited".
+
+See also: Camping spot.

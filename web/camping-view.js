@@ -1,7 +1,7 @@
 // camping-view.js — the Camping page (Forever tab): which characters camp, at which rare, with its drops and spawn map.
 //
 // WHAT: One card per Camping character (level, class, last logout zone, spot, "parked" / "on the way"), a box to add
-//       a character, and a searchable list to give one a rare by hand. Choices are kept in data/camping.json through
+//       a character, up to five recommended rares, and a searchable list to give one a rare by hand. Choices are kept in data/camping.json through
 //       serve.py (the browser's storage as fallback). The rules live in camping.js; the spawn map, /way line and Copy
 //       button are the hunting panel's (hunt-view.js).
 // WHY:  PRD-004, issue #26: unused alts can wait where a rare spawns that drops something worth selling, and the player
@@ -22,10 +22,10 @@
 
 	let data = C.clean(null);
 	let rerender = () => {};
-	// WHAT: Page state, not saved: unfolded cards, the character a rare is being picked for, the search text and the rare
-	//       looked at. WHY: Kept here because every new game save redraws the whole page.
-	const ui = { unfolded: new Set(), picking: null, find: '', look: null };
-	let last = null;   // what the newest html() was built from: { chars, rares, zones, kills }
+	// WHAT: Page state, not saved: unfolded cards, the character a rare is being picked for, whether from the recommended
+	//       ones or from all, whether those still need looking up, the search text and the rare looked at. WHY: Kept here because every new game save redraws the whole page.
+	const ui = { unfolded: new Set(), picking: null, recommend: false, fetch: false, find: '', look: null };
+	let last = null;   // what the newest html() was built from: camping.js's ctx { data, chars, rares, zones } and the kills
 
 	// WHAT: Loads the choices (project folder when served, else the browser's copy).
 	async function init(renderFn, server) {
@@ -106,18 +106,33 @@
 		}).join('') + (hits.length > RESULTS_MAX ? `<p class="cp-hint">${hits.length - RESULTS_MAX} more; type to narrow the list.</p>` : '');
 	}
 
-	// WHAT: The picker inside a character's card: search on the left, the rare looked at (with warnings) on the right.
+	// WHAT: The recommended rares, each with its own Assign button, and why there are fewer than five.
+	// WHY:  PRD-004: a short list and one click. While levels are being looked up the list can still grow, so it says so
+	//       and leaves the reasons for when it is complete.
+	function recommendedHtml(ch) {
+		const { picks, reasons } = C.suggest(last, ch, infoOf);
+		return picks.map(p => `<div class="cp-pickrow"><button class="cp-hit${ui.look === p.rare.key ? ' on' : ''}" data-cp-look="${esc(p.rare.key)}"><b>${esc(C.rareName(p.rare))}</b>` +
+			`<span>level ${p.level}${p.elite ? ' elite' : ''} · ${esc(C.rareZone(p.rare, last.zones))}${p.distance ? ' · ' + p.distance : ''}</span></button>` +
+			`<button data-cp-assign="${esc(p.rare.key)}" title="Assign to ${esc(ch.name)}">Assign</button></div>`).join('') +
+			(!picks.length && !busy ? '<p class="cp-hint"><b>No rare to recommend right now.</b></p>' : '') +
+			(busy ? '<p class="cp-hint">Looking up the levels of the rares there…</p>' : reasons.map(r => `<p class="cp-hint">${esc(r)}</p>`).join(''));
+	}
+
+	// WHAT: The picker inside a character's card: the recommended rares or the search on the left, the rare looked at (with warnings) on the right.
 	function pickerHtml(ch) {
 		const rare = last.rares.find(r => r.key === ui.look);
 		let side = '<p class="cp-hint">Pick a rare to see its drops, spawn map and any warnings.</p>';
 		if (rare) {
-			const spot = { npc: rare.npc, name: rare.name };
-			const warn = C.warnings(data, last.chars, ch, spot, last.rares, infoOf(rare.npc));
+			const warn = C.warnings(last, ch, { npc: rare.npc, name: rare.name }, infoOf(rare.npc));
 			side = `<div class="cp-line"><b>${esc(C.rareName(rare))}</b> <span class="cp-dim">${esc(levelText(rare.npc))} · ${esc(C.rareZone(rare, last.zones))}</span>` +
 				`<button class="cp-go" data-cp-assign="${esc(rare.key)}">${warn.length ? 'Assign anyway' : 'Assign'} to ${esc(ch.name)}</button></div>` + warningsHtml(warn) + rareHtml(rare);
 		}
-		return `<div class="cp-pick"><div><div class="cp-line"><input type="search" id="cp-find" placeholder="Find a rare by name or zone…" value="${esc(ui.find)}">` +
-			`<button data-cp-cancel>Close</button></div><div class="cp-hits" id="cp-hits">${resultsHtml()}</div></div><div>${side}</div></div>`;
+		const key = esc(ch.key);
+		return `<div class="cp-pick"><div><div class="cp-line cp-modes"><button class="${ui.recommend ? 'on' : ''}" data-cp-recommend="${key}">Recommended</button>` +
+			`<button class="${ui.recommend ? '' : 'on'}" data-cp-pick="${key}">All rares</button><button class="cp-go" data-cp-cancel>Close</button></div>` +
+			(ui.recommend ? `<div class="cp-hits">${recommendedHtml(ch)}</div>`
+				: `<div class="cp-line"><input type="search" id="cp-find" placeholder="Find a rare by name or zone…" value="${esc(ui.find)}"></div><div class="cp-hits" id="cp-hits">${resultsHtml()}</div>`) +
+			`</div><div>${side}</div></div>`;
 	}
 
 	// WHAT: One Camping character: folded to a single line, or in full with its warnings, drops and map (or the picker).
@@ -125,14 +140,14 @@
 	function cardHtml(ch) {
 		const spot = data.chars[ch.key].spot, rare = C.findRare(last.rares, spot);
 		const picking = ui.picking === ch.key;
-		const state = C.status(ch, spot, last.rares, last.zones);
+		const state = C.status(last, ch, spot);
 		const key = esc(ch.key);
 		const pill = state ? `<span class="cp-state ${state === 'parked' ? 'parked' : ''}">${state}</span>` : '';
 		// WHAT: A folded card is one line: character → rare, its status, and a ⚠ that names any warnings on hover.
 		// WHY:  User request (2026-12-30): with many alts the page should read as a list of character-rare pairs. A card
 		//       whose rare is being picked always shows in full.
 		if (!picking && !ui.unfolded.has(ch.key)) {
-			const list = spot ? C.warnings(data, last.chars, ch, spot, last.rares, infoOf(rare ? rare.npc : spot.npc)) : [];
+			const list = spot ? C.warnings(last, ch, spot, infoOf(rare ? rare.npc : spot.npc)) : [];
 			return `<section class="cp-card folded"><button class="cp-fold" data-cp-fold="${key}" aria-expanded="false" title="Show the whole card">` +
 				`<span class="cp-caret">▸</span><span class="cp-name" style="color:${esc(ch.color)}">${esc(ch.name)}</span><span class="cp-dim">→</span>` +
 				(spot ? `<b>${esc(rare ? C.rareName(rare) : spot.name || 'NPC ' + spot.npc)}</b>` : '<span class="cp-dim">no spot yet</span>') + pill +
@@ -143,7 +158,7 @@
 			const npc = rare ? rare.npc : spot.npc;
 			const zone = rare ? C.rareZone(rare, last.zones) : (last.zones.byId[spot.map] || {}).name || 'zone unknown';
 			line = `<b>${esc(rare ? C.rareName(rare) : spot.name || 'NPC ' + spot.npc)}</b> <span class="cp-dim">${esc(levelText(npc))} · ${esc(zone)}</span>`;
-			warn = warningsHtml(C.warnings(data, last.chars, ch, spot, last.rares, infoOf(npc)));
+			warn = warningsHtml(C.warnings(last, ch, spot, infoOf(npc)));
 			if (!rare && last.rares.length) warn += warningsHtml(['This rare isn\'t in the item database any more.']);
 		}
 		return `<section class="cp-card"><div class="cp-line"><button class="cp-fold" data-cp-fold="${key}" aria-expanded="true" title="Fold to one line">` +
@@ -152,7 +167,7 @@
 			pill +
 			`<button class="cp-stop" data-cp-stop="${key}" title="Takes ${esc(ch.name)} off this page${spot ? ' and frees the spot' : ''}">Stop camping</button></div>` +
 			`<div class="cp-line">${line}<span class="cp-acts">` +
-			(last.rares.length && !picking ? `<button data-cp-pick="${key}">${spot ? 'Change' : 'Choose a rare'}</button>` : '') +
+			(last.rares.length && !picking ? `<button class="cp-rec" data-cp-recommend="${key}">Recommend</button><button data-cp-pick="${key}">${spot ? 'Change' : 'Choose a rare'}</button>` : '') +
 			(spot ? `<button data-cp-clear="${key}">Clear</button>` : '') + `</span></div>` +
 			warn + (picking ? pickerHtml(ch) : rare ? rareHtml(rare) : '') + `</section>`;
 	}
@@ -166,36 +181,57 @@
 		const names = {};
 		const nameless = [];
 		for (const r of C.rareList(items, zones)) if (!r.name) { const m = HV().npcInfo(r.npc); if (m && m.name) names[r.npc] = m.name; else nameless.push(r.npc); }
-		last = { chars, zones, kills: model.kills, rares: C.rareList(items, zones, names) };
+		last = { data, chars, zones, kills: model.kills, rares: C.rareList(items, zones, names) };
 		const camping = chars.filter(c => data.chars[c.key]).sort((a, b) => a.name.localeCompare(b.name));
 		const free = chars.filter(c => !data.chars[c.key]).sort((a, b) => a.name.localeCompare(b.name));
 		if (ui.picking && !(camping.some(c => c.key === ui.picking) && last.rares.length)) ui.picking = null;
 
 		const looked = ui.picking && last.rares.find(r => r.key === ui.look);
-		lookUp(nameless.concat(camping.map(c => data.chars[c.key].spot).filter(Boolean).map(s => (C.findRare(last.rares, s) || s).npc), looked ? looked.npc : []));
+		lookUp(nameless.concat(camping.map(c => data.chars[c.key].spot).filter(Boolean).map(s => (C.findRare(last.rares, s) || s).npc), looked ? looked.npc : [], unknownNearby(camping)));
 
 		const noRares = last.rares.length ? '' : `<div class="empty"><h2>No rares yet</h2><p>Rares appear here after an item scan: in game, open the ` +
 			`addon's window (minimap button) and press <b>Scan items</b>, or type <code>/gah scanitems</code>. When it finishes, log out or ` +
 			`<code>/reload</code> so the game saves it.</p></div>`;
-		const parked = camping.filter(c => C.status(c, data.chars[c.key].spot, last.rares, zones) === 'parked').length;
+		const parked = camping.filter(c => C.status(last, c, data.chars[c.key].spot) === 'parked').length;
 		return `<div class="cp"><div class="cp-line cp-top"><select id="cp-add"><option value="">Add a Camping character…</option>` +
 			free.map(c => `<option value="${esc(c.key)}">${esc(c.name)} (level ${esc(c.level == null ? '?' : c.level)} ${esc(c.raw && c.raw.class)}, ${esc(c.faction)})</option>`).join('') + `</select>` +
 			`<span class="cp-dim">${camping.length ? `${camping.length} camping, ${parked} parked. ` : ''}Log a character out in its rare's zone and it shows as parked.</span>` +
 			(camping.length > 1 ? `<span class="cp-acts"><button data-cp-all="fold">Collapse all</button><button data-cp-all="unfold">Expand all</button></span>` : '') + `</div>` +
+			(camping.length ? marginsHtml() : '') +
 			(disk.error ? `<p class="error">${esc(disk.error)}</p>` : '') +
 			(lookupError ? `<p class="cp-hint">Couldn't look up every rare's level and map (${esc(lookupError)}). <button data-cp-retry>Try again</button></p>` : '') +
 			(HV().scanHintHtml ? HV().scanHintHtml(model) : '') + noRares +
 			(camping.length ? camping.map(cardHtml).join('') : last.rares.length ? `<p class="cp-hint">No Camping characters yet. Add an alt you aren't levelling, then choose the rare it should wait for.</p>` : '') + `</div>`;
 	}
 
+	// WHAT: The rares to look up for an opened Recommended list: up to 40 without a level, once per opening.
+	// WHY:  Without a level a rare can't be recommended. 40 is one request to serve.py; the rest is issue #28's slow
+	//       lookup in the background, so one click never sends hundreds of questions to Wowhead.
+	function unknownNearby(camping) {
+		const ch = ui.fetch && ui.recommend && camping.find(c => c.key === ui.picking);
+		if (!ch) return [];
+		ui.fetch = false;
+		return C.reachable(last, ch).rares.map(r => r.npc).filter(n => n && !HV().npcInfo(n)).slice(0, 40);
+	}
+
+	// WHAT: The two level limits behind "easy to kill". WHY: PRD-004: the player can loosen or tighten them.
+	function marginsHtml() {
+		const box = kind => `<input type="number" min="0" max="60" id="cp-margin-${kind}" data-cp-margin="${kind}" value="${data.margins[kind]}">`;
+		return `<div class="cp-line cp-margins cp-dim">Easy to kill means at least ${box('normal')} levels below the character for a rare, ${box('elite')} for an elite.</div>`;
+	}
+
 	// WHAT: Remembers the caret and the list's scroll position before the page is replaced; afterRender puts them back.
 	// WHY:  A new save or a finished lookup redraws the page, which must not interrupt typing.
-	let focus = null;
+	let focus = null, marginFocus = null;
 	function noteFocus() {
+		// WHAT: Also a level limit box. WHY: Each step with the arrow keys redraws the page.
+		const on = document.activeElement;
+		marginFocus = on && on.dataset && on.dataset.cpMargin ? on.id : null;
 		const box = document.getElementById('cp-find'), hits = document.getElementById('cp-hits');
 		focus = box ? { typing: document.activeElement === box, caret: box.selectionStart, scroll: hits ? hits.scrollTop : 0 } : null;
 	}
 	function afterRender() {
+		if (marginFocus && document.getElementById(marginFocus)) document.getElementById(marginFocus).focus();
 		const box = document.getElementById('cp-find'), hits = document.getElementById('cp-hits');
 		if (!box) return;
 		if (focus && hits) hits.scrollTop = focus.scroll;
@@ -209,9 +245,9 @@
 
 	// WHAT: Opens the rare list for a character (null closes it). Its card stays unfolded afterwards.
 	// WHY:  Right after assigning, the player wants the map and /way line.
-	function pick(key) {
+	function pick(key, recommend) {
 		if (key) ui.unfolded.add(key);
-		Object.assign(ui, { picking: key, find: '', look: null });
+		Object.assign(ui, { picking: key, recommend: !!recommend, fetch: !!recommend, find: '', look: null });
 	}
 
 	// WHAT: Every button on the page. WHY: The page's HTML is replaced on each redraw, so app.js passes all clicks here.
@@ -232,9 +268,10 @@
 		if ((b = at('stop'))) { ui.unfolded.delete(b.dataset.cpStop); keep(C.unflag(data, b.dataset.cpStop)); return true; }
 		if ((b = at('clear'))) { keep(C.clearSpot(data, b.dataset.cpClear)); return true; }
 		if ((b = at('pick'))) { pick(b.dataset.cpPick); return true; }
+		if ((b = at('recommend'))) { pick(b.dataset.cpRecommend, true); return true; }
 		if (at('cancel')) { pick(null); return true; }
 		if ((b = at('look'))) { ui.look = b.dataset.cpLook; return true; }
-		if (at('retry')) { asked.clear(); lookupError = null; return true; }
+		if (at('retry')) { asked.clear(); lookupError = null; ui.fetch = ui.recommend; return true; }
 		if ((b = at('assign'))) {
 			const rare = last && last.rares.find(r => r.key === b.dataset.cpAssign);
 			if (rare && ui.picking) { keep(C.assign(data, ui.picking, rare)); pick(null); }
@@ -242,11 +279,13 @@
 		}
 		return false;
 	}
-	// WHAT: "Add a Camping character": flags it and opens its rare list, the next thing to do.
+	// WHAT: "Add a Camping character": flags it and opens its recommended rares, the next thing to do. Also a changed
+	//       level limit; a value that makes no sense is put back by the redraw.
 	function handleChange(target) {
+		if (target.dataset && target.dataset.cpMargin) { keep(C.setMargin(data, target.dataset.cpMargin, target.value === '' ? NaN : Number(target.value))); return true; }
 		if (target.id !== 'cp-add' || !target.value) return false;
 		keep(C.flag(data, target.value));
-		pick(target.value);
+		pick(target.value, true);
 		return true;
 	}
 	// WHAT: Typing in the search redraws only the results. WHY: The box keeps its focus and caret.
