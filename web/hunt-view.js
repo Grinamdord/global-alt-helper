@@ -262,5 +262,10 @@
 
 	if (typeof window !== 'undefined') window.addEventListener('resize', place);
 	const isOpen = () => st.open;
-	root.AttHuntView = { markerHtml, open, close, isOpen, sync, handleClick, zoneRows };
+	// WHAT: The spawn map with its /way line, the lookup behind it and the scan hint, shared with the Camping page
+	//       (camping-view.js). handleClick above answers its Copy button and map clicks too, on every page.
+	// WHY:  One map, one lookup cache: a rare opened here is already known there (PRD-004).
+	const npcInfo = npc => npcMaps[npc] || null;
+	const lookupNpcs = ids => lookup('/api/npc-map', ids, npcMaps);
+	root.AttHuntView = { markerHtml, open, close, isOpen, sync, handleClick, zoneRows, mapHtml, npcInfo, lookupNpcs, scanHintHtml, qColor };
 })(typeof window !== 'undefined' ? window : globalThis);

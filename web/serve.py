@@ -68,10 +68,13 @@ ACCURACY_PATH = os.path.join(DATA_DIR, "estimate-accuracy.json")
 # WHY:  PRD-003 issue #20: kept with the dashboard's other choices so it survives a reload and a browser change; the
 #       game's saved file is never written.
 DELETED_SAVES_PATH = os.path.join(DATA_DIR, "deleted-saves.json")
+# WHAT: The Camping page's choices (camping-view.js): which characters camp, and at which rare.
+# WHY:  PRD-004: set once, so they must survive a reload and clearing browser data.
+CAMPING_PATH = os.path.join(DATA_DIR, "camping.json")
 # WHAT: Every JSON file the dashboard may read and write, by route. WHY: One shared, guarded read/write path.
 STORES = {"/api/plans": PLANS_PATH, "/api/crafts": CRAFTS_PATH, "/api/storage": STORAGE_PATH,
           "/api/forgotten": FORGOTTEN_PATH, "/api/reported": REPORTED_PATH, "/api/accuracy": ACCURACY_PATH,
-          "/api/deleted-saves": DELETED_SAVES_PATH}
+          "/api/deleted-saves": DELETED_SAVES_PATH, "/api/camping": CAMPING_PATH}
 
 # WHAT: Battle.net API access for character renders: credentials file (you create it) and an answer cache.
 # WHY:  Blizzard's character-media endpoint returns the render/portrait images its armory shows (regenerated at every

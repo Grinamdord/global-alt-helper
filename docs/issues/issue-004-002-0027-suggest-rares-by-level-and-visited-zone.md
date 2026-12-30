@@ -20,3 +20,6 @@
 
 ## Working Log
 <!-- address-issue appends timestamped entries here -->
+
+### 2026-12-30 — Request from the user while testing #26
+The user wants the suggestions behind a "Recommend" button on a character's card on the Camping page. Not built in #26.

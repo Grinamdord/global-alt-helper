@@ -799,3 +799,37 @@ body.v3-open #content { margin-right: 380px; }
 .v3-spin { width: 34px; height: 34px; border: 3px solid var(--line); border-top-color: var(--accent); border-radius: 50%;
 	animation: v3spin .8s linear infinite; }
 @keyframes v3spin { to { transform: rotate(360deg); } }
+
+/* ---------- Camping view (camping-view.js) ---------- */
+/* WHAT: A card per Camping character; each line wraps on a narrow window. The map and drops reuse the hunting panel's
+         .hp- styles. WHY: The page has room for the drops and the map side by side; the panel doesn't. */
+.cp { padding: 14px 20px; max-width: 1100px; }
+.cp-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.cp-top { margin-bottom: 12px; }
+.cp-dim, .cp-hint { color: var(--muted); }
+.cp-card { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 10px 14px; margin-bottom: 10px; }
+.cp-card > .cp-line + .cp-line { margin-top: 8px; }
+.cp-name { font-size: 15px; font-weight: 600; }
+.cp-state { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 9px; background: #3a2d14; color: #f1c96b; }
+.cp-state.parked { background: #17361f; color: #7fdc97; }
+.cp-stop, .cp-acts, .cp-go { margin-left: auto; }
+.cp-acts { display: flex; gap: 6px; }
+.cp-card button { padding: 3px 9px; font-size: 12px; }
+.cp-warn { color: #f1c96b; margin: 6px 0 0; }
+.cp-rare { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 400px); gap: 0 24px; margin: 8px 0 0; padding-bottom: 0; border: 0; }
+.cp-pick { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 0 20px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.cp-pick input { flex: 1; min-width: 0; background: var(--header); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 5px 8px; font: inherit; }
+/* WHAT: Drops above the map inside the picker. WHY: The search list already takes a column. */
+.cp-pick .cp-rare { grid-template-columns: minmax(0, 420px); }
+.cp-hits { max-height: 420px; overflow-y: auto; margin-top: 8px; }
+.cp-card .cp-hit { display: block; width: 100%; text-align: left; margin-bottom: 3px; padding: 5px 8px; }
+.cp-hit span { display: block; color: var(--muted); font-size: 11px; }
+.cp-hit.on { border-color: var(--accent); }
+/* WHAT: A folded card: the whole line is the button that unfolds it. */
+.cp-card.folded { padding: 0; margin-bottom: 4px; }
+.cp-card .cp-fold { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 0; border: 0; background: none; font-size: 13px; text-align: left; }
+.cp-card.folded .cp-fold { width: 100%; padding: 7px 14px; }
+.cp-card.folded:hover { border-color: var(--accent); }
+.cp-caret { color: var(--muted); width: 10px; }
+.cp-mark { color: #f1c96b; }
+@media (max-width: 800px) { .cp-pick, .cp-rare { grid-template-columns: minmax(0, 1fr); } }

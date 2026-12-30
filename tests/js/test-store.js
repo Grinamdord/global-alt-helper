@@ -127,7 +127,7 @@ const saved = (s, body) => new Promise(r => s.save(body, r));
 	require('../../web/storage.js');
 	require('../../web/storage-view.js');
 	require('../../web/talents-view.js');
-	const D = require('../../web/deleted-saves.js'), F = require('../../web/forget.js'), R = require('../../web/reported.js'), C = require('../../web/crafting-view.js'), A = require('../../web/accuracy.js');
+	const D = require('../../web/deleted-saves.js'), F = require('../../web/forget.js'), R = require('../../web/reported.js'), C = require('../../web/crafting-view.js'), A = require('../../web/accuracy.js'), P = require('../../web/camping-view.js');
 	const T = globalThis.AttTalentView, G = globalThis.AttStorageView;
 	const estimated = [{ key: 'A-R', raw: { lastUpdated: 5, missing: { z: { 1: '0,q:7' } }, global: { progress: 1, total: 2 } }, estimate: { estimable: true, overall: 1, collectedKeys: ['q:7'], breakdown: { Quests: 1 }, rows: {}, rowKinds: {} } }];
 	// WHAT: [name, module, address, a change by the player]. The change must reach the file after server trouble.
@@ -138,6 +138,7 @@ const saved = (s, body) => new Promise(r => s.save(body, r));
 		['crafting picks', C, '/api/crafts', () => C.handleChange(click('', {}, { id: 'cr-gather', checked: true, matches: () => false }))],
 		['storage rules', G, '/api/storage', null],
 		['talent plans', T, '/api/plans', null],
+		['camping characters', P, '/api/camping', () => P.handleChange({ id: 'cp-add', value: 'A-R' })],
 		['accuracy record', A, '/api/accuracy', () => A.update('retail', estimated)],
 	];
 	reset();
@@ -152,7 +153,7 @@ const saved = (s, body) => new Promise(r => s.save(body, r));
 		// WHAT: The two without a change made here only have to load. WHY: Their edits need a whole page; the store is the same.
 		eq(name + (change ? ': the choice reaches the file on the next load' : ': loads'), change ? !!server.files[api] : true, true);
 	}
-	eq('contents reached the file', [server.files['/api/crafts'].mode, Object.keys(server.files['/api/deleted-saves'].tabs.retail), Object.keys(server.files['/api/reported'].items), Object.keys(server.files['/api/forgotten'].keys)], ['gather', ['A-R'], ['77'], ['A-R']]);
+	eq('contents reached the file', [server.files['/api/crafts'].mode, Object.keys(server.files['/api/deleted-saves'].tabs.retail), Object.keys(server.files['/api/reported'].items), Object.keys(server.files['/api/forgotten'].keys), server.files['/api/camping']], ['gather', ['A-R'], ['77'], ['A-R'], { chars: { 'A-R': { spot: null } } }]);
 	console.log(`${pass} passed, ${fail} failed`);
 	process.exit(fail ? 1 : 0);
 })().catch(e => { console.log('ERROR', e && e.stack || e); process.exit(1); });

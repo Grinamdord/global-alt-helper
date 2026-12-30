@@ -932,6 +932,8 @@
 		const hasItems = !!(base && base.itemDB);
 		const views = [['table', 'Table'], ['history', 'History']].concat(tabId === 'forever' ? [['talents', 'Talents']] : [])
 			.concat(tabId === 'forever' || hasCrafters ? [['crafting', 'Crafting'], ['storage', 'Storage']] : [])
+			// WHAT: Camping view only on Forever. WHY: PRD-004: rares there drop gear worth selling; Retail is out of scope.
+			.concat(tabId === 'forever' ? [['camping', 'Camping']] : [])
 			.concat(tabId === 'forever' || hasItems ? [['sets', 'Sets'], ['weapons', 'Weapons']] : []);
 		const savedView = localStorage.getItem('attsum.view.' + tabId);
 		const view = views.some(([v]) => v === savedView) ? savedView : 'table';
@@ -1025,6 +1027,11 @@
 			content.model = null;
 			// WHAT: Kept for the "Copy for game" click, which builds the text from the current data.
 			content.storageModel = model;
+		} else if (model && view === 'camping') {
+			// WHAT: Camping view (camping-view.js): alts and the rare each one waits for.
+			content.innerHTML = AttCampingView.html(model);
+			AttCampingView.afterRender();
+			content.model = null;
 		} else if (model && view === 'crafting') {
 			// WHAT: Crafting view (crafting-view.js): ticked crafts → mail list. Shown even with no dashboard characters,
 			//       since a crafter or bank alt may be all that's saved.
@@ -1172,6 +1179,7 @@
 		if (window.AttDeletedSaves && AttDeletedSaves.handleClick(ev.target, state.active)) { render(); return; }
 		if (AttTalentView.handleClick(ev.target, ev)) { render(); return; }
 		if (AttCraftView.handleClick(ev.target)) { render(); return; }
+		if (AttCampingView.handleClick(ev.target)) { render(); return; }
 		if (window.AttStorageView && AttStorageView.handleClick(ev.target, document.getElementById('content').storageModel)) { render(); return; }
 		if (AttSetsView.handleClick(ev.target, state.active)) { render(); return; }
 		if (AttWeaponsView.handleClick(ev.target, state.active)) { render(); return; }
@@ -1219,6 +1227,7 @@
 		}
 		if (AttTalentView.handleChange(ev.target)) { render(); return; }
 		if (AttCraftView.handleChange(ev.target)) { render(); return; }
+		if (AttCampingView.handleChange(ev.target)) { render(); return; }
 		if (window.AttStorageView && AttStorageView.handleChange(ev.target)) { render(); return; }
 		if (AttSetsView.handleChange(ev.target, state.active)) { render(); return; }
 		if (AttWeaponsView.handleChange(ev.target, state.active)) { render(); return; }
@@ -1235,7 +1244,7 @@
 
 	// WHAT: Talents editor: typing a build name, and right-click to remove a talent's last point.
 	document.addEventListener('input', ev => {
-		AttTalentView.handleInput(ev.target); AttCraftView.handleInput(ev.target); AttSetsView.handleInput(ev.target, state.active);
+		AttTalentView.handleInput(ev.target); AttCraftView.handleInput(ev.target); AttSetsView.handleInput(ev.target, state.active); AttCampingView.handleInput(ev.target);
 		// WHAT: Search box in the missing-things panel (missing-view.js).
 		if (window.AttMissView) AttMissView.handleInput(ev.target);
 		// WHAT: The Weapons search's first keystroke re-renders (the page shows one batch until a search needs them all);
@@ -1306,7 +1315,7 @@
 	// WHY:  One list for all three ways the page starts, so a new one can't be missing from one of them. The accuracy
 	//       record gets no redraw: it changes after every model build, not by a click.
 	async function initStores(server) {
-		for (const view of [window.AttTalentView, window.AttCraftView, window.AttStorageView, window.AttForget, window.AttDeletedSaves, window.AttReported]) {
+		for (const view of [window.AttTalentView, window.AttCraftView, window.AttStorageView, window.AttForget, window.AttDeletedSaves, window.AttReported, window.AttCampingView]) {
 			if (view) await view.init(render, server);
 		}
 		if (window.AttAccuracy) await AttAccuracy.init(null, server);
