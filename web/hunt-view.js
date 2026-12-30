@@ -131,10 +131,11 @@
 		const way = `/way ${c[0]} ${c[1]} ${g.mob || m.name}`;
 		const z = zoomFor(m.coords);
 		// WHAT: The map is zoomed in on the spawns; a click shows the whole zone and back (see handleClick).
-		return info + `<div class="hp-mapbox" data-hunt-zoom title="Click to show the whole zone / zoom back in">` +
+		// WHY:  The /way line sits above the map so it's in reach without scrolling past the image (user request, 2026-12-30).
+		return info + `<div class="hp-way"><code>${esc(way)}</code><button data-hunt-copy="${esc(way)}" title="Copy, then paste it into WoW chat (needs TomTom; works while you're in the zone)">Copy</button></div>` +
+			`<div class="hp-mapbox" data-hunt-zoom title="Click to show the whole zone / zoom back in">` +
 			`<div class="hp-mapin" style="${z.style}" data-zoom-style="${z.style}"><img src="/wmap/${img}" alt="Spawn map" loading="lazy" ` +
-			`onerror="if(!this.dataset.f){this.dataset.f=1;this.src='/wmap/${m.zone}.jpg'}">${dots}</div></div>` +
-			`<div class="hp-way"><code>${esc(way)}</code><button data-hunt-copy="${esc(way)}" title="Copy, then paste it into WoW chat (needs TomTom; works while you're in the zone)">Copy</button></div>`;
+			`onerror="if(!this.dataset.f){this.dataset.f=1;this.src='/wmap/${m.zone}.jpg'}">${dots}</div></div>`;
 	}
 
 	// WHAT: The date kill counting began, for hovers ("since 12/5/2026"); "the update" before any kill is saved.
