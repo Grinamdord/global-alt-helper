@@ -1,9 +1,9 @@
-# Issue #0024: Retail: quitting the game saves fewer collected things than /reload
+# Issue #0025: Retail: quitting the game saves fewer collected things than /reload
 
 **Status:** open
 **Type:** HITL
 **PRD:** N/A
-**GitHub:** https://github.com/Grinamdord/global-alt-helper/issues/24
+**GitHub:** https://github.com/Grinamdord/global-alt-helper/issues/25
 
 ## Acceptance Criteria
 - [ ] The things that lose their collected state on a quit are identified by type and name, and the cause is shown by a repeated in-game test.
