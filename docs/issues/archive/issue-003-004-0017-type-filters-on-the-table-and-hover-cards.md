@@ -1,6 +1,6 @@
 # Issue #17: Type filters on the Table and hover cards
 
-**Status:** open
+**Status:** closed
 **Type:** AFK
 **PRD:** [PRD-003](docs/prd/PRD-003-filter-bar-and-account-mode.md)
 **PRD Issue #:** 004
