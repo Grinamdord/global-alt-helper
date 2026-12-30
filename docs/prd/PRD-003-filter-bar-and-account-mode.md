@@ -240,7 +240,7 @@ It ships in two releases:
 | ✅ | 001 | [#14](https://github.com/Grinamdord/global-alt-helper/issues/14) | Filter bar with expansions | — |
 | ✅ | 002 | [#15](https://github.com/Grinamdord/global-alt-helper/issues/15) | Thing types and a type filter for the missing panel | [#14](https://github.com/Grinamdord/global-alt-helper/issues/14) |
 | ✅ | 003 | [#16](https://github.com/Grinamdord/global-alt-helper/issues/16) | Count collected/total per thing type at logout | [#15](https://github.com/Grinamdord/global-alt-helper/issues/15) |
-| ⬜ | 004 | [#17](https://github.com/Grinamdord/global-alt-helper/issues/17) | Type filters on the Table and hover cards | [#16](https://github.com/Grinamdord/global-alt-helper/issues/16) |
+| ✅ | 004 | [#17](https://github.com/Grinamdord/global-alt-helper/issues/17) | Type filters on the Table and hover cards | [#16](https://github.com/Grinamdord/global-alt-helper/issues/16) |
 | ⬜ | 005 | [#18](https://github.com/Grinamdord/global-alt-helper/issues/18) | Per-type counts, ATT mode and expansion filters in History saves | [#17](https://github.com/Grinamdord/global-alt-helper/issues/17) |
 | ⬜ | 006 | [#19](https://github.com/Grinamdord/global-alt-helper/issues/19) | Account record and Solo \| Account switch | [#18](https://github.com/Grinamdord/global-alt-helper/issues/18) |
 | ✅ | 007 | [#20](https://github.com/Grinamdord/global-alt-helper/issues/20) | Delete History saves on the dashboard | — |

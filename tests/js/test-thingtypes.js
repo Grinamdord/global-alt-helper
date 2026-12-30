@@ -26,7 +26,17 @@ eq('broken entries are skipped', codes('bad;1,x;:5;2,toy:7'), ['toy']);
 eq('empty list', codes(undefined), []);
 
 const recs = [{ missing: { z: { 1: '0,c:1;0,q:2' }, p: { 171: '0,r:3' }, o: '0,azeriteessenceID:4' } }, { missing: { i: { 5: '0,m:6' } } }, {}, null];
-eq('types present, in ATT\'s order, without the outside list', T.typesIn(recs), ['Mounts', 'Achievements', 'Quests', 'Recipes']);
+eq('types present, in ATT\'s order, outside list included (issue #17)', T.typesIn(recs), ['Mounts', 'Achievements', 'Quests', 'Recipes', 'Azerite Essences']);
+eq('a completed type, only in the counts, is offered too', T.typesIn([{ missing: { z: { 1: '0,q:2' } }, types: { all: 'q=1/2,toy=3/3' } }]), ['Toys', 'Quests']);
+// WHAT: Saved counts (MissingList.lua EncodeCounts' format) read back; no counts is null, not zeros.
+{
+	const types = { all: 'q=5/12,v=3/80,c=1/2', z: '1:q=5/10;2:v=1/4,?=0/1', i: '50:v=2/70' };
+	const c = T.countsOf(types);
+	eq('counts: overall and rows', [c.all, c.z.get('1'), c.z.get('2'), c.i.get('50'), c.p.size], [{ q: [5, 12], v: [3, 80], c: [1, 2] }, { q: [5, 10] }, { v: [1, 4], '?': [0, 1] }, { v: [2, 70] }, 0]);
+	eq('counts: remembered per table', T.countsOf(types) === c, true);
+	eq('counts: none saved', [T.countsOf(undefined), T.countsOf({})], [null, null]);
+	eq('ticked sum: criteria go with Achievements, ? is Other', [T.sumTicked(c.all, ['Achievements']), T.sumTicked(c.z.get('2'), ['Other'])], [{ progress: 8, total: 92 }, { progress: 1, total: 4 }]);
+}
 eq('no lists', T.typesIn([{}]), []);
 eq('remembered per table', T._t.codesOf(recs[0].missing) === T._t.codesOf(recs[0].missing), true);
 

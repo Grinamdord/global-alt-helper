@@ -449,17 +449,26 @@
 	//       with a small "≈", so an estimate is never mistaken for ATT's own count (PRD-001 story 2).
 	const estCls = c => (c && c.est ? ' est' : '');
 
+	// WHAT: Why a character shows "—" while a type filter is on (issue #17's wording).
+	const NO_TYPES = 'Log in once with GAH 0.6 to filter this character by type';
+	// WHAT: The line a sum's hover text gets when some characters have no counts per type (model.js sumCells `skipped`).
+	// WHY:  Otherwise "All characters" would look complete while it covers only those that have logged in since 0.6.
+	const skippedTip = c => (c && c.skipped ? `\n${c.skipped} character${c.skipped === 1 ? '' : 's'} not counted: log in once with GAH 0.6 to filter by type` : '');
+
 	// WHAT: Renders one percentage cell (heat-mapped), or "—" when nothing is collectible.
 	// WHAT: `attrs` = extra attributes, e.g. missing-view.js's click target (data-miss...) on single-character boxes.
 	function pctCell(c, extraClass, extraHtml, attrs) {
 		const cls = (extraClass ? ' ' + extraClass : '') + (attrs ? ' miss-click' : '') + estCls(c);
 		attrs = attrs || '';
+		// WHAT: No counts per type in this character's save, under a type filter: a plain "—" with the reason, no heat colour.
+		// WHY:  PRD-003 story 24: unknown must not look like the coloured "nothing to collect". Its missing list still opens.
+		if (c && c.noTypes) return `<td class="pct na notypes${cls}" title="${esc(NO_TYPES)}${attrs ? ' — click for the list' : ''}"${attrs}>—${extraHtml || ''}</td>`;
 		// WHAT: Nothing collectible for this character (0/0): green cell with "—" and a 0/0 tooltip.
 		// WHY:  User preference: "nothing to collect" reads as done, not as missing data (e.g. Blackrock Mountain for a
 		//       Mage/Warlock, Undercity for Alliance). Profession cells don't use this (empty there = no profession).
 		if (!c || c.percent == null) return `<td class="pct none${(extraClass ? ' ' + extraClass : '')}" style="background:${heat(100)}" title="0 / 0 — nothing to collect">—</td>`;
 		// WHAT: Estimated cells explain themselves in the hover text (estTip); scanned ones show "progress / total".
-		const tip = c.est ? estTip(c) : `${c.progress} / ${c.total}`;
+		const tip = (c.est ? estTip(c) : `${c.progress} / ${c.total}`) + skippedTip(c);
 		return `<td class="pct${cls}" style="background:${heat(c.percent)}" title="${esc(tip)}${attrs ? ' — click for the list' : ''}"${attrs}>${fmtPct(c.percent)}${extraHtml || ''}</td>`;
 	}
 
@@ -479,13 +488,14 @@
 			? `<span class="rank"><span class="cur">${esc(c.rank)}</span><span class="sep">/</span><span class="max">${esc(c.maxRank != null ? c.maxRank : '?')}</span></span>`
 			: `<span class="rank"></span>`;
 		const rankText = c.rank != null ? `${c.rank} / ${c.maxRank != null ? c.maxRank : '? (cap not recorded yet)'}` : null;
-		const pct = c.percent != null ? `<span class="p">${fmtPct(c.percent)}</span>` : '';
+		// WHAT: Without counts per type under a type filter: "—" instead of the %; icon and skill level stay.
+		const pct = c.noTypes ? '<span class="p">—</span>' : c.percent != null ? `<span class="p">${fmtPct(c.percent)}</span>` : '';
 		const style = c.percent != null ? ` style="background:${heat(c.percent)};color:#101215"` : '';
 		// WHAT: Hover text: skill level, then collected recipes/items out of total (what the colour and % show).
 		// WHY:  User wants the recipe count on hover; the cell itself shows level + % to stay compact.
 		const tip = `${c.name}` +
 			(rankText ? `\nSkill: ${rankText}` : '') +
-			`\nCollected (recipes etc.): ${c.progress} / ${c.total}` + (c.percent != null ? ` (${fmtPct(c.percent)})` : '') +
+			(c.noTypes ? `\n${NO_TYPES}` : `\nCollected (recipes etc.): ${c.progress} / ${c.total}`) + (c.percent != null ? ` (${fmtPct(c.percent)})` : '') +
 			// WHAT: The estimate's saved number and gain (estTip), when this cell is estimated.
 			(c.est ? '\n' + estTip(c) : '') +
 			(attrs ? '\nClick for the list' : '');
@@ -497,21 +507,9 @@
 			`${rank}${pct || '<span class="p"></span>'}</div></td>`;
 	}
 
-	// WHAT: Adds cells together (Σprogress / Σtotal), same weighting as the model's totals; null when nothing to collect.
-	// WHY:  A collapsed race column shows the race's combined progress for each row.
-	// WHAT: The sum is marked estimated (`est` with the summed saved progress and gain) when any part is, like model.js.
-	// WHY:  A collapsed race holding an estimated alt must look estimated too.
-	function sumCells(cells) {
-		let p = 0, t = 0, gain = 0, est = false;
-		for (const c of cells) if (c && c.total) {
-			p += c.progress; t += c.total;
-			if (c.est) { est = true; gain += c.est.gain; }
-		}
-		if (!(t > 0)) return null;
-		const out = { progress: p, total: t, percent: AttModel.percent(p, t) };
-		if (est) out.est = { saved: p - gain, gain };
-		return out;
-	}
+	// WHAT: Adds cells together for a collapsed race column: the model's own rule (model.js sumCells).
+	// WHY:  Estimates and characters without counts per type must look the same in a race column as in "All characters".
+	const sumCells = cells => AttModel.sumCells(cells);
 
 	// WHAT: Small trend chart for the hover card: overall % over time (x = real save times), in the class colour,
 	//       with axes: y labelled at its bottom and top (%), x labelled at its start and end (date, or time of day
@@ -647,10 +645,16 @@
 			const bar = r && !r.max ? `<span class="rbar"><i style="width:${r.capPct.toFixed(1)}%"></i></span>` : '';
 			return `<th class="char${rs}" style="color:${esc(ch.color)}" data-char="${col.idx}">${stale}${olderMark}${estMark}${esc(ch.name)}${warn}${bar}</th>`;
 		}).join('');
+		// WHAT: One cell of the overall row: %, or "—" with why there is none: no counts per type, nothing ticked, no scan.
+		// WHY:  Story 25: the header's "—" explains itself like the boxes below it.
+		const totalCell = (c, cls) => (c && !c.noTypes
+			? `<th class="pct${cls}${estCls(c)}" style="background:${heat(c.percent)};color:#101215" title="${esc((c.est ? estTip(c) : `${c.progress} / ${c.total}`) + skippedTip(c))}">${fmtPct(c.percent)}</th>`
+			: `<th class="na${cls}" title="${esc(c ? NO_TYPES : fm.active ? 'Nothing to count with this filter' : 'Not scanned yet')}">—</th>`);
+		const fm = model.filter || {};
 		const totals = model.columns.map(col => {
 			const cls = col.raceStart ? ' race-start' : '';
 			const c = col.kind === 'race' ? sumCells(col.idxs.map(i => model.totalRow.cells[i])) : model.totalRow.cells[col.idx];
-			return c ? `<th class="pct${cls}${estCls(c)}" style="background:${heat(c.percent)};color:#101215" title="${esc(c.est ? estTip(c) : `${c.progress} / ${c.total}`)}">${fmtPct(c.percent)}</th>` : `<th class="na${cls}" title="Not scanned yet">—</th>`;
+			return totalCell(c, cls);
 		}).join('');
 		const allTotal = model.totalRow.total;
 		// WHAT: Gold across all shown characters, in the "All characters" header, as "1g 23s 45c" (leading zero units dropped).
@@ -679,10 +683,10 @@
 			`<tr class="names">${names}</tr>` +
 			// WHAT: "Total of shown rows" while the Filter bar filters (filter.js). WHY: PRD-003 story 12: a filtered
 			//       overall must never be taken for ATT's own number.
-			(model.filter && model.filter.active
-				? `<tr class="totals"><th class="label" title="Filter on: each overall is the total of the rows shown (plus Outside any expansion / Professions when ticked), not ATT's own number">Total of shown rows</th>`
+			(fm.active
+				? `<tr class="totals"><th class="label" title="${esc(filterText(fm))}">${esc(AttFilter.overallLabel(fm))}</th>`
 				: `<tr class="totals"><th class="label">Total (ATT overall)</th>`) +
-			(allTotal ? `<th class="pct all-col${estCls(allTotal)}" style="background:${heat(allTotal.percent)};color:#101215" title="${esc(allTotal.est ? estTip(allTotal) : `${allTotal.progress} / ${allTotal.total}`)}">${fmtPct(allTotal.percent)}</th>` : '<th class="na all-col">—</th>') +
+			totalCell(allTotal, ' all-col') +
 			`${totals}</tr></thead>`;
 
 		// WHAT: Body: section header → (group header → rows)* or plain rows.
@@ -774,7 +778,9 @@
 				(ch.stale.blocked ? `<br><span class="warn">Can't estimate: ${esc(ch.stale.blocked.text)}</span>` : '') +
 				(older ? '<br>' + older : '');
 		}
-		if (ch.global && ch.global.est) return 'Estimated from other characters\' collections (no login needed)' + (older ? '<br>' + older : '');
+		// WHAT: ATT's own overall when a filter replaced ch.global. WHY: Whether a login is needed doesn't depend on the filter.
+		const overall = ch.filtered ? ch.attGlobal : ch.global;
+		if (overall && overall.est) return 'Estimated from other characters\' collections (no login needed)' + (older ? '<br>' + older : '');
 		return older || 'Up to date';
 	}
 
@@ -785,9 +791,10 @@
 		// WHAT: "83.11% (1,234 / 1,485)" for an overall cell, '—' without one.
 		const fmtOverall = c => c ? `${fmtPct(c.percent)} (${c.progress.toLocaleString()} / ${c.total.toLocaleString()})` : '—';
 		const rows = [
-			// WHAT: Under a filter (filter.js ch.filtered) the overall is the total of the shown rows, followed by ATT's own.
+			// WHAT: Under a filter (filter.js ch.filtered = its label) the overall is the filtered one, or why there is none,
+			//       followed by ATT's own.
 			// WHY:  PRD-003 stories 4 / 12: the card shows the Table's filtered number under the Table's label.
-			[ch.filtered ? 'Total of shown rows' : 'Overall', fmtOverall(ch.global)],
+			[esc(ch.filtered || 'Overall'), ch.noTypes ? `— <span class="warn">${esc(NO_TYPES)}</span>` : fmtOverall(ch.global)],
 			...(ch.filtered ? [['ATT overall', `<span style="color:var(--muted)">${fmtOverall(ch.attGlobal)}</span>`]] : []),
 			// WHAT: Saved → estimated and what the gain is made of, when the column is estimated (model.js applyEstimates).
 			// WHY:  PRD-001 story 3: the player can tell why the numbers moved without a login.
@@ -809,8 +816,9 @@
 			['Deaths', esc(s.deaths != null ? s.deaths : '—')],
 			// WHAT: One number when equipped = overall (always the case on _forever_, computed from equipped gear).
 			['Item level', esc(s.itemLevel != null ? (s.itemLevelEquipped != null && s.itemLevelEquipped !== s.itemLevel ? `${s.itemLevelEquipped} equipped (${s.itemLevel} overall)` : s.itemLevel) : '—')],
-			['Zones at 100%', `${d.zonesComplete || 0} / ${d.zonesTotal || 0}`],
-			['Instances at 100%', `${d.instancesComplete || 0} / ${d.instancesTotal || 0}`],
+			// WHAT: "—" without counts per type (filter.js sets no stats then). WHY: "0 / 0" would read as a number.
+			['Zones at 100%', ch.noTypes ? '—' : `${d.zonesComplete || 0} / ${d.zonesTotal || 0}`],
+			['Instances at 100%', ch.noTypes ? '—' : `${d.instancesComplete || 0} / ${d.instancesTotal || 0}`],
 			['Closest zone', d.closestZone ? `${esc(d.closestZone.name)} (${fmtPct(d.closestZone.pct)})` : '—'],
 			['Furthest zone', d.furthestZone ? `${esc(d.furthestZone.name)} (${fmtPct(d.furthestZone.pct)})` : '—'],
 		];
@@ -826,8 +834,14 @@
 		// WHAT: Progress over time from the daily snapshots.
 		// WHY:  Gains in collected items (see trendOf); "since tracking began" also shows the % then and now.
 		const tr = ch.trend;
+		// WHAT: No progress lines or chart while a type filter is on (`byTypes`: filter.js set ch.typed or ch.noTypes).
+		// WHY:  History saves have no counts per type until issue #18; gains of every type beside filtered numbers would
+		//       mislead (user's choice, 2026-12-29).
+		const byTypes = !!(ch.typed || ch.noTypes);
 		const day = t => new Date(t).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
-		if (!tr) {
+		if (byTypes) {
+			// Nothing to add: see above.
+		} else if (!tr) {
 			rows.push(['Progress', '<span style="color:var(--muted)">No history yet — starts with the next save</span>']);
 		} else if (tr.points < 2) {
 			rows.push(['Progress', `<span style="color:var(--muted)">Tracking since ${esc(fmtDate(tr.first.t / 1000))}</span>`]);
@@ -845,7 +859,7 @@
 			`<div class="sub">${sub}${ch.realm ? ' · ' + esc(ch.realm) : ''} · ${esc(ch.faction)}</div>` +
 			`<table>${rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('')}</table>` +
 			// WHAT: Trend chart under the progress lines (see sparkline).
-			sparkline(ch.history, ch.color);
+			(byTypes ? '' : sparkline(ch.history, ch.color));
 	}
 
 	// WHAT: Small toolbar chip ("↻ 3 need a login") whose hover popover lists which characters need a login
@@ -905,19 +919,24 @@
 			`<span class="stale-pop older-pop"><b>Scanned with an older ATT than ${esc(newest)}; totals may be slightly off until a login:</b>${items}</span></span>`;
 	}
 
+	// WHAT: What the numbers mean under this filter (model.filter), for the bar's note and the overall row's hover text.
+	const filterText = fm => (fm.byRows
+		? `Filter on: each overall is the total of the shown rows${fm.byTypes ? ', ticked types only' : ''}, not ATT's own number`
+		: `Filter on: only the ticked types are counted, not ATT's own number`);
+
 	// WHAT: The Filter bar (filter.js) for a tab's model: one box per expansion in its rows, All / None, Outside any
 	//       expansion, Professions, and while a filter is on a "Filter on" note with Clear filters. '' without a model.
 	// WHY:  PRD-003 stories 1, 5-7, 10, 11: one bar per game tab that the Table, hover cards, missing panel and History
 	//       all follow. Boxes are inputs inside labels, so the whole name is clickable; app.js's change handler saves
-	//       the choice and redraws.
-	function filterBarHtml(model) {
+	//       the choice and redraws. `view` = the page it stands on: History says when it doesn't follow the types.
+	function filterBarHtml(model, view) {
 		const fm = model && model.filter;
 		if (!fm) return '';
 		const f = fm.filter;
 		const box = (attr, on, label, title) => `<label class="fb-box"${title ? ` title="${esc(title)}"` : ''}>` +
 			`<input type="checkbox" ${attr}${on ? ' checked' : ''}>${esc(label)}</label>`;
 		const keys = esc(JSON.stringify(fm.expansions.map(e => e.key)));
-		const typesOn = AttFilter.typesActive(f, fm.types);
+		const typesOn = fm.byTypes;
 		return `<div class="filterbar${fm.active ? ' on' : ''}"><span class="fb-title">Count</span>` +
 			fm.expansions.map(e => box(`data-filter-exp="${esc(e.key)}"`, !f.offExp.includes(e.key), e.name)).join('') +
 			// WHAT: All / None for the expansion boxes. WHY: Picking one expansion out of twelve shouldn't take eleven clicks.
@@ -926,13 +945,11 @@
 			box('data-filter-extra="outside"', f.outside, 'Outside any expansion', 'Things ATT counts in no zone, dungeon / raid or profession row: world drops, continent-wide things, ...') +
 			box('data-filter-extra="prof"', f.prof, 'Professions', 'Profession rows (they have no expansion)') +
 			typeToggleHtml(fm, typesOn) +
-			// WHAT: `fm.active` is about expansions / Outside / Professions; a type filter alone gets its own words.
-			// WHY:  With only types unticked the Table still shows ATT's own numbers, so "Filter on: each overall..." would be wrong.
+			// WHAT: On History a type filter gets its own words. WHY: Its saves have no counts per type until issue #18, so
+			//       the lines count every type, and the page must say so.
 			(fm.active
-				? `<span class="fb-on">Filter on: each overall is the total of the shown rows, not ATT's own number</span><button data-filter-clear>Clear filters</button>`
-				: typesOn
-					? `<span class="fb-on">Type filter on: applies to the missing lists only for now</span><button data-filter-clear>Clear filters</button>`
-					: `<span class="fb-hint">Everything ticked: ATT's own numbers</span>`) +
+				? `<span class="fb-on">${esc(view === 'history' && typesOn ? 'Type filter on: History still counts every type' : filterText(fm))}</span><button data-filter-clear>Clear filters</button>`
+				: `<span class="fb-hint">Everything ticked: ATT's own numbers</span>`) +
 			`</div>` + typeBarHtml(fm, box, typesOn);
 	}
 
@@ -940,42 +957,39 @@
 	// WHY:  Retail has 20 types; always showing them made the bar crowded (user, 2026-12-29), so they start folded.
 	const typesOpen = () => localStorage.getItem('attsum.filterTypesOpen') === '1';
 
-	// WHAT: The button that unfolds the Thing types: "Missing lists: all 20 types ▾", or "19 of 20 types" in amber while some
-	//       are unticked. '' when no character has lists.
-	// WHY:  Folded away, a type filter must still be visible, and the label says which part of the page it applies to.
+	// WHAT: The button that unfolds the Thing types: "Types: all 20 ▾", or "19 of 20" in amber while some are unticked.
+	//       '' when no character has lists or counts.
+	// WHY:  Folded away, a type filter must still be visible.
 	function typeToggleHtml(fm, on) {
 		const types = fm.types || [];
 		if (!types.length) return '';
 		const ticked = types.filter(t => !fm.filter.offTypes.includes(t)).length;
 		return `<span class="fb-sep"></span><button class="fb-toggle${on ? ' on' : ''}" data-filter-types-open aria-expanded="${typesOpen()}" ` +
-			`title="Choose the Thing types shown on the missing lists (click a box in the Table to open one)">` +
-			`Missing lists: ${on ? `${ticked} of ${types.length}` : `all ${types.length}`} types ${typesOpen() ? '▴' : '▾'}</button>`;
+			`title="Choose the Thing types to count and to show on the missing lists">` +
+			`Types: ${on ? `${ticked} of ${types.length}` : `all ${types.length}`} ${typesOpen() ? '▴' : '▾'}</button>`;
 	}
 
-	// WHAT: The unfolded row: one box per Thing type on the tab's missing lists (thing-types.js), All / None, and a note that
-	//       types only filter the missing lists; '' while folded. `box` = filterBarHtml's.
-	// WHY:  PRD-003 stories 17, 18, 22, 23 (issue #15): saves have no counts per type yet, so the row says plainly that the
-	//       Table and History don't follow it.
+	// WHAT: The unfolded row: one box per Thing type in the tab's data (thing-types.js), All / None; '' while folded.
+	//       `box` = filterBarHtml's.
+	// WHY:  PRD-003 stories 15-18, 22: the same boxes filter the Table, the hover cards and the missing lists.
 	function typeBarHtml(fm, box, on) {
 		const types = fm.types || [];
 		if (!types.length || !typesOpen()) return '';
 		const keys = esc(JSON.stringify(types));
 		return `<div class="filterbar fb-types${on ? ' on' : ''}">` +
 			types.map(t => box(`data-filter-type="${esc(t)}"`, !fm.filter.offTypes.includes(t), t)).join('') +
-			`<span class="seg fb-all"><a data-filter-types-all="${keys}" title="Tick every type">All</a><a data-filter-types-none="${keys}" title="Untick every type">None</a></span>` +
-			`<span class="fb-hint">Types apply to the missing lists only for now</span></div>`;
+			`<span class="seg fb-all"><a data-filter-types-all="${keys}" title="Tick every type">All</a><a data-filter-types-none="${keys}" title="Untick every type">None</a></span></div>`;
 	}
 
-	// WHAT: What a tab's saved filter leaves out, from its loaded data: 'numbers' (filter.js isActive), 'types' (only the
-	//       missing lists), or '' for nothing or no data.
+	// WHAT: Whether a tab's saved filter leaves anything out of its loaded data (false without data).
 	// WHY:  PRD-003 story 5: the tab button shows the filter on every view, including the tab not being looked at.
 	function tabFiltered(tabId) {
 		const d = state.tabs[tabId].data;
-		if (!d || !window.AttFilter) return '';
+		if (!d || !window.AttFilter) return false;
 		const f = getFilter(tabId), chars = Object.values(d.characters || {});
-		if (AttFilter.isActive(f, AttFilter.expansionsOf(AttFilter.rowIndex(chars, tabId)))) return 'numbers';
+		if (AttFilter.isActive(f, AttFilter.expansionsOf(AttFilter.rowIndex(chars, tabId)))) return true;
 		// WHAT: Look for the tab's types only when one is unticked. WHY: Reading every Retail list takes a moment the first time.
-		return f.offTypes.length && window.AttThingTypes && AttFilter.typesActive(f, AttThingTypes.typesIn(chars)) ? 'types' : '';
+		return f.offTypes.length > 0 && AttFilter.typesActive(f, AttThingTypes.typesIn(chars));
 	}
 
 	// WHAT: The data without this tab's deleted History saves (deleted-saves.js); unchanged without that module.
@@ -1001,16 +1015,14 @@
 		// WHY:  Every page of the tab then reads the same filtered numbers (PRD-003 story 4); the accuracy record keeps
 		//       comparing ATT's own numbers, which a view filter must not change.
 		if (model && window.AttFilter) AttFilter.apply(model, getFilter(tabId), tabId);
-		// WHAT: The Thing types on this tab's missing lists, for the Filter bar's second row (thing-types.js).
-		if (model && model.filter && window.AttThingTypes) model.filter.types = AttThingTypes.typesIn(model.chars.map(ch => ch.raw));
 
 		// WHAT: Toolbar: tabs, file info + controls, view switches.
 		// WHAT: A small "filtered" mark on a tab whose Filter bar leaves something out (PRD-003 story 5).
 		const tabs = TABS.map(x => {
 			// WHAT: The open tab reads its built model. WHY: That one leaves out forgotten characters, as the page does.
 			const mf = x.id === tabId && model ? model.filter : null;
-			const filtered = !mf ? tabFiltered(x.id) : mf.active ? 'numbers' : AttFilter.typesActive(mf.filter, mf.types) ? 'types' : '';
-			const mark = filtered ? `<span class="tab-filtered" title="${filtered === 'types' ? 'A type filter is on: the missing lists leave out some Thing types' : 'A filter is on: numbers are totals of the shown rows'}">filtered</span>` : '';
+			const filtered = mf ? mf.active : tabFiltered(x.id);
+			const mark = filtered ? `<span class="tab-filtered" title="A filter is on: the numbers are not ATT's own">filtered</span>` : '';
 			return `<button class="tab${x.id === tabId ? ' active' : ''}" data-tab="${x.id}">${esc(x.label)}${mark}</button>`;
 		}).join('');
 		const fileInfo = t.fileName ? `${esc(t.fileName)} · saved ${esc(new Date(t.lastModified).toLocaleString())}` : 'No file loaded';
@@ -1065,7 +1077,7 @@
 		if (linkbar) linkbar.innerHTML = linkBannerHtml() + updateBannerHtml();
 		// WHAT: The Filter bar on the Table and History views, the pages its numbers apply to; empty elsewhere.
 		const filterbar = document.getElementById('filterbar');
-		if (filterbar) filterbar.innerHTML = model && model.chars.length && (view === 'table' || view === 'history') ? filterBarHtml(model) : '';
+		if (filterbar) filterbar.innerHTML = model && model.chars.length && (view === 'table' || view === 'history') ? filterBarHtml(model, view) : '';
 
 		// WHAT: Content: table, or instructions / error.
 		const content = document.getElementById('content');

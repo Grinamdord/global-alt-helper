@@ -91,16 +91,25 @@
 	//       the summed saved progress and gain) when any part is.
 	// WHY:  Group subtotals and "all characters" totals are weighted by size, not averages of percentages. A sum that
 	//       includes an estimate is itself an estimate and must look like one (PRD-001 story 2).
+	//       Cells without counts per type (noTypesCell) add nothing; `skipped` says how many there were, and a sum of
+	//       nothing else is itself one. WHY: PRD-003 story 24: a sum must not pass for complete, nor "unknown" for "nothing".
 	function sumCells(cells) {
-		let p = 0, t = 0, gain = 0, est = false;
+		let p = 0, t = 0, gain = 0, est = false, skipped = 0;
 		for (const c of cells) if (c) {
+			if (c.noTypes) { skipped++; continue; }
 			p += c.progress; t += c.total;
 			if (c.est) { est = true; gain += c.est.gain; }
 		}
 		const out = cell(p, t);
-		if (out && est) out.est = { saved: p - gain, gain };
+		if (!out) return skipped ? noTypesCell() : null;
+		if (est) out.est = { saved: p - gain, gain };
+		if (skipped) out.skipped = skipped;
 		return out;
 	}
+
+	// WHAT: The cell of a character whose save has no counts per type, while a type filter is on (filter.js).
+	// WHY:  Not null: null means "nothing to collect" and is drawn as done. This one is unknown until its next login.
+	const noTypesCell = () => ({ noTypes: true, progress: 0, total: 0, percent: null });
 
 	// WHAT: A cell with this character's estimated gain for the row added (rowKey 'z:<mapID>', 'i:<instanceID>',
 	//       'p:<skillID>'); marked `est = { saved, gain, kinds }` when there is a gain. Totals are never changed.
@@ -712,9 +721,9 @@
 			url: latest === r.latest ? (r.url || null) : null };
 	}
 
-	// WHAT: trendOf / sumCells / cell are exported too. WHY: The Filter bar (filter.js) rebuilds trends, overall cells
-	//       and group sums from filtered numbers with the same rules as the unfiltered model.
-	const api = { buildModel, percent, restedOf, CLASS_COLORS, raceRank, raceLabel, FACTION_ORDER, updateNotice, compareVersions, trendOf, sumCells, cell };
+	// WHAT: trendOf / sumCells / cell / estCell / noTypesCell / derivedStats are exported too. WHY: The Filter bar
+	//       (filter.js) rebuilds trends, cells, sums and the hover card's stats from filtered numbers with the same rules.
+	const api = { buildModel, percent, restedOf, CLASS_COLORS, raceRank, raceLabel, FACTION_ORDER, updateNotice, compareVersions, trendOf, sumCells, cell, estCell, noTypesCell, derivedStats };
 	if (typeof module !== 'undefined' && module.exports) module.exports = api;
 	else root.AttModel = api;
 })(typeof window !== 'undefined' ? window : globalThis);

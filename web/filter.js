@@ -2,12 +2,15 @@
 // and "Professions", applied to a tab's view model.
 //
 // WHAT: Pure module (no DOM). A filter is { offExp: [unticked expansion keys], outside: bool, prof: bool, offTypes:
-//       [unticked Thing types] }. offTypes (issue #15) only hides things on the missing panel (missing-view.js); nothing
-//       below counts with it, so it never changes the Table or History. For the rest: with
-//       everything ticked the filter is off and the model is left exactly as model.js built it (ATT's own numbers).
-//       With a filter on, rows of unticked expansions are hidden, group headers become the sum of their shown rows,
-//       and each character's overall (Table, hover card, History, trend) becomes the total of the shown rows, plus
+//       [unticked Thing types] }. With everything ticked the filter is off and the model is left exactly as model.js
+//       built it (ATT's own numbers).
+//       With an expansion filter on, rows of unticked expansions are hidden, group headers become the sum of their shown
+//       rows, and each character's overall (Table, hover card, History, trend) becomes the total of the shown rows, plus
 //       Outside any expansion and Professions when ticked.
+//       With a type filter on (issue #17), every cell and overall first becomes the sum of its ticked types, from the
+//       counts per type each save holds (typedView); the expansion filter then works on those numbers. A character
+//       without such counts gets Model.noTypesCell everywhere. History doesn't follow types until its saves hold counts
+//       per type (issue #18).
 // WHY:  PRD-003 stories 1-14. The dashboard can only narrow what ATT counted at logout, so the filtered overall is
 //       built from the rows ATT saved. Counting units never overlap: zone rows (they already include their sub-zones,
 //       as ATT's own numbers do), dungeon / raid rows and profession rows. Everything else in ATT's overall (world
@@ -20,7 +23,11 @@
 
 	// WHAT: model.js (percent, cell, sumCells, trendOf): required in node, the page's global in the browser.
 	// WHY:  Filtered cells, sums and trends must follow exactly the same rules as the unfiltered model's.
-	const Model = (typeof module !== 'undefined' && module.exports) ? require('./model.js') : root.AttModel;
+	const inNode = typeof module !== 'undefined' && module.exports;
+	const Model = inNode ? require('./model.js') : root.AttModel;
+	// WHAT: Thing types and saved counts (thing-types.js), and narrowing an estimate to some types (estimate.js).
+	const Types = inNode ? require('./thing-types.js') : root.AttThingTypes;
+	const Est = inNode ? require('./estimate.js') : root.AttEstimate;
 
 	// WHAT: The key for rows whose save records no expansion, and its label.
 	// WHY:  Forever's saves record an expansion for only a few zones and no dungeons; those rows still need a box, or
@@ -134,9 +141,9 @@
 		return !f.outside || !f.prof || (expansions || []).some(e => f.offExp.includes(e.key));
 	}
 
-	// WHAT: Whether the filter leaves out any of these Thing types (the types the tab's lists have, thing-types.js).
-	// WHY:  Apart from isActive on purpose: until saves hold counts per type (issue #17), a type filter changes the missing
-	//       panel only, so the Table must keep its "ATT overall" label and numbers. A type the tab doesn't have is no filter.
+	// WHAT: Whether the filter leaves out any of these Thing types (the types the tab's data has, thing-types.js).
+	// WHY:  Apart from isActive: History follows only the expansions for now, and the overall's label depends on which of
+	//       the two is on. A type the tab doesn't have is no filter.
 	function typesActive(filter, types) {
 		const f = normalize(filter);
 		return (types || []).some(t => f.offTypes.includes(t));
@@ -241,6 +248,54 @@
 		return { cell, saved: Model.cell(saved.progress, saved.total) };
 	}
 
+	// WHAT: What a character's save looks like with only the ticked Thing types: { raw, est }, where raw's zones, instances,
+	//       professions and overall hold the ticked types' numbers and est only their gains; null when the save has no
+	//       counts per type.
+	// WHY:  Same shape as the real record, so every rule here and in model.js works on it unchanged, and the expansion
+	//       filter combines with the types by itself.
+	function typedView(ch, offTypes) {
+		const raw = ch.raw || {}, counts = Types.countsOf(raw.types);
+		if (!counts || !raw.global) return null;
+		const typed = (kind, recs) => Object.fromEntries(Object.entries(recs || {}).map(([id, r]) =>
+			[id, r && Object.assign({}, r, Types.sumTicked(counts[kind].get(String(id)), offTypes))]));
+		return {
+			raw: Object.assign({}, raw, { zones: typed('z', raw.zones), instances: typed('i', raw.instances), professions: typed('p', raw.professions),
+				global: Types.sumTicked(counts.all, offTypes) }),
+			est: Est.narrow(ch.estimate, key => !offTypes.includes(Types.typeOf(key))),
+		};
+	}
+
+	// WHAT: The record field each row kind is saved under.
+	const FIELD = { z: 'zones', i: 'instances', p: 'professions' };
+
+	// WHAT: One character's cell for a row under a type filter. `old` = the unfiltered cell; a profession cell keeps its
+	//       name, icon and skill level.
+	// WHY:  A cell that was already empty stays empty: ATT counts nothing there of any type, with or without counts.
+	function typedCell(view, kind, id, old) {
+		if (!old || (kind !== 'p' && !old.total)) return old;
+		const rec = view && (view.raw[FIELD[kind]] || {})[id];
+		const c = !view ? Model.noTypesCell() : rec ? Model.estCell({ estimate: view.est }, kind + ':' + id, rec.progress, rec.total) : null;
+		if (kind !== 'p') return c;
+		return Object.assign(c || { progress: 0, total: 0, percent: null }, { skillID: old.skillID, name: old.name, rank: old.rank, maxRank: old.maxRank });
+	}
+
+	// WHAT: A Table section with every cell replaced by its ticked types' numbers (`views` = typedView per character).
+	//       Rows stay; a header that is a row itself (a continent) gets its own numbers, a computed one the sum of its rows.
+	// WHY:  Copies, never edits: the unfiltered sections stay as model.allSections for the hunting lists.
+	function typedSection(sec, views) {
+		const withCells = (row, cells) => Object.assign({}, row, { cells, total: row.noTotal ? null : Model.sumCells(cells) });
+		const typedRow = row => {
+			const ref = rowRef(row);
+			return withCells(row, row.cells.map((c, n) => (ref ? typedCell(views[n], ref[0], ref[1], c) : c && typedCell(views[n], 'p', c.skillID, c))));
+		};
+		if (!sec.groups) return Object.assign({}, sec, { rows: sec.rows.map(typedRow) });
+		return Object.assign({}, sec, { groups: sec.groups.map(g => {
+			const rows = g.rows.map(typedRow);
+			const header = rowRef(g.header) ? typedRow(g.header) : withCells(g.header, views.map((_, n) => Model.sumCells(rows.map(r => r.cells[n]))));
+			return Object.assign({}, g, { header, rows });
+		}) });
+	}
+
 	// WHAT: History points (model.js historyOf: { t, progress, total, percent, rows? }, oldest first) with each save's
 	//       overall filtered. Each save's rows are rebuilt from the first save's full rows plus every later save's
 	//       changed rows (the addon's RecordHistory format: rows = { z, i, p } of { [id]: { progress, total } }).
@@ -301,35 +356,58 @@
 	}
 
 	// WHAT: Applies a tab's filter to its view model (model.js buildModel's result), in place, and returns it.
-	//       Always sets model.filter = { active, filter, expansions }. When active: model.sections filtered
-	//       (the unfiltered ones kept as model.allSections), model.totalRow rebuilt, model.rowShown(kind, id) set, and
-	//       per character: global / savedGlobal / history / trend filtered, attGlobal = ATT's own overall,
-	//       filtered = true.
+	//       Always sets model.filter = { active, byRows, byTypes, filter, expansions, types }: byRows = an expansion /
+	//       Outside / Professions is unticked, byTypes = a Thing type is, active = either. When active: model.sections
+	//       filtered (the unfiltered ones kept as model.allSections), model.totalRow rebuilt, and per character: global /
+	//       savedGlobal filtered, attGlobal = ATT's own overall, filtered = the overall's label (overallLabel).
+	//       byRows also sets model.rowShown(kind, id) and filters history / trend. byTypes sets ch.typed (typedView) or
+	//       ch.noTypes, takes the hover card's stats from the ticked types and drops ch.trend: its saves have no counts
+	//       per type yet (issue #18), and unfiltered gains beside filtered numbers would mislead (user, 2026-12-29).
 	// WHY:  One step after the model is built, so every page of the tab (Table, hover cards, missing panel, History)
 	//       reads the same filtered numbers (story 4). When inactive nothing else is touched (story 13).
 	function apply(model, rawFilter, tabId) {
 		const f = normalize(rawFilter);
 		const idx = rowIndex(model.chars, tabId);
 		const expansions = expansionsOf(idx);
-		const active = isActive(f, expansions);
-		model.filter = { active, filter: f, expansions };
-		if (!active) return model;
-		for (const ch of model.chars) {
-			const o = charOverall(ch, idx, f);
+		const types = Types.typesIn(model.chars.map(ch => ch.raw));
+		const byRows = isActive(f, expansions), byTypes = typesActive(f, types);
+		model.filter = { active: byRows || byTypes, byRows, byTypes, filter: f, expansions, types };
+		if (!model.filter.active) return model;
+		const label = overallLabel(model.filter);
+		const views = model.chars.map(ch => (byTypes ? typedView(ch, f.offTypes) : { raw: ch.raw, est: ch.estimate }));
+		model.chars.forEach((ch, n) => {
+			const view = views[n];
+			const o = view ? charOverall({ raw: view.raw, estimate: view.est }, idx, f) : { cell: null, saved: null };
 			ch.attGlobal = ch.global;
 			ch.global = o.cell;
 			ch.savedGlobal = o.saved;
-			ch.history = filterHistory(ch.history, idx, f, ch.raw);
-			ch.trend = Model.trendOf(ch.history);
-			ch.filtered = true;
-		}
-		const cells = model.chars.map(ch => ch.global);
+			ch.filtered = label;
+			if (byRows) {
+				ch.history = filterHistory(ch.history, idx, f, ch.raw);
+				ch.trend = Model.trendOf(ch.history);
+			}
+			if (byTypes) {
+				ch.typed = view;
+				ch.noTypes = !view;
+				ch.derived = view ? Model.derivedStats(view) : null;
+				ch.trend = null;
+			}
+		});
+		const cells = model.chars.map(ch => (ch.noTypes && ch.attGlobal ? Model.noTypesCell() : ch.global));
 		model.totalRow = Object.assign({}, model.totalRow, { cells, total: Model.sumCells(cells) });
 		model.allSections = model.sections;
-		model.sections = model.sections.map(s => filterSection(s, idx, f, model.chars.length)).filter(Boolean);
-		model.rowShown = (kind, id) => rowShown(idx, f, kind, id);
+		if (byTypes) model.sections = model.sections.map(s => typedSection(s, views));
+		if (byRows) {
+			model.sections = model.sections.map(s => filterSection(s, idx, f, model.chars.length)).filter(Boolean);
+			model.rowShown = (kind, id) => rowShown(idx, f, kind, id);
+		}
 		return model;
 	}
+
+	// WHAT: What the overall number is called under this filter (model.filter).
+	// WHY:  Story 12: a filtered overall is never labelled as ATT's own. With only types unticked every row is still shown,
+	//       so "Total of shown rows" would be wrong.
+	const overallLabel = fm => (fm.byRows ? 'Total of shown rows' : fm.byTypes ? 'Total (ticked types)' : 'Total (ATT overall)');
 
 	// ---------------------------------------------------------------------------------------------
 	// Changing a filter (the bar's clicks); each returns a new filter
@@ -374,8 +452,8 @@
 	const cleared = () => normalize({});
 
 	const api = {
-		normalize, rowIndex, expansionsOf, isActive, typesActive, rowShown, apply, toggleExp, setAllExp, toggleExtra, toggleType, setAllTypes, cleared, UNKNOWN,
-		_t: { combine, savedRows, charOverall, filterHistory, filterSection, isUnit, expKey },
+		normalize, rowIndex, expansionsOf, isActive, typesActive, overallLabel, rowShown, apply, toggleExp, setAllExp, toggleExtra, toggleType, setAllTypes, cleared, UNKNOWN,
+		_t: { combine, savedRows, charOverall, typedView, filterHistory, filterSection, isUnit, expKey },
 	};
 	if (typeof module !== 'undefined' && module.exports) module.exports = api;
 	else root.AttFilter = api;

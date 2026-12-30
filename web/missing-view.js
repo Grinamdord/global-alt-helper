@@ -186,7 +186,9 @@
 	const offTypes = () => (st.model && st.model.filter && st.model.filter.filter.offTypes) || [];
 
 	// WHAT: What the open box shows: the saved list minus things collected since the save (hideCollected), how many were
-	//       hidden, `all` = that list's length before the type filter (hideTypes), and the row's progress with the estimated gain added (null without a row record).
+	//       hidden, `all` = that list's length before the type filter (hideTypes), the row's progress with the estimated
+	//       gain added (null without a row record), and `sum` = { progress, total, gain } for the summary line: the ticked
+	//       types' numbers under a type filter (filter.js ch.typed), else the row's own.
 	// WHY:  One step feeds both the summary line (draw) and the list (bodyHtml), so their counts always agree.
 	function shown(cur) {
 		const { ch, rec } = cur;
@@ -199,7 +201,15 @@
 		// WHY:  Same number as the clicked Table cell (model.js estCell adds the gain the same way), and a row without an
 		//       estimate reads exactly as before this change.
 		const progress = rec ? (gain > 0 ? (rec.progress || 0) + gain : rec.progress) : null;
-		return { list, all: full ? full.length : 0, hidden, gain, progress };
+		// WHAT: The summary's numbers. WHY: PRD-003 story 4: the panel shows the same number as the clicked cell, while
+		//       `progress` stays ATT's for every type, which bodyHtml compares with the whole list.
+		let sum = rec ? { progress, total: rec.total, gain } : null;
+		const typed = rec && ch.typed && (ch.typed.raw[st.kind === 'z' ? 'zones' : st.kind === 'i' ? 'instances' : 'professions'] || {})[st.id];
+		if (typed) {
+			const typedGain = rowGain(ch.typed.est, st.kind, st.id);
+			sum = { progress: typed.progress + typedGain, total: typed.total, gain: typedGain };
+		}
+		return { list, all: full ? full.length : 0, hidden, gain, progress, sum };
 	}
 
 	function bodyHtml(cur) {
@@ -252,14 +262,14 @@
 		// WHAT: "≈" before an estimated progress, and a note with how many things were left out as collected since the save.
 		// WHY:  PRD-001 stories 2 and 9: an estimate must look like one, and the player sees why the list is shorter than
 		//       the character's own saved list. Rows without an estimate read exactly as before.
-		const est = view.gain > 0 ? '≈' : '';
+		const est = view.sum && view.sum.gain > 0 ? '≈' : '';
 		const left = view.hidden > 0
 			? ` ${view.hidden} ${view.hidden === 1 ? 'thing' : 'things'} collected by other characters since its last save ${view.hidden === 1 ? 'is' : 'are'} left out.`
 			: '';
 		// WHAT: "12 of 40 missing shown" while the type filter hides something, else "40 missing".
-		// WHY:  The collected numbers beside it are ATT's for every type, so a shorter list must say it is filtered.
+		// WHY:  A shorter list must say it is filtered; without counts per type the collected numbers say they are of all types.
 		const count = listed < view.all ? `${listed} of ${view.all} missing shown (type filter)` : `${listed} missing`;
-		el.querySelector('.hp-sum').textContent = `${count}, as ATT lists them${cur.rec ? ` (${est}${view.progress} / ${cur.rec.total} collected)` : ''}. ` +
+		el.querySelector('.hp-sum').textContent = `${count}, as ATT lists them${cur.rec ? ` (${est}${view.sum.progress} / ${view.sum.total} collected${cur.ch.noTypes ? ', all types' : ''})` : ''}. ` +
 			`Updated when this character logs out.${left}`;
 		el.querySelector('.ms-find').value = st.find;
 		el.querySelector('.ms-body').innerHTML = bodyHtml(cur);

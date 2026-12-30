@@ -152,7 +152,7 @@ eq('Professions off alone: overall minus the profession', overall(F.apply(model(
 	// WHAT: The overall equals the sum of the shown group headers (Outside and Professions off).
 	const headers = m.sections.flatMap(s => s.groups.map(g => g.header.cells[0]));
 	eq('overall = sum of shown rows', headers.reduce((s, c) => [s[0] + c.progress, s[1] + c.total], [0, 0]), overall(m));
-	eq('ATT overall kept for the hover card', [m.chars[0].attGlobal.progress, m.chars[0].filtered], [400, true]);
+	eq('ATT overall kept for the hover card', [m.chars[0].attGlobal.progress, m.chars[0].filtered], [400, 'Total of shown rows']);
 	eq('unfiltered sections kept (hunting lists)', m.allSections.length, 3);
 	eq('rowShown for the missing panel', [m.rowShown('z', 4), m.rowShown('z', 2), m.rowShown('i', 70), m.rowShown('p', 197)], [false, true, true, false]);
 	const e = F.apply(model(null, 'expansion'), { offExp: ['1'] });
@@ -255,6 +255,84 @@ eq('Professions off alone: overall minus the profession', overall(F.apply(model(
 }
 
 // ------------------------------------------------------------------------------------------------
+// Thing types (issue #17)
+// ------------------------------------------------------------------------------------------------
+
+{
+	// WHAT: Counts for the fixture, adding up to every row's and the overall's numbers. Outside any row and continent-wide
+	//       things are quests and mounts; the profession is recipes.
+	const types = {
+		all: 'q=200/1000,a=20/150,c=10/50,v=160/700,m=7/70,r=3/30',
+		z: '9:q=60/300,a=10/50,c=5/20,v=25/130;1:q=30/100,a=5/30,c=5/10,v=10/60;2:q=5/20;3:q=1/4;4:q=2/20,v=8/80',
+		i: '50:a=5/20,v=15/80;60:v=10/100;70:q=5/50', p: '197:r=3/30',
+	};
+	const withTypes = over => makeChar(Object.assign({ types }, over));
+	const two = () => ({ characters: { 'Alt-Realm': withTypes(), 'Two-Realm': makeChar({ name: 'Two' }) } });
+	const run = (f, d, grouping) => F.apply(M.buildModel(d || { characters: { 'Alt-Realm': withTypes() } }, grouping || 'continent', 'name'), f);
+	const row = (m, label) => m.sections.flatMap(s => s.groups ? s.groups.flatMap(g => [g.header, ...g.rows]) : s.rows).find(r => r.label === label);
+	const at = (m, label, i) => { const r = row(m, label), c = r && r.cells[i || 0]; return c && !c.noTypes ? [c.progress, c.total] : c && 'no counts'; };
+	const others = ['Quests', 'Achievements', 'Appearances', 'Mounts', 'Recipes'];
+	const only = t => others.filter(x => x !== t);
+
+	// WHAT: Unticking a type takes it out of every cell, the overall and the hover card's numbers.
+	const noAch = run({ offTypes: ['Achievements'] });
+	eq('types: overall without achievements and criteria', overall(noAch), [370, 1800]);
+	eq('types: zone, sub-zone, continent, dungeon, profession', ['Zone', 'Sub', 'Continent', 'Dungeon', 'Primary'].map(l => at(noAch, l)), [[40, 160], [5, 20], [85, 430], [15, 80], [3, 30]]);
+	eq('types: a computed header = its rows', at(noAch, 'Classic'), [15, 80]);
+	eq('types: a computed zone header = its zones', at(run({ offTypes: ['Achievements'] }, null, 'expansion'), 'Classic'), [40, 160]);
+	eq('types: Total row and ATT overall', [noAch.totalRow.total.progress, noAch.chars[0].attGlobal.progress, noAch.chars[0].filtered], [370, 400, 'Total (ticked types)']);
+	eq('types: what is on', [noAch.filter.active, noAch.filter.byRows, noAch.filter.byTypes, noAch.rowShown], [true, false, true, undefined]);
+	eq('types: hunting lists keep the unfiltered rows', noAch.allSections[0].groups[0].rows.find(r => r.label === 'Zone').cells[0].progress, 50);
+	const mounts = run({ offTypes: only('Mounts') });
+	eq('types: nothing of a type in a row = nothing to collect', at(mounts, 'Zone'), null);
+	eq('types: a profession keeps its name without recipes', (c => [c.name, c.percent, c.noTypes])(row(mounts, 'Primary').cells[0]), ['Tailoring', null, undefined]);
+	eq('types: hover card stats follow', [run({ offTypes: only('Appearances') }).chars[0].derived.zonesTotal, noAch.chars[0].derived.zonesTotal], [2, 4]);
+	eq('types: a type the tab lacks changes nothing', run({ offTypes: ['Decor'] }).filter.active, false);
+	// WHAT: Each type alone adds up to ATT's overall. WHY: Nothing lost, nothing counted twice (story 20).
+	eq('types: the parts add up', others.map(t => overall(run({ offTypes: only(t) }))).reduce((s, p) => [s[0] + p[0], s[1] + p[1]], [0, 0]), [400, 2000]);
+	eq('types: none ticked = no number', overall(run({ offTypes: others })), null);
+
+	// WHAT: No counts per type: unknown, never an unfiltered number and never "nothing to collect".
+	const m2 = run({ offTypes: ['Achievements'] }, two());
+	const iNo = m2.chars.findIndex(c => c.name === 'Two'), iYes = 1 - iNo;
+	eq('no counts: every kind of cell', ['Zone', 'Continent', 'Dungeon', 'Classic', 'Primary'].map(l => at(m2, l, iNo)), Array(5).fill('no counts'));
+	eq('no counts: character', [m2.chars[iNo].noTypes, m2.chars[iNo].global, m2.chars[iNo].derived, m2.chars[iNo].attGlobal.progress], [true, null, null, 400]);
+	eq('no counts: totals cover the other and say so', [m2.totalRow.cells[iNo].noTypes, m2.totalRow.total.progress, m2.totalRow.total.skipped, row(m2, 'Zone').total.skipped], [true, 370, 1, 1]);
+	eq('no counts: the other character is unaffected', at(m2, 'Zone', iYes), [40, 160]);
+	const none = run({ offTypes: ['Quests'] }, { characters: { 'Two-Realm': makeChar({ missing: { z: { 1: '0,q:1' } } }) } });
+	eq('no counts at all: totals are unknown too', [none.totalRow.total.noTypes, row(none, 'Zone').total.noTypes], [true, true]);
+	const off = run({}, two());
+	eq('no counts, no type filter: ATT\'s numbers', off.chars.map(c => c.global.progress), [400, 400]);
+	const expOnly = run({ offExp: ['4', '?'], outside: false, prof: false }, two());
+	eq('no counts: the expansion filter still works', expOnly.chars.map(c => c.global.progress), [70, 70]);
+	const empty = withTypes(); empty.zones[4].progress = empty.zones[4].total = 0; delete empty.types;
+	const e2 = run({ offTypes: ['Achievements'] }, { characters: { 'Alt-Realm': withTypes(), 'E-Realm': Object.assign(empty, { name: 'E' }) } });
+	eq('no counts: a 0 / 0 row stays "nothing to collect"', at(e2, 'Cata zone', e2.chars.findIndex(c => c.name === 'E')), null);
+
+	// WHAT: Types and expansions together: Cataclysm quests; Classic without achievements plus the extras.
+	const both = run({ offExp: ['1', '?'], outside: false, prof: false, offTypes: only('Quests') });
+	eq('combined: Cataclysm, quests only', [overall(both), at(both, 'Cata zone'), at(both, 'Raid'), at(both, 'Zone')], [[2, 20], [2, 20], null, undefined]);
+	eq('combined: label', both.chars[0].filtered, 'Total of shown rows');
+	eq('combined: Outside, mounts only', overall(run({ offExp: ['1', '4', '?'], prof: false, offTypes: only('Mounts') })), [7, 70]);
+	eq('combined: Classic without achievements', overall(run({ offExp: ['4', '?'], outside: false, prof: false, offTypes: ['Achievements'] })), [55, 240]);
+
+	// WHAT: A real estimate (estimate.js): a look and a quest on sub-zone 2, a spell logged as a recipe outside any row.
+	const alt = withTypes({ missing: { z: { 2: '1,v:11;1,q:12' }, o: '1,s:13' }, types: Object.assign({}, types, { all: types.all + ',s=0/0' }) });
+	const est = f => run(f, { characters: { 'Alt-Realm': alt }, awLog: { start: 500, entries: [{ ts: 2000, k: 'Transmog', id: 11 }, { ts: 2000, k: 'Quests', id: 12 }, { ts: 2000, k: 'Recipes', id: 13 }] } });
+	eq('estimate: everything ticked', overall(est({})), [403, 2000]);
+	const noV = est({ offTypes: ['Appearances'] });
+	eq('estimate: only gains of ticked types', [overall(noV), noV.chars[0].global.est, noV.chars[0].savedGlobal.progress], [[242, 1300], { saved: 240, gain: 2, kinds: { Quests: 1, Recipes: 1 } }, 240]);
+	eq('estimate: rows too', [row(noV, 'Zone').cells[0].est, at(noV, 'Zone')], [{ saved: 40, gain: 1, kinds: { Quests: 1 } }, [41, 140]]);
+	eq('estimate: by the thing\'s own type, not the logged kind', est({ offTypes: ['Character Unlocks'] }).chars[0].global.est.gain, 2);
+	eq('estimate: the character\'s own estimate is untouched', noV.chars[0].estimate.overall, 3);
+
+	// WHAT: History doesn't follow types yet, and the card's gains are dropped (issue #18).
+	const h = { 'Alt-Realm': [{ ts: 100, p: 380, t: 2000 }, { ts: 200, p: 400, t: 2000 }] };
+	const hm = run({ offTypes: ['Quests'] }, { characters: { 'Alt-Realm': withTypes() }, history: h });
+	eq('History under a type filter: ATT\'s numbers, no trend', [hm.chars[0].history.map(p => p.progress), hm.chars[0].trend], [[380, 400], null]);
+}
+
+// ------------------------------------------------------------------------------------------------
 // Changing a filter
 // ------------------------------------------------------------------------------------------------
 
@@ -311,6 +389,24 @@ if (real) {
 	});
 	const off = hist.filter(ch => last(ch).progress !== (ch.savedGlobal ? ch.savedGlobal.progress : 0)).map(ch => ch.name);
 	eq('real: History ends on the record\'s filtered number', off, []);
+	// WHAT: Thing types on the real save (issue #17): for every character with counts, each type alone adds up to the
+	//       overall and to every row; every other character has no number at all under a type filter.
+	const tabTypes = F.apply(M.buildModel(real, 'continent', 'name'), {}, 'forever').filter.types;
+	const cellsOf = mod => [mod.totalRow, ...(mod.sections.flatMap(s => s.groups ? s.groups.flatMap(g => [g.header, ...g.rows]) : s.rows))];
+	const add = base.chars.map(() => cellsOf(base).map(() => [0, 0]));
+	let unfiltered = 0;
+	for (const t of tabTypes) {
+		const tm = F.apply(M.buildModel(real, 'continent', 'name'), { offTypes: tabTypes.filter(x => x !== t) }, 'forever');
+		cellsOf(tm).forEach((r, k) => r.cells.forEach((c, i) => {
+			if (!c) return;
+			if (!base.chars[i].raw.types) { if (!c.noTypes) unfiltered++; } else { add[i][k][0] += c.progress; add[i][k][1] += c.total; }
+		}));
+	}
+	const withCounts = base.chars.map((ch, i) => i).filter(i => base.chars[i].raw.types);
+	const wrongTypes = withCounts.flatMap(i => cellsOf(base).filter((r, k) => (c => add[i][k][0] !== (c ? c.progress : 0) || add[i][k][1] !== (c ? c.total : 0))(r.cells[i])).map(r => base.chars[i].name + ' ' + r.label));
+	eq('real: types add up to every cell', wrongTypes.slice(0, 5), []);
+	eq('real: no unfiltered number without counts', unfiltered, 0);
+	console.log(`real: ${tabTypes.length} types checked on ${withCounts.length} of ${base.chars.length} characters`);
 	console.log(`real: ${keys.length} expansions, ${hist.length} histories checked`);
 } else {
 	console.log('(real-data pass skipped: no saved file)');

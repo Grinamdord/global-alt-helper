@@ -1,5 +1,5 @@
 // thing-types.js — which of ATT's Thing types a missing-list key belongs to ("q:123" -> "Quests"), and which types occur
-// in a tab's missing lists (PRD-003, issue #15).
+// in a tab's saved data (PRD-003, issue #15); plus reading the counts per code each save holds (issue #17).
 //
 // WHAT: Pure module (no DOM). A thing key is "<code>:<id>"; the code is MissingList.lua's short code (KEY_CODES) or, for
 //       fields without one, ATT's own field name ("decorID"). TYPE_OF maps each code to the ATT setting that decides
@@ -80,23 +80,67 @@
 		let codes = known.get(missing);
 		if (codes) return codes;
 		codes = new Set();
-		// WHAT: Zone, dungeon / raid and profession lists only, not `o` (things outside any row).
-		// WHY:  The panel never shows `o`, so a type found only there (Azerite Essences on Retail) would get a box that does
-		//       nothing. Issue #17 brings those in, when types also filter the Table (user's choice, 2026-12-29).
 		for (const kind of ['z', 'i', 'p']) for (const list of Object.values(missing[kind] || {})) addCodes(list, codes);
+		// WHAT: `o`, the things outside any row, too. WHY: Types also filter the overall number (issue #17), which counts
+		//       them; some types occur only there (Azerite Essences on Retail).
+		addCodes(missing.o, codes);
 		known.set(missing, codes);
 		return codes;
 	}
 
-	// WHAT: The Thing types on the missing lists of these saved character records, in ATT's order.
-	// WHY:  Story 18: a tab only offers the types its data has (no Decor on Forever).
+	// WHAT: One set of saved counts "q=5/12,v=3/80" -> { q: [5, 12], v: [3, 80] }; malformed parts are skipped.
+	// WHY:  The format is MissingList.lua EncodeCounts' (ADR-005); both must change together.
+	function parseCounts(text) {
+		const out = {};
+		for (const part of String(text || '').split(',')) {
+			const m = /^(.+)=(-?\d+)\/(-?\d+)$/.exec(part);
+			if (m) out[m[1]] = [Number(m[2]), Number(m[3])];
+		}
+		return out;
+	}
+
+	// WHAT: A character's counts per code: { all: counts, z / i / p: Map of row id -> counts }, or null when its save has
+	//       none (saved before the addon counted them). Remembered per `types` table, like codesOf.
+	// WHY:  null, not zeros: a character without counts must show "no counts", never 0 (stories 24, 25).
+	const knownCounts = new WeakMap();
+	function countsOf(types) {
+		if (!types || typeof types !== 'object' || typeof types.all !== 'string') return null;
+		let counts = knownCounts.get(types);
+		if (counts) return counts;
+		counts = { all: parseCounts(types.all) };
+		for (const kind of ['z', 'i', 'p']) {
+			counts[kind] = new Map();
+			for (const row of String(types[kind] || '').split(';')) {
+				const at = row.indexOf(':');
+				if (at > 0) counts[kind].set(row.slice(0, at), parseCounts(row.slice(at + 1)));
+			}
+		}
+		knownCounts.set(types, counts);
+		return counts;
+	}
+
+	// WHAT: { progress, total } of one set of counts without the unticked types.
+	// WHY:  A type ATT didn't track has no counts, so it adds nothing here (story 28).
+	function sumTicked(counts, offTypes) {
+		let progress = 0, total = 0;
+		for (const [code, [p, t]] of Object.entries(counts || {})) if (!offTypes.includes(typeOfCode(code))) { progress += p; total += t; }
+		return { progress, total };
+	}
+
+	// WHAT: The Thing types in these saved character records (missing lists and counts), in ATT's order.
+	// WHY:  Story 18: a tab only offers the types its data has (no Decor on Forever). The counts add types a character has
+	//       completed, which are on no missing list but still in its numbers.
 	function typesIn(records) {
 		const types = new Set();
-		for (const raw of records || []) for (const code of codesOf(raw && raw.missing)) types.add(typeOfCode(code));
+		for (const raw of records || []) {
+			for (const code of codesOf(raw && raw.missing)) types.add(typeOfCode(code));
+			const counts = countsOf(raw && raw.types);
+			if (counts) for (const code of Object.keys(counts.all)) types.add(typeOfCode(code));
+		}
 		return ORDER.filter(t => types.has(t));
 	}
 
-	const api = { typeOf, typesIn, ORDER, OTHER, _t: { TYPE_OF, addCodes, codesOf } };
+	const api = { typeOf, typesIn, countsOf, sumTicked, ORDER, OTHER, _t: { TYPE_OF, addCodes, codesOf, parseCounts } };
 	if (typeof module !== 'undefined' && module.exports) module.exports = api;
 	else root.AttThingTypes = api;
 })(typeof window !== 'undefined' ? window : globalThis);
