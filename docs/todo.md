@@ -28,7 +28,8 @@ Ideas picked for upcoming releases (2026-12-05). Each one: what it is, and what 
 - [x] Dashboard restart replaces a running dashboard (serve.py: exclusive port on Windows, stops the old server).
 - [x] GitHub release `v0.4.1` (both zips).
 - [x] Upload the 0.4.1 addon zip to CurseForge (changelog covers 0.4.0 + 0.4.1) and paste the updated description.
-- [ ] Check in game: the options window's Dashboard section and `/gah dashboard` window (link box selects and copies).
+- [x] Check in game: the options window's Dashboard section and `/gah dashboard` window (link box selects and copies)
+      (user, 2026-12-29).
 
 ## 0.5.3 (2026-12-24)
 - [x] Item-scan hint on the hunting panel and Sets page; cheaper missing-list walk; `/gah timings` shows ATT's update pass
@@ -67,11 +68,15 @@ Ideas picked for upcoming releases (2026-12-05). Each one: what it is, and what 
       2026-12-24: saved timings show Forever logout 0.5 s, Retail 3.7 s (missing lists 1.9 s, outside list 15,314 things).
       The missing-list walk got cheaper (benchmark -34%) and `/gah timings` now splits out ATT's update pass and the
       outside walk. Next: log out on Retail once, read `/gah timings`, and decide whether to trim the outside list.
+      2026-12-29, Retail: loading 0.44 s plus 1.2 s unpacking the item database; logout save 3.7 s, of which the outside
+      list 0.6 s, plus 3.5 s for the file size check. Still to decide: trim the outside list or not (Claude: not worth it).
+- [ ] Fix: the "Total" in `/gah timings` leaves out the time spent unpacking the item database at login (1.2 s on Retail).
 - [ ] Beta tester's crash (2026-12-19): AllTheThings was new to him. Ask him to log in with only ATT turned on.
       CurseForge description now warns players new to ATT (paste it at the next upload).
-- [ ] Check in game: the faction banks (merged 2026-12-28; no record of an in-game check).
-- [ ] Check in game on Forever: the per-type counts and ATT mode in History saves (#18) and the account record (#19).
-      Also check the Account view's History line once there are two real Account Mode saves.
+- [x] Check in game: the faction banks (user, Forever, 2026-12-29: crafting tooltip and Alts list right on both sides).
+- [x] Check in game on Forever: the per-type counts and ATT mode in History saves (#18) and the account record (#19).
+      Also check the Account view's History line once there are two real Account Mode saves. (2026-12-29: both saved
+      right on Forever; Retail's Account line shows with two saves.)
 - [ ] Version text: some text says "GAH 0.6" but the addon is still 0.5.3. Release as 0.6, or change the text.
 
 ## After 0.3.0
