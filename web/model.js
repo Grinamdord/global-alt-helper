@@ -80,6 +80,21 @@
 		return Math.floor(Math.min(1, progress / total) * 10000 + 1e-7) / 100;
 	}
 
+	// WHAT: A save's date and time of day as text, in the computer's own format; `t` in ms.
+	// WHY:  The History chart, its cards and the deleted-saves list must show one save the same way.
+	const whenText = t => new Date(t).toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+
+	// WHAT: The saved record's section for each row kind ('z:1' = zone 1...).
+	const ROW_FIELDS = { z: 'zones', i: 'instances', p: 'professions' };
+
+	// WHAT: From [id, zone record] pairs, a test (id, record) => is this a top-level zone with no zones under it?
+	// WHY:  ATT files some zones where continents go (Zephras Isle, Nazjatar, Arcantina). The Table and the Filter bar
+	//       (filter.js) must agree on which these are, or a filtered total stops matching the shown rows.
+	function loneZones(pairs) {
+		const withZones = new Set([...pairs].filter(([, z]) => z.level === 'zone').map(([, z]) => String(z.continentID)));
+		return (id, z) => z.level === 'continent' && !withZones.has(String(id));
+	}
+
 	// WHAT: A cell value { progress, total, percent } or null when there's nothing collectible.
 	// WHY:  null renders as "—" (not applicable), which is different from 0%.
 	function cell(progress, total) {
@@ -160,7 +175,7 @@
 			.filter(s => s && typeof s.t === 'number' && (typeof s.ts === 'number' || typeof s.d === 'string'))
 			.map(s => {
 				const t = typeof s.ts === 'number' ? s.ts * 1000 : new Date(s.d + 'T00:00:00').getTime();
-				// WHAT: `id` = the save's own key: its `ts`, or `d` on very early saves (the key app.js's merge uses).
+				// WHAT: `id` = the save's own key: its `ts`, or `d` on very early saves (the key merge.js uses).
 				// WHY:  PRD-003 issue #20: a save clicked on the History chart is deleted by this id (deleted-saves.js).
 				const point = { t, id: typeof s.ts === 'number' ? String(s.ts) : s.d, progress: s.p || 0, total: s.t, percent: percent(s.p || 0, s.t) };
 				// WHAT: The ATT version the addon recorded on this snapshot (`v`), only on snapshots where it changed.
@@ -550,11 +565,9 @@
 	function buildZonesByExpansion(chars, meta, sorter) {
 		const byId = id => ch => { const z = (ch.raw.zones || {})[id]; return z ? estCell(ch, 'z:' + id, z.progress, z.total) : null; };
 		const buckets = new Map();
-		// WHAT: Continent ids that have at least one zone under them.
-		// WHY:  Tells a real continent from a zone that ATT files at the top level.
-		const withZones = new Set([...meta.values()].filter(z => z.level === 'zone').map(z => String(z.continentID)));
+		const isLone = loneZones(meta);
 		for (const [id, z] of meta.entries()) {
-			if (z.level !== 'zone' && !(z.level === 'continent' && !withZones.has(String(id)))) continue;
+			if (z.level !== 'zone' && !isLone(id, z)) continue;
 			const key = z.expansionID != null ? String(z.expansionID) : '?';
 			if (!buckets.has(key)) buckets.set(key, { name: z.expansion || 'Unknown expansion', ids: [] });
 			buckets.get(key).ids.push(id);
@@ -607,13 +620,13 @@
 			});
 	}
 
-	// WHAT: Profession rows: Primary, Secondary (the two primary-profession slots), then one row per secondary
-	//       profession (Cooking, Fishing, ...) any character has.
-	// WHY:  User layout. Slot cells carry the profession (icon/name/rank) since it differs per character.
 	// WHAT: Gathering professions' skill line IDs: Herbalism, Mining, Skinning.
 	// WHY:  User rule: a character's crafting profession goes in the "Primary" row and gathering in "Secondary".
 	const GATHERING = new Set([182, 186, 393]);
 
+	// WHAT: Profession rows: Primary, Secondary (the two primary-profession slots), then one row per secondary
+	//       profession (Cooking, Fishing, ...) any character has.
+	// WHY:  User layout. Slot cells carry the profession (icon/name/rank) since it differs per character.
 	function buildProfessions(chars) {
 		// WHAT: The account: one row per profession, by name. WHY: It has all of them, not one character's two slots.
 		if (chars.length === 1 && chars[0].account) {
@@ -780,7 +793,6 @@
 		};
 	}
 
-	// NOTE: raceRank / FACTION_ORDER are shared so the Crafting view groups races in the same order as the table.
 	// WHAT: What the update banner should say. release = serve.py's /api/latest-release answer ({latest, url, dashboard});
 	//       addon = the newest addon version in the saved files (config.lastVersion); seen = the newest version other
 	//       players' copies announced in game (config.newestSeen, VersionCheck.lua). Returns null when all is current,
@@ -801,7 +813,8 @@
 
 	// WHAT: trendOf / sumCells / cell / estCell / noTypesCell / derivedStats are exported too. WHY: The Filter bar
 	//       (filter.js) rebuilds trends, cells, sums and the hover card's stats from filtered numbers with the same rules.
-	const api = { buildModel, accountData, percent, restedOf, CLASS_COLORS, raceRank, raceLabel, FACTION_ORDER, updateNotice, compareVersions, trendOf, settingsKey, sumCells, cell, estCell, noTypesCell, derivedStats };
+	// NOTE: raceRank / FACTION_ORDER are shared so the Crafting view groups races in the same order as the table.
+	const api = { buildModel, accountData, percent, whenText, ROW_FIELDS, loneZones, restedOf, CLASS_COLORS, raceRank, raceLabel, FACTION_ORDER, updateNotice, compareVersions, trendOf, settingsKey, sumCells, cell, estCell, noTypesCell, derivedStats };
 	if (typeof module !== 'undefined' && module.exports) module.exports = api;
 	else root.AttModel = api;
 })(typeof window !== 'undefined' ? window : globalThis);

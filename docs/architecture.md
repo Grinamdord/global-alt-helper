@@ -69,7 +69,7 @@ full shape; the parts the dashboard depends on most:
 | `perf` | Load and logout timings, including the missing-list and per-type count times, the outside-list size and the file size check (`guard`) | Logout |
 | Other | `ignored`, `inventory`, `kills`, `altMap`, `upgrades`, crafters, mail tasks, `config`, `meta` | By their own modules |
 
-`web/app.js` merges saved files field by field, so a new field must be added there too or the dashboard drops it.
+`web/merge.js` merges saved files field by field, so a new field must be added there too or the dashboard drops it.
 The dashboard's own files live in `data/` (see Helper and Stored Files).
 <!-- ARCH:saved-data:END -->
 

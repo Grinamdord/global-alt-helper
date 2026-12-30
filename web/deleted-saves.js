@@ -16,62 +16,35 @@
 	'use strict';
 
 	const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-	const LS_KEY = 'attsum.deletedSaves';
-	const API = '/api/deleted-saves';
+	// WHAT: Loads and saves this module's file (store.js): required in node, the page's global in the browser.
+	const Store = (typeof module !== 'undefined' && module.exports) ? require('./store.js') : root.AttStore;
+	const disk = Store.create({ api: '/api/deleted-saves', key: 'attsum.deletedSaves' });
+	// WHAT: model.js (percent, whenText). WHY: The list under the chart must read like the chart's own numbers and times.
+	const Model = (typeof module !== 'undefined' && module.exports) ? require('./model.js') : root.AttModel;
 
 	// WHAT: tabId -> character key -> save id -> { name, p, total, t, at }.
 	// WHY:  Per tab, because Forever and Retail are different saved files whose characters and saves never mix.
 	let tabs = {};
-	let useServer = false, rerender = () => {}, saveError = null;
+	let rerender = () => {};
 	// WHAT: Tabs whose deleted list is expanded ("Show"). WHY: Page state only; the list opens collapsed after a reload.
 	const showing = new Set();
 
 	// WHAT: A raw history entry's id: its save time `ts` (seconds), or its date `d` on very early saves; null if neither.
-	// WHY:  The same key app.js's merge de-duplicates saves by (`s.ts || s.d`) and model.js historyOf puts on each point
+	// WHY:  The same key merge.js de-duplicates saves by (`s.ts || s.d`) and model.js historyOf puts on each point
 	//       (`id`), so a save clicked on the chart is found again in the raw data, also after a merge of several files.
 	const saveId = s => typeof s.ts === 'number' ? String(s.ts) : typeof s.d === 'string' ? s.d : null;
 	// WHAT: A raw entry's time in ms, read exactly as model.js historyOf reads it. WHY: To keep saves in time order.
 	const saveTime = s => typeof s.ts === 'number' ? s.ts * 1000 : new Date(s.d + 'T00:00:00').getTime();
 
-	// WHAT: Loads the list: from serve.py when the page is served, else (or when that fails) from browser storage.
+	// WHAT: Loads the list (project folder when served, else the browser's copy).
 	async function init(renderFn, server) {
 		rerender = renderFn || rerender;
-		useServer = !!server;
-		let data = null;
-		try {
-			if (!useServer) throw new Error('no server');
-			const res = await fetch(API, { cache: 'no-store' });
-			data = await res.json();
-			if (data && data.error) throw new Error(data.error);
-		} catch (e) {
-			try { data = JSON.parse(localStorage.getItem(LS_KEY) || 'null'); } catch (e2) { data = null; }
-		}
+		const data = await disk.load(server);
 		tabs = (data && data.tabs && typeof data.tabs === 'object') ? data.tabs : {};
 	}
+	// WHAT: Saves the list, then redraws. WHY: The line under the chart shows whether saving failed.
+	const save = () => disk.save({ tabs }, () => rerender());
 
-	// WHAT: Writes the list to browser storage and, when served, to the project folder; then redraws.
-	// WHY:  Browser storage first, so a failed or missing server still keeps the choice (the forget.js pattern).
-	async function save() {
-		const body = { tabs };
-		localStorage.setItem(LS_KEY, JSON.stringify(body));
-		if (useServer) {
-			try {
-				const res = await fetch(API, { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-AttSum': '1' }, body: JSON.stringify(body) });
-				// WHAT: 404 = the running server predates this page (it doesn't know the address): say to restart it.
-				saveError = res.ok ? null : res.status === 404
-					? 'The dashboard server is older than this page: press Stop on the toolbar and start Start Dashboard.cmd again. Kept in this browser meanwhile.'
-					: `Saving to the project folder failed (${res.status}); kept in this browser.`;
-			} catch (e) {
-				saveError = 'Saving to the project folder failed; kept in this browser.';
-			}
-		}
-		rerender();
-	}
-
-	// WHAT: A copy of the export data without this tab's deleted saves in `history` (pure; `list` overrides the
-	//       stored list, for tests). Returns `data` itself when nothing applies.
-	// WHY:  Everything History-based is built from this, so a deleted save disappears from the chart, the trend line and
-	//       the update size together; every other section (the Table's `characters` above all) is the same object.
 	// WHAT: Saved rows { z, i, p } of { [id]: { progress, total } } with `later`'s rows laid over `earlier`'s (new
 	//       objects; neither input is changed). WHY: Carries a deleted save's rows into the next kept save (filter).
 	function mergeRows(earlier, later) {
@@ -95,6 +68,10 @@
 		return out;
 	}
 
+	// WHAT: A copy of the export data without this tab's deleted saves in `history` (pure; `list` overrides the
+	//       stored list, for tests). Returns `data` itself when nothing applies.
+	// WHY:  Everything History-based is built from this, so a deleted save disappears from the chart, the trend line and
+	//       the update size together; every other section (the Table's `characters` above all) is the same object.
 	function filter(data, tabId, list) {
 		list = list || tabs[tabId] || {};
 		if (!data || !data.history || typeof data.history !== 'object') return data;
@@ -175,23 +152,21 @@
 		return out.sort((a, b) => b.t - a.t || a.name.localeCompare(b.name));
 	}
 
-	// WHAT: Date and time of a save for the list (same format as the chart's tooltip heading).
-	const fmtWhen = t => new Date(t).toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-	// WHAT: Percent rounded down to 2 decimals, as model.js percent does. WHY: Matches ATT and the chart's card.
-	const pct = (p, total) => total ? (Math.floor(Math.min(1, p / total) * 10000 + 1e-7) / 100).toFixed(2) + '%' : '';
+	// WHAT: "97.76%" as model.js counts it; '' without a total.
+	const pct = (p, total) => { const v = Model.percent(p, total); return v == null ? '' : v.toFixed(2) + '%'; };
 
 	// WHAT: The line under the chart ("3 saves deleted · Show") and, when shown, the list with Undo; '' with none.
 	// WHY:  PRD-003 story 41: a deletion must be easy to see and to undo.
 	function lineHtml(tabId) {
 		const items = list(tabId);
-		if (!items.length) return saveError ? `<p class="error">${esc(saveError)}</p>` : '';
+		if (!items.length) return disk.error ? `<p class="error">${esc(disk.error)}</p>` : '';
 		const open = showing.has(tabId);
 		let out = `<p class="hist-deleted">${items.length} save${items.length === 1 ? '' : 's'} deleted · ` +
 			`<a data-ds-show>${open ? 'Hide' : 'Show'}</a></p>`;
-		if (saveError) out += `<p class="error">${esc(saveError)}</p>`;
+		if (disk.error) out += `<p class="error">${esc(disk.error)}</p>`;
 		if (open) {
 			out += `<ul class="hist-deleted-list">` + items.map(e =>
-				`<li><span class="n">${esc(e.name)}</span><span class="d">${esc(fmtWhen(e.t))}</span>` +
+				`<li><span class="n">${esc(e.name)}</span><span class="d">${esc(Model.whenText(e.t))}</span>` +
 				`<span class="v">${esc(e.p.toLocaleString())} / ${esc(e.total.toLocaleString())} ${esc(pct(e.p, e.total))}</span>` +
 				`<button data-ds-undo="${esc(e.key)}" data-ds-id="${esc(e.id)}">Undo</button></li>`).join('') + `</ul>`;
 		}

@@ -1,6 +1,6 @@
 // Tests: the Account view (issue #19): the account's record as one column (model.js accountData), without what belongs
 // to one character, with the Filter bar, the missing lists, deleted saves and History working on it as on a character;
-// the solo model stays as it was. The merge in app.js runs only in a browser and is checked through the served page.
+// the solo model stays as it was. The merge of the saved files has its own test (test-merge.js).
 // Usage: node tests/js/test-account.js
 const M = require('../../web/model.js');
 const F = require('../../web/filter.js');

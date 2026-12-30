@@ -47,6 +47,10 @@
 	<!-- WHAT: The newest ATT update's size for the older-ATT note (PRD-002 issue #13); model.js uses it, so it loads first. -->
 	<script src="att-update.js"></script>
 	<script src="model.js"></script>
+	<!-- WHAT: Joins the saved files of several WoW accounts. WHY: Uses the parser, item-pack.js and model.js. -->
+	<script src="merge.js"></script>
+	<!-- WHAT: Loads and saves the dashboard's own files; every module that keeps choices uses it, so it loads first. -->
+	<script src="store.js"></script>
 	<!-- WHAT: ATT's Thing type of each missing-list key and saved count (PRD-003); filter.js uses it, so it loads first. -->
 	<script src="thing-types.js"></script>
 	<!-- WHAT: The Filter bar's logic (PRD-003): expansions, Outside any expansion, Professions, Thing types. Uses model.js. -->

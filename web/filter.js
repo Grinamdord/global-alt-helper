@@ -87,14 +87,13 @@
 			for (const [id, z] of Object.entries(raw.zones || {})) if (z && !zoneRecs.has(id)) zoneRecs.set(id, z);
 			for (const [id, r] of Object.entries(raw.instances || {})) if (r && !instRecs.has(id)) instRecs.set(id, r);
 		}
-		// WHAT: Continent ids with at least one zone under them; a "continent" without any is a top-level zone.
-		// WHY:  ATT files some zones where continents go (Zephras Isle, Nazjatar, Arcantina); model.js shows them as plain
-		//       zone rows (no sub-rows) in both groupings, so here they must count, show and hide like any zone row with
-		//       their own expansion, or a filter would drop them into Outside any expansion.
-		const withZones = new Set([...zoneRecs.values()].filter(z => z.level === 'zone').map(z => String(z.continentID)));
+		// WHAT: A top-level zone with no zones under it (model.js loneZones) counts as a zone row.
+		// WHY:  model.js shows it as a plain zone row (no sub-rows) in both groupings, so here it must count, show and hide
+		//       like any zone row with its own expansion, or a filter would drop it into Outside any expansion.
+		const isLone = Model.loneZones(zoneRecs);
 		const zones = new Map();
 		for (const [id, z] of zoneRecs) {
-			if (z.level === 'continent' && !withZones.has(String(id))) {
+			if (isLone(id, z)) {
 				zones.set(id, Object.assign({ level: 'zone', topLevel: true }, expansionOf(id, z, tabId)));
 				continue;
 			}
@@ -265,15 +264,12 @@
 		};
 	}
 
-	// WHAT: The record field each row kind is saved under.
-	const FIELD = { z: 'zones', i: 'instances', p: 'professions' };
-
 	// WHAT: One character's cell for a row under a type filter. `old` = the unfiltered cell; a profession cell keeps its
 	//       name, icon and skill level.
 	// WHY:  A cell that was already empty stays empty: ATT counts nothing there of any type, with or without counts.
 	function typedCell(view, kind, id, old) {
 		if (!old || (kind !== 'p' && !old.total)) return old;
-		const rec = view && (view.raw[FIELD[kind]] || {})[id];
+		const rec = view && (view.raw[Model.ROW_FIELDS[kind]] || {})[id];
 		const c = !view ? Model.noTypesCell() : rec ? Model.estCell({ estimate: view.est }, kind + ':' + id, rec.progress, rec.total) : null;
 		if (kind !== 'p') return c;
 		return Object.assign(c || { progress: 0, total: 0, percent: null }, { skillID: old.skillID, name: old.name, rank: old.rank, maxRank: old.maxRank });

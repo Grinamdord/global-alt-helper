@@ -25,7 +25,7 @@ const eq = (name, got, want) => {
 const saved = (name, v, p, t) => ({ name, class: 'Mage', classFile: 'MAGE', race: 'Human', faction: 'Alliance', lastUpdated: 4000, attVersion: v, global: { progress: p, total: t } });
 // WHAT: Grin has one save the player doesn't want on the chart (ts 2000: 14,370 / 14,699, the real Retail test case's numbers), and it
 //       is the save where ATT's version changed to 5.5.9. Pal's history is an object keyed by ts, as the served merge
-//       (app.js) gives it, and out of order. Saved `characters` numbers are what the Table shows.
+//       (merge.js) gives it, and out of order. Saved `characters` numbers are what the Table shows.
 const data = {
 	characters: { 'Grin-Realm': saved('Grin', '5.5.9', 5960, 6000), 'Pal-Realm': saved('Pal', '5.5.9', 100, 1000) },
 	history: {
@@ -101,6 +101,9 @@ const click = (attr, dataset) => D.handleClick({ closest: sel => sel === `[${att
 	eq('line under the chart', /1 save deleted · <a data-ds-show>Show<\/a>/.test(chart(after)), true);
 	eq('show click handled', click('data-ds-show', {}), true);
 	eq('shown list has Undo', /data-ds-undo="Grin-Realm" data-ds-id="2000">Undo</.test(chart(after)), true);
+	// WHAT: The list's numbers: percent cut (not rounded) to two decimals, as on the chart, and the save's date and time.
+	const when = new Date(GRIN_SAVE.t).toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+	eq('shown list: numbers and time', [chart(after).includes(`${(14370).toLocaleString()} / ${(14699).toLocaleString()} 97.76%<`), chart(after).includes(`<span class="d">${when}</span>`)], [true, true]);
 	eq('card hint in the controls', /click a dot to see or delete that save/.test(chart(after)), true);
 
 	// WHAT: Reload: a fresh init reads the list back from browser storage.

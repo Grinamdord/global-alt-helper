@@ -13,6 +13,8 @@
 (function (root) {
 	'use strict';
 
+	// WHAT: model.js (whenText: a save's date and time): required in node, the page's global in the browser.
+	const Model = (typeof module !== 'undefined' && module.exports) ? require('./model.js') : root.AttModel;
 	const MIN = 60000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 	// WHAT: Dash patterns for the 1st, 2nd, 3rd... race shown (in the table's faction → race order).
 	// WHY:  User request: every character of a race shares one line style, so a race reads as a family of lines;
@@ -102,9 +104,6 @@
 		// WHAT: Drop a boundary that rounding left just before x0 (e.g. 14:00 when the range starts at 14:30).
 		return ticks.filter(t => t >= x0).map(t => ({ t, label: label(t) }));
 	}
-
-	// WHAT: Tooltip heading for a save time: date and time of day.
-	const fmtWhen = t => new Date(t).toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
 	// WHAT: A character's lines: its saves split by ATT mode and expansion filters (model.js settingsOf), the line in use
 	//       now first: [{ key, setting, name, points }]. A single line has the character's own key and name; several are
@@ -225,7 +224,7 @@
 			return `<div class="empty"><h2>Progress over time</h2><p>${byTypes
 				? `A type filter is on, and ${nPoints ? 'only one save has' : 'no save has'} counts per type yet. The graph appears after two saves with this version of the addon (logout, <b>Save now</b>, or <code>/reload</code>).`
 				: chars.length
-				? `Tracking started ${esc(fmtWhen(chars[0].history[0].t))}. The graph appears after the next save (logout, <b>Save now</b>, or <code>/reload</code>).`
+				? `Tracking started ${esc(Model.whenText(chars[0].history[0].t))}. The graph appears after the next save (logout, <b>Save now</b>, or <code>/reload</code>).`
 				: `No history yet. It starts with the next save in game (logout, or <b>Save now</b> from the minimap button).`}</p>${deletedLine(tabId)}</div>`;
 		}
 
@@ -386,7 +385,7 @@
 			xhair.setAttribute('x1', x); xhair.setAttribute('x2', x); xhair.style.display = '';
 			dots.innerHTML = rows.map(({ s, p }) => `<circle cx="${X(p.t)}" cy="${Y(p.v)}" r="4.5" fill="${esc(s.color)}"/>`).join('');
 			// WHAT: "+N" = items gained in that save, shown only for characters that saved at exactly this moment.
-			tip.innerHTML = `<div class="d">${esc(fmtWhen(t))}</div>` + rows.map(({ s, p }) => {
+			tip.innerHTML = `<div class="d">${esc(Model.whenText(t))}</div>` + rows.map(({ s, p }) => {
 				const i = s.pts.indexOf(p);
 				const prev = i > 0 ? s.pts[i - 1] : null;
 				const gain = p.t === t && prev ? p.s.progress - prev.s.progress : null;
@@ -437,7 +436,7 @@
 			const entry = { key: s.ch.key, id: String(p.s.id), name: s.ch.name, p: own.progress, total: own.total, t: p.s.t };
 			card.innerHTML =
 				`<div class="hc-head">${swatch(s)}<span class="n">${esc(s.name)}</span><button class="hc-close" title="Close">×</button></div>` +
-				`<div class="d">${esc(fmtWhen(p.s.t))}</div>` +
+				`<div class="d">${esc(Model.whenText(p.s.t))}</div>` +
 				`<div class="r"><span>Items collected</span><span class="v">${esc(p.s.progress.toLocaleString())} / ${esc(p.s.total.toLocaleString())}</span></div>` +
 				`<div class="r"><span>Overall</span><span class="v">${esc(p.s.percent.toFixed(2))}%</span></div>` +
 				// WHAT: The save's own ATT numbers when the lines above are filtered (filter.js `att`).

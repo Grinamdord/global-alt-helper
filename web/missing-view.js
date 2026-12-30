@@ -16,6 +16,8 @@
 	const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 	// WHAT: thing-types.js (ATT's Thing type of a key): required in node, the page's global in the browser.
 	const ThingTypes = (typeof module !== 'undefined' && module.exports) ? require('./thing-types.js') : root.AttThingTypes;
+	// WHAT: model.js, for the record section of each row kind.
+	const Model = (typeof module !== 'undefined' && module.exports) ? require('./model.js') : root.AttModel;
 	const QCOLORS = ['#9d9d9d', '#ffffff', '#1eff00', '#4a9eff', '#b35cff', '#ff8000'];
 
 	// WHAT: Thing types by key code (MissingList.lua KEY_CODES): label and a short badge.
@@ -171,14 +173,16 @@
 	// Panel
 	// ---------------------------------------------------------------------------------------------
 
-	const st = { open: false, ci: null, kind: null, id: null, label: '', model: null, find: '', sig: null, shut: new Set() };
+	// WHAT: The open box: `key` = its character. WHY: Not its column number: columns move when a character is forgotten,
+	//       ignored or new, and the panel would silently show another character's list.
+	const st = { open: false, key: null, kind: null, id: null, label: '', model: null, find: '', sig: null, shut: new Set() };
 	const panel = () => document.getElementById('misspanel');
 
 	// WHAT: The open box's character and numbers from the newest model (null if the character is gone).
 	function current() {
-		const ch = st.model && st.model.chars[st.ci];
+		const ch = st.model && st.model.chars.find(c => c.key === st.key);
 		if (!ch) return null;
-		const rec = st.kind === 'z' ? (ch.raw.zones || {})[st.id] : st.kind === 'i' ? (ch.raw.instances || {})[st.id] : (ch.raw.professions || {})[st.id];
+		const rec = (ch.raw[Model.ROW_FIELDS[st.kind]] || {})[st.id];
 		return { ch, rec };
 	}
 
@@ -204,7 +208,7 @@
 		// WHAT: The summary's numbers. WHY: PRD-003 story 4: the panel shows the same number as the clicked cell, while
 		//       `progress` stays ATT's for every type, which bodyHtml compares with the whole list.
 		let sum = rec ? { progress, total: rec.total, gain } : null;
-		const typed = rec && ch.typed && (ch.typed.raw[st.kind === 'z' ? 'zones' : st.kind === 'i' ? 'instances' : 'professions'] || {})[st.id];
+		const typed = rec && ch.typed && (ch.typed.raw[Model.ROW_FIELDS[st.kind]] || {})[st.id];
 		if (typed) {
 			const typedGain = rowGain(ch.typed.est, st.kind, st.id);
 			sum = { progress: typed.progress + typedGain, total: typed.total, gain: typedGain };
@@ -275,13 +279,14 @@
 		el.querySelector('.ms-body').innerHTML = bodyHtml(cur);
 	}
 
-	// WHAT: Opens the panel for one box (closing the hunting panel, which uses the same space).
+	// WHAT: Opens the panel for one box, `ci` = its column in `model` (closing the hunting panel, which uses the same space).
 	function open(ci, kind, id, label, model) {
 		const el = panel();
 		if (!el) return;
 		if (root.AttHuntView) root.AttHuntView.close();
-		const same = st.open && st.ci === ci && st.kind === kind && st.id === String(id);
-		Object.assign(st, { open: true, ci, kind, id: String(id), label: label || '', model });
+		const key = (model.chars[ci] || {}).key;
+		const same = st.open && st.key === key && st.kind === kind && st.id === String(id);
+		Object.assign(st, { open: true, key, kind, id: String(id), label: label || '', model });
 		if (!same) { st.find = ''; st.shut = new Set(); el.innerHTML = ''; }
 		el.hidden = false;
 		document.body.classList.add('hunt-open');
@@ -310,12 +315,14 @@
 		if (model.rowShown && !model.rowShown(st.kind, st.id)) { close(); return; }
 		st.model = model;
 		const cur = current();
+		// WHAT: Close when the character is no longer shown (forgotten, ignored, another game tab, Solo / Account).
+		if (!cur) { close(); return; }
 		// WHAT: The redraw signature also holds the row's estimated gain and the collected keys.
 		// WHY:  A new account-wide log entry changes what's hidden without a new save of this character; so does ticking a
 		//       Thing type on the Filter bar.
-		const est = cur && cur.ch.estimate;
-		const sig = cur ? JSON.stringify([(cur.ch.raw.missing || {})[st.kind] && cur.ch.raw.missing[st.kind][st.id], cur.rec && cur.rec.progress, cur.ch.raw.lastUpdated,
-			rowGain(est, st.kind, st.id), est && est.estimable ? est.collectedKeys : null, offTypes()]) : null;
+		const est = cur.ch.estimate;
+		const sig = JSON.stringify([(cur.ch.raw.missing || {})[st.kind] && cur.ch.raw.missing[st.kind][st.id], cur.rec && cur.rec.progress, cur.ch.raw.lastUpdated,
+			rowGain(est, st.kind, st.id), est && est.estimable ? est.collectedKeys : null, offTypes()]);
 		if (sig === st.sig) return;
 		st.sig = sig;
 		draw();

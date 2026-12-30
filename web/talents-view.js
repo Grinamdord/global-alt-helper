@@ -9,7 +9,9 @@
 	'use strict';
 	const T = root.AttTalents;
 	const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-	const LS_KEY = 'attsum.talentPlans';
+	// WHAT: Loads and saves this module's file (store.js): required in node, the page's global in the browser.
+	const Store = (typeof module !== 'undefined' && module.exports) ? require('./store.js') : root.AttStore;
+	const disk = Store.create({ api: '/api/plans', key: 'attsum.talentPlans' });
 	// WHAT: Talent icons load from Wowhead's icon server (the same files talentsforever.com names).
 	// WHY:  The public dashboard doesn't redistribute Blizzard's icon art (user decision, 2026-11-26); the browser
 	//       fetches and caches each icon when it's first shown.
@@ -21,41 +23,18 @@
 
 	let plans = { assignments: {}, builds: {} };
 	let useServer = false;
-	let saveError = null;
 	let rerender = () => {};
 
-	// WHAT: Loads saved plans (server file first, else browser storage) and remembers how to re-render.
+	// WHAT: Loads saved plans (project folder when served, else the browser's copy) and remembers how to re-render.
 	async function init(renderFn, server) {
 		rerender = renderFn || rerender;
 		useServer = !!server;
-		try {
-			if (useServer) {
-				const res = await fetch('/api/plans', { cache: 'no-store' });
-				const data = await res.json();
-				if (data && !data.error) plans = normalise(data);
-				else throw new Error(data && data.error);
-			} else {
-				plans = normalise(JSON.parse(localStorage.getItem(LS_KEY) || '{}'));
-			}
-		} catch (e) {
-			// WHAT: Server unreadable → fall back to the browser copy so choices aren't lost from view.
-			try { plans = normalise(JSON.parse(localStorage.getItem(LS_KEY) || '{}')); } catch (e2) { /* keep empty */ }
-		}
+		plans = normalise(await disk.load(server));
 	}
 	const normalise = d => ({ assignments: (d && d.assignments) || {}, builds: (d && d.builds) || {} });
 
-	// WHAT: Saves plans to the server file (and always to browser storage as a second copy).
-	async function save() {
-		localStorage.setItem(LS_KEY, JSON.stringify(plans));
-		if (!useServer) return;
-		try {
-			const res = await fetch('/api/plans', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-AttSum': '1' }, body: JSON.stringify(plans) });
-			saveError = res.ok ? null : `Saving to the project folder failed (${res.status}); kept in this browser.`;
-		} catch (e) {
-			saveError = 'Saving to the project folder failed; kept in this browser.';
-		}
-		if (saveError) rerender();
-	}
+	// WHAT: Saves the plans; redraws only to show an error. WHY: A redraw while typing a build's name would be in the way.
+	const save = () => disk.save(plans, () => { if (disk.error) rerender(); });
 
 	// WHAT: Every build available for a class: drafts, with saved edits replacing a draft of the same id, plus new ones.
 	function buildsFor(cls) {
@@ -524,7 +503,7 @@
 					`<span style="color:${esc(c.color)}">${esc(c.name)}</span><span class="lv">${esc(c.level != null ? c.level : '')}</span>${dot(c)}</a>`).join('')).join('') +
 			`</nav>`;
 		return `<div class="tl tl-layout">` + nav + `<div class="tl-main">` +
-			(saveError ? `<div class="tl-warn">${esc(saveError)}</div>` : '') +
+			(disk.error ? `<div class="tl-warn">${esc(disk.error)}</div>` : '') +
 			(editing ? editorHtml() : '') +
 			// WHAT: Each card/page gets GearQuest's saved spec for the spec check (an arrow, so map's index isn't passed).
 			(ch ? charPage(ch, gqSpecOf(model, ch.key)) : `<div class="tl-cards">${chars.map(c => charCard(c, gqSpecOf(model, c.key))).join('')}</div>`) +
