@@ -40,6 +40,33 @@ if (real) {
 		for (const list of [m.o, ...['z', 'i', 'p'].flatMap(k => Object.values(m[k] || {}))]) T._t.addCodes(list, all);
 	}
 	eq('real: every code has a type', [...all].filter(c => T.typeOf(c) === T.OTHER && c !== 'professionID'), []);
+	// WHAT: Issue #16: the saved counts per kind ("q=5/12,v=3/80") of every record that has them: each row and the overall
+	//       add up to ATT's own numbers, and every kind has a type.
+	// WHY:  The counts are made in game, which the Lua tests only imitate; this checks a real logout.
+	const off = [], untyped = new Set();
+	let withTypes = 0;
+	const sumOf = text => String(text || '').split(',').filter(Boolean).reduce((a, part) => {
+		const m = part.match(/^(.+)=(-?\d+)\/(-?\d+)$/);
+		if (!m) { off.push('unreadable: ' + part); return a; }
+		if (T.typeOf(m[1]) === T.OTHER && m[1] !== 'professionID') untyped.add(m[1]);
+		return [a[0] + Number(m[2]), a[1] + Number(m[3])];
+	}, [0, 0]);
+	for (const [key, ch] of Object.entries(real.characters || {})) {
+		if (!ch.types) continue;
+		withTypes++;
+		const same = (label, text, rec) => {
+			const [p, t] = sumOf(text);
+			if (p !== rec.progress || t !== rec.total) off.push(`${key} ${label}: ${p}/${t}, ATT ${rec.progress}/${rec.total}`);
+		};
+		same('overall', ch.types.all, ch.global);
+		for (const [kind, recs] of [['z', ch.zones], ['i', ch.instances], ['p', ch.professions]]) {
+			const byId = new Map(String(ch.types[kind] || '').split(';').filter(Boolean).map(r => [r.slice(0, r.indexOf(':')), r.slice(r.indexOf(':') + 1)]));
+			for (const [id, rec] of Object.entries(recs || {})) same(kind + id + ' ' + rec.name, byId.get(String(id)), rec);
+		}
+	}
+	eq(`real: counts per kind add up to ATT's numbers (${withTypes} characters)`, off.slice(0, 10), []);
+	eq('real: every counted kind has a type', [...untyped], []);
+	console.log(`real: ${withTypes} characters with counts per kind`);
 	const t0 = Date.now();
 	const types = T.typesIn(Object.values(real.characters || {}));
 	console.log(`real: ${all.size} codes, ${types.length} types on the lists (${Date.now() - t0} ms): ${types.join(', ')}`);

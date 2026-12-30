@@ -83,6 +83,19 @@ SlashCmdList.GLOBALALTHELPER("timings")
 all = table.concat(printed, "\n")
 check("older save: no update-pass line", all:find("ATT's update pass") == nil and all:find("288 ms collecting%.") ~= nil, all)
 
+-- WHAT: PRD-003 issue #16: the per-type walk's own line; absent on older saves, and it says when something went wrong.
+check("older save: no per-type line", all:find("Counting per thing type") == nil, all)
+local function typesLine(extra)
+	GlobalAltHelper.perf.missing = { typesMs = 1200 }
+	for k, v in pairs(extra) do GlobalAltHelper.perf.missing[k] = v end
+	printed = {}
+	SlashCmdList.GLOBALALTHELPER("timings")
+	return table.concat(printed, "\n"):match("Counting per thing type: [^\n]*")
+end
+check("per-type time printed", typesLine({ typesOdd = 0 }) == "Counting per thing type: 1.2 s.", typesLine({ typesOdd = 0 }))
+check("per-type leftovers printed", typesLine({ typesOdd = 3 }) == "Counting per thing type: 1.2 s, 3 things without a type.")
+check("per-type failure printed", typesLine({ typesFailed = "boom" }) == "Counting per thing type: 1.2 s, failed: boom.")
+
 check("no size-check line before SaveGuard saved one", all:find("size check") == nil, all)
 -- WHAT: Issue #22: how full the saved file is, and that the item database was packed.
 GlobalAltHelper.perf.guard = { ms = 1200, values = 154284, how = "packed" }
@@ -91,5 +104,49 @@ printed = {}
 SlashCmdList.GLOBALALTHELPER("timings")
 all = table.concat(printed, "\n")
 check("size check printed", all:find("Saved file size check: 1.2 s, about 154284 of 262144 values, item database packed. Unpacking at login: 800 ms.", 1, true) ~= nil, all)
+
+-- WHAT: A whole logout through the real event handler on a small ATT stub: the record gets the per-type counts, and an
+--       instance ATT lists twice (first copy without anything to collect) gets its numbers and its list from one copy.
+-- WHY:  Issue #16: on Retail, Zul'Gurub, Zul'Aman and Naxxramas had a total but an empty missing list.
+do
+	assert(loadfile(ADDON_DIR .. "MissingList.lua"))("GlobalAltHelper", ns)
+	local function boss(id, got) return { key = "sourceID", sourceID = id, name = "Drop " .. id, collectible = true, collected = got } end
+	local first = { key = "instanceID", instanceID = 76, name = "Zul'Gurub", g = { boss(1, false) }, filtered = true }
+	local second = { key = "instanceID", instanceID = 76, name = "Zul'Gurub", g = { boss(2, false), boss(3, true) } }
+	local zone = { key = "mapID", mapID = 5, name = "Zone", g = { { key = "questID", questID = 9, name = "Quest", collectible = true, collected = true } } }
+	local root = { g = { { RootCategory = "Zones", g = { zone } }, { RootCategory = "Instances", g = { first, second } } } }
+	-- WHAT: ATT's update rule in small; `filtered` groups are left alone, as ATT does.
+	local function Update(group)
+		local t, p = group.collectible and 1 or 0, group.collected and 1 or 0
+		for _, c in ipairs(group.g or {}) do if not c.filtered then Update(c); t, p = t + c.total, p + c.progress end end
+		group.total, group.progress = t, p
+	end
+	AllTheThings = { TopLevelUpdateGroup = Update, GetDatabaseRoot = function() return root end, Settings = {}, CurrentMapID = 5 }
+	UnitFullName = function() return "Tester", "Realm" end
+	UnitName = UnitFullName
+	-- WHAT: No map levels, class colours, XP or gear. WHY: The catch-all stand-in answers with tables where numbers are needed.
+	C_Map, C_ClassColor, RAID_CLASS_COLORS = {}, false, {}
+	UnitXP, UnitXPMax, GetXPExhaustion, GetMaxPlayerLevel = function() return 0 end, function() return 100 end, function() return 0 end, function() return 60 end
+	GetInventoryItemLink, GetInventoryItemID, IsResting = function() return nil end, function() return nil end, function() return false end
+	GetAverageItemLevel = function() return 0, 0 end
+	GetUnitName, UnitClass, UnitRace = nil, function() return "Mage", "MAGE", 8 end, function() return "Gnome", "Gnome", 7 end
+	UnitLevel, UnitSex, GetMoney = function() return 10 end, function() return 2 end, function() return 1 end
+	GlobalAltHelper.characters, GlobalAltHelper.history, GlobalAltHelper.ignored = {}, {}, {}
+	fire("PLAYER_LOGOUT")
+	local rec = GlobalAltHelper.characters["Tester-Realm"]
+	check("logout: record written", rec ~= nil)
+	if rec then
+		check("logout: overall counts by type", rec.types and rec.types.all == "q=1/1,v=1/2", rec.types and rec.types.all)
+		check("logout: rows by type", rec.types and rec.types.z == "5:q=1/1" and rec.types.i == "76:v=1/2", rec.types and rec.types.i)
+		check("logout: twice-listed instance keeps its list", rec.instances[76].total == 2 and rec.missing.i[76] == "0,v:2", rec.missing and rec.missing.i[76])
+		check("logout: walk timed", (GlobalAltHelper.perf.missing.typesMs or 0) > 0 and GlobalAltHelper.perf.missing.typesOdd == 0)
+	end
+	-- WHAT: A failing count loses only the counts. WHY: They are extra; the percentages and lists must still be saved.
+	ns.TypeCounts = function() error("boom", 0) end
+	GlobalAltHelper.characters = {}
+	fire("PLAYER_LOGOUT")
+	rec = GlobalAltHelper.characters["Tester-Realm"]
+	check("logout: failed count keeps the save", rec and rec.types == nil and rec.missing.i[76] ~= nil and GlobalAltHelper.perf.missing.typesFailed == "boom")
+end
 
 print(string.format("%d passed, %d failed", passes, fails))

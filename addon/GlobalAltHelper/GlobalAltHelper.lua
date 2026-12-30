@@ -492,12 +492,15 @@ local function ScanDatabase(app)
 	-- WHY:  The dashboard's Table page lists them when a box is clicked (user request: "a list like what ATT shows me
 	--       in game"). Every zone group is passed, so a zone's list stops at its sub-zones (each has its own list).
 	--       pcall: the lists are extra; a failure must never lose the percentages.
-	local missing
+	local missing, types
 	if ns.MissingCollect then
 		local containers = {}
 		for _, e in ipairs(zoneEntries) do containers[#containers + 1] = { kind = "z", id = e.group.mapID, group = e.group } end
 		for _, e in ipairs(instanceEntries) do
-			if instances[e.group.instanceID] then containers[#containers + 1] = { kind = "i", id = e.group.instanceID, group = e.group } end
+			-- WHAT: Only copies with something to collect. WHY: ATT lists some instances twice (Retail: Zul'Gurub, Zul'Aman,
+			--       Naxxramas) and the row above is the first copy with a total. The list was read from the first copy even when it
+			--       had none, which leaves the list empty while the row shows things missing (found in issue #16).
+			if (e.group.total or 0) > 0 then containers[#containers + 1] = { kind = "i", id = e.group.instanceID, group = e.group } end
 		end
 		for _, g in ipairs(professionGroups) do containers[#containers + 1] = { kind = "p", id = g.professionID, group = g } end
 		-- WHAT: The root as well, for the outside-any-row list (missing.o); the whole collection is timed.
@@ -510,6 +513,14 @@ local function ScanDatabase(app)
 		local o = missing and missing.o
 		missingPerf.outsideCount = o and select(2, o:gsub(";", "")) + 1 or 0
 		missingPerf.outsideChars = o and #o or 0
+		-- WHAT: Collected / total per kind of thing for the same rows (MissingList.lua TypeCounts), timed on its own.
+		-- WHY:  PRD-003 issue #16: the dashboard's Thing type filter needs them, and this walk may add at most 2 s to a
+		--       Retail logout. Its own pcall: a failure loses only these counts, and typesFailed says so.
+		local tTypes = Clock()
+		local okT, counts = pcall(ns.TypeCounts, containers, root, missingPerf)
+		missingPerf.typesMs = Clock() - tTypes
+		types = okT and counts or nil
+		if not okT then missingPerf.typesFailed = tostring(counts) end
 	end
 	-- WHAT: Kept for `/gah timings`; saved with db.perf at logout (TimedOnEvent).
 	ns.perf.missing = missingPerf
@@ -520,6 +531,7 @@ local function ScanDatabase(app)
 		instances = instances,
 		professions = professions,
 		missing = missing,
+		types = types,
 	}
 end
 
@@ -1159,6 +1171,8 @@ local function WriteCharacter(app, result, reason)
 		professions = result.professions,
 		-- WHAT: Missing things per zone / instance / profession (MissingList.lua); nil until that file is loaded.
 		missing = result.missing,
+		-- WHAT: Collected / total per kind of thing, overall and per row (MissingList.lua TypeCounts); nil if it failed.
+		types = result.types,
 		-- WHAT: Staleness signals (see CountAccountWide / GetATTVersion). pcall: a failure only loses the signal.
 		attVersion = GetATTVersion(),
 		accountWide = (function() local ok, n = pcall(CountAccountWide, app); return ok and n or nil end)(),
@@ -2158,6 +2172,12 @@ local function ShowTimings()
 			-- WHAT: ATT's own update pass at that logout (the percentages come from it), when measured.
 			-- WHY:  Usually the biggest part of the logout; it is ATT's work, which this addon asks for once.
 			if mp.updateMs then Print("  ATT's update pass: " .. ms(mp.updateMs) .. ".") end
+			-- WHAT: The counts per kind of thing (TypeCounts): their time, and a failure or things without a kind if any.
+			-- WHY:  PRD-003 story 46: the player sees what the type filter's data costs at logout.
+			if mp.typesMs then
+				Print("  Counting per thing type: " .. ms(mp.typesMs) .. (mp.typesFailed and (", failed: " .. mp.typesFailed)
+					or (mp.typesOdd or 0) > 0 and (", " .. mp.typesOdd .. " things without a type") or "") .. ".")
+			end
 		end
 		-- WHAT: The item refresh's shared-look answers from the game, and the items the item database marked instead.
 		-- WHY:  Issue #8: compares the game's logout answers with /gah lookcheck's during play.
