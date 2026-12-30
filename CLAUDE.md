@@ -9,7 +9,9 @@ Each rule came from incident reports in `docs/incidents/archive/` (numbers in br
    unverified until seen in game: frames and focus, events, protected or Blizzard UI calls, pasted text, and other
    addons' APIs (ATT, GearQuest). Report such work as "untested in game" with a concrete in-game check, such as a
    `/dump` or the exact click to try, and never report it as done from stub tests.
-   [004, 017, 019, 021, 023, 032]
+   When the check has more than one step, or the user and Claude take turns, give the whole sequence in order the first
+   time: numbered parts, each marked "you" or "me", with what must be true before it starts (such as WoW fully closed),
+   what to send back, and which part to do now. [004, 017, 019, 021, 023, 032, 039]
 2. **New saved fields: check the dashboard's merge.** The served dashboard merges each saved file field by field
    (`web/app.js`), so a new top-level field or record field can be dropped there. For any new saved field, check that
    merge and test through the served page, not only `buildModel` on a parsed file. [011, 026]
