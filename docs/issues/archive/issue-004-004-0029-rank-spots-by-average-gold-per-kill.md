@@ -1,6 +1,6 @@
 # Issue #0029: Rank spots by average gold per kill
 
-**Status:** open
+**Status:** closed
 **Type:** AFK
 **PRD:** [PRD-004](docs/prd/PRD-004-camping-tab.md)
 **PRD Issue #:** 004
