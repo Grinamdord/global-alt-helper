@@ -32,6 +32,11 @@ What it shows:
     - The crafting profession goes in Primary and the gathering one (Herbalism, Mining, Skinning) in Secondary.
     - Two crafting or two gathering professions are placed alphabetically.
     - A character with only one main profession has it in the Primary row.
+- **Filter bar:** the boxes above the table choose what to count. The table, hover cards, missing lists and History all follow them, and each game tab remembers its own choice.
+  - **Expansions**, plus *Outside any expansion* (things ATT counts in no zone, dungeon/raid or profession row) and *Professions*.
+  - **Types:** quests, mounts, appearances and so on, as ATT names them. A character needs one logout with version 0.6 or later before its numbers can be filtered by type; until then it shows "—".
+  - With everything ticked, the numbers are ATT's own. **Clear filters** ticks everything again. The bar can only narrow what ATT counted at logout.
+- **Solo | Account:** *Solo* shows one column per character. *Account* shows one column for the whole WoW account, with its own missing lists and History. To fill it, log out once with ATT in **Account Mode** (on the Start page of ATT's settings), with any character. That logout leaves the character's own numbers alone.
 - **Totals:** each character's total is ATT's overall %. The "All characters" column adds up every character's collected items and totals (weighted, not an average of the %s). The Primary profession rows have no all-characters total, because their characters have different professions.
 - **Colours and levels:** cells run red → yellow → green by %. A "—" means nothing in that row is collectible for that character. The recommended level appears next to each zone and instance, and **Sort: Level** orders the rows within each group by level.
 - **Layout:** sections and groups are collapsible, and **Collapse all** shows only the group summaries. Thick lines separate race groups and continent/expansion groups. ◉ marks the zone a character was in at their last scan.
@@ -63,6 +68,8 @@ What it shows:
   - The time axis adapts to the range shown: minutes and hours, then days, months and years.
   - Group the legend by race, faction or class. Click a row's name to hide or show the whole group, or a character's name for just that one.
   - Hover the chart: it snaps to the nearest save and shows every character's value at that moment, with "+N" for that save's gains.
+  - Saves made with a different ATT mode or different ATT expansion filters count different things, so they get a line of their own, named after the setting. Saves from before version 0.6 don't say which settings they were made with and share one line.
+  - Click a dot to see that save or delete it. Deleted saves are listed under the chart with **Undo**. This only hides them on the dashboard; the game's saved file isn't changed.
 
   History starts with the first save after installing this version. The addon records a snapshot at every save (logout, **Save now**, `/reload`), even when nothing changed, so each save shows as a dot on the chart.
 
@@ -175,7 +182,7 @@ Third-party content, not covered by the MIT license:
 | `/gah scanitems [stop\|status\|full]` | Scan every item ATT knows for the Sets and Weapons pages (`full` redoes everything). On an English WoW: Forever client the first scan loads the addon's built-in item catalog instead of asking the server, and only fetches what the catalog lacks. Items the server is slow to answer are retried in the background. |
 | `/gah lookcheck <itemID>` | Show what the game says about one item's look (its sources and which are collected) and which saved items share it |
 | `/gah crafters` | List your saved crafters: each one's professions, skill and number of known recipes |
-| `/gah timings` | How much of the last loading screen and logout this addon took (its code, reading its saved file, its startup work, the logout save, with ATT's own update pass and the missing lists shown separately) |
+| `/gah timings` | How much of the last loading screen and logout this addon took (its code, reading its saved file, its startup work, unpacking a big item list, the logout save, with ATT's own update pass and the missing lists shown separately) |
 | `/gah news` | Show this version's "what's new" window again |
 | `/gah dashboard` | A window with the dashboard's download link (GitHub, latest release) to copy. The dashboard isn't part of the CurseForge install; the options window and the first-login message show the link too. |
 | `/gah map` | Show or hide your other characters as dots on the world map (same as the **Alts** box in the map's bottom-left corner). Each dot is where that character last logged out; hover for names, levels and how long ago. Ignored characters aren't shown. |
@@ -237,6 +244,8 @@ GlobalAltHelper = {
     entries = { { ts = logoutTime, k = "Transmog", id = sourceID, f = filterID, loc, c = { classIDs }, races = { raceIDs }, r = factionID, sk = skillID },
                 { ts = logoutTime, bulk = n }, ... },   -- bulk: too many in one session to list (e.g. ATT refresh); counts for everyone
   },
+  -- The whole WoW account, from the newest logout with ATT in Account Mode. record = like a character's, without the character details.
+  account = { record = { lastUpdated, mode, global, zones, instances, professions, missing, types, attVersion }, history = { ... } },
   -- One snapshot per save, even when nothing changed. rows holds every row in the first snapshot, then only rows that changed (empty when none did).
   history = {
     ["Name-Realm"] = { { ts = saveTime, d = "2026-11-25", p = collected, t = total, rows = { z = { [uiMapID] = { p, t } }, i = {...}, p = {...} }, m = "ATT mode", x = "all" or "Classic,MID" (ATT's expansion filters), k = { counts per type, same text as types } }, ... },
@@ -252,4 +261,4 @@ GlobalAltHelper = {
   - A collected item counts in every zone that lists it, so no character needs to visit a zone for its row to stay current.
 - Every zone in ATT is exported for every character, including zones the character has never visited. A parent row's total already includes its children's totals.
 - `expansionID` is the expansion the zone was introduced in. It comes from ATT's "added with patch" value on the zone or its continent. Group by `continentID` or by `expansionID`.
-- All numbers respect the logged-in character's ATT filters. If ATT is in Account or Debug mode, the numbers are no longer per-character, and the `mode` field records that.
+- All numbers respect the logged-in character's ATT filters. A logout with ATT in Account Mode is saved as the account's record (`account`), not as the character's. In ATT's Debug Mode the numbers are no longer per character, and the `mode` field records that.

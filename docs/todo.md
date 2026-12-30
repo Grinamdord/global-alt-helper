@@ -31,6 +31,12 @@ Ideas picked for upcoming releases (2026-12-05). Each one: what it is, and what 
 - [x] Check in game: the options window's Dashboard section and `/gah dashboard` window (link box selects and copies)
       (user, 2026-12-29).
 
+## 0.6.0
+- [x] Version, in-game change notes, README and CurseForge description.
+- [ ] Check in game: the "what's new" window after the update, on Forever and Retail.
+- [ ] GitHub release `v0.6.0` (both zips).
+- [ ] Upload the 0.6.0 addon zip to CurseForge and paste the updated description.
+
 ## 0.5.3 (2026-12-24)
 - [x] Item-scan hint on the hunting panel and Sets page; cheaper missing-list walk; `/gah timings` shows ATT's update pass
       and the outside list. Checked in game on Forever (timings lines present); Retail logout not yet measured.
@@ -61,7 +67,7 @@ Ideas picked for upcoming releases (2026-12-05). Each one: what it is, and what 
       reads it from the item XML it already fetches and refreshes it every 30 days. Check it on Dun Morogh's
       Snowy Robe (4.35% from Starving Winter Wolf). World drops still aren't on the hunting lists.
 
-- [ ] Slow-loading reports (2026-12-19): `/gah timings` shows the addon's share of loading (its code, reading its
+- [x] Slow-loading reports (2026-12-19): `/gah timings` shows the addon's share of loading (its code, reading its
       saved file, startup handlers) and the last logout save. Measure in game, then fix whatever is actually slow.
       Suspects: AllTheThings itself (a required addon, 81 MB, installed by CurseForge for players who didn't have it),
       the 4.6 MB saved file (item database 1.6 MB, per-character missing lists 1.1 MB), and the logout scan.
@@ -69,7 +75,7 @@ Ideas picked for upcoming releases (2026-12-05). Each one: what it is, and what 
       The missing-list walk got cheaper (benchmark -34%) and `/gah timings` now splits out ATT's update pass and the
       outside walk. Next: log out on Retail once, read `/gah timings`, and decide whether to trim the outside list.
       2026-12-29, Retail: loading 0.44 s plus 1.2 s unpacking the item database; logout save 3.7 s, of which the outside
-      list 0.6 s, plus 3.5 s for the file size check. Still to decide: trim the outside list or not (Claude: not worth it).
+      list 0.6 s, plus 3.5 s for the file size check. The outside list stays as it is (user, 2026-12-29).
 - [x] Fix: the "Total" in `/gah timings` left out the time spent unpacking the item database at login (1.2 s on Retail).
       Checked in game on Retail (user, 2026-12-29): Total 1.7 s.
 - [ ] Beta tester's crash (2026-12-19): AllTheThings was new to him. Ask him to log in with only ATT turned on.
@@ -78,7 +84,7 @@ Ideas picked for upcoming releases (2026-12-05). Each one: what it is, and what 
 - [x] Check in game on Forever: the per-type counts and ATT mode in History saves (#18) and the account record (#19).
       Also check the Account view's History line once there are two real Account Mode saves. (2026-12-29: both saved
       right on Forever; Retail's Account line shows with two saves.)
-- [ ] Version text: some text says "GAH 0.6" but the addon is still 0.5.3. Release as 0.6, or change the text.
+- [x] Version text: some text said "GAH 0.6" while the addon was 0.5.3. The next release is 0.6.0 (user, 2026-12-29).
 
 ## After 0.3.0
 - [x] (Fixed by issue #8, shipped in 0.5.0) "Look known through another item" (k = 1) is never set on Forever (0 of 10,841 items). Investigated for

@@ -2001,7 +2001,7 @@ end
 -- WHAT: This code's version. Keep equal to the .toc's "## Version" (tools/build-release.ps1 checks).
 -- WHY:  WoW reads .toc files only at client start: after an update and a /reload, the game's metadata still reports
 --       the old version while the new code runs, so the code carries its own.
-local ADDON_VERSION = "0.5.3"
+local ADDON_VERSION = "0.6.0"
 
 -- WHAT: Every Lua file the .toc lists; each marks itself in ns.loadedFiles.
 -- WHY:  A file added by an update loads only after a full client restart, not /reload. A file on this list that
@@ -2013,6 +2013,16 @@ ns.loadedFiles["GlobalAltHelper.lua"] = true
 
 -- WHAT: Change notes per version, newest first: { version, { line, ... } }.
 local CHANGES = {
+	{ "0.6.0", {
+		"Needs a full game restart (new file), and the new dashboard: /gah dashboard shows the download link. Then log in and out once per character, so its numbers can be filtered by type.",
+		"Dashboard: a Filter bar chooses what to count: expansions, professions and types of things (quests, mounts, appearances...). The table, hover cards, missing lists and History follow it.",
+		"Dashboard: a Solo | Account switch. Log out once with ATT in Account Mode to fill the Account view; that logout no longer replaces the character's own numbers.",
+		"Dashboard: History draws a separate line for each ATT mode and expansion filter, groups its legend by race, faction or class, and lets you delete a save (with Undo).",
+		"Horde and Alliance alts are kept apart: mail and crafting plans use each side's own bank alt, and the crafting line on item tooltips lists this character's side first and marks the other.",
+		"Fix (Retail): a full item scan could make the saved file too big for the game to load, losing all saved data. The addon now checks the size at each logout and packs the item list when needed.",
+		"Fix (Retail): quitting the game no longer saves fewer collected heirlooms than /reload.",
+		"Fixes: item sets that share a name can be told apart on the Sets page; Skyborne helms and faces show correctly in the 3D preview, which also fails less often; /gah timings counts unpacking the item list in its total.",
+	} },
 	{ "0.5.3", {
 		"Dashboard: when AllTheThings is newer than your last item scan, the hunting panel and the Sets page say so; press Update in the addon's window to add the items it brought.",
 		"Logout: the missing lists are built with less work, and /gah timings now also shows ATT's own update pass and the outside-any-row list's share.",
