@@ -70,7 +70,8 @@ Ideas picked for upcoming releases (2026-12-05). Each one: what it is, and what 
       outside walk. Next: log out on Retail once, read `/gah timings`, and decide whether to trim the outside list.
       2026-12-29, Retail: loading 0.44 s plus 1.2 s unpacking the item database; logout save 3.7 s, of which the outside
       list 0.6 s, plus 3.5 s for the file size check. Still to decide: trim the outside list or not (Claude: not worth it).
-- [ ] Fix: the "Total" in `/gah timings` leaves out the time spent unpacking the item database at login (1.2 s on Retail).
+- [x] Fix: the "Total" in `/gah timings` left out the time spent unpacking the item database at login (1.2 s on Retail).
+      Checked in game on Retail (user, 2026-12-29): Total 1.7 s.
 - [ ] Beta tester's crash (2026-12-19): AllTheThings was new to him. Ask him to log in with only ATT turned on.
       CurseForge description now warns players new to ATT (paste it at the next upload).
 - [x] Check in game: the faction banks (user, Forever, 2026-12-29: crafting tooltip and Alts list right on both sides).

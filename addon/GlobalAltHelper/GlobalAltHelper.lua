@@ -2333,23 +2333,26 @@ local function ShowTimings()
 		local ok, kb = pcall(GetAddOnMemoryUsage, ADDON_NAME)
 		if ok and type(kb) == "number" then mem = string.format("%.1f MB", kb / 1024) end
 	end
+	-- WHAT: Every part of the loading screen measured above and below, with the item database's unpacking (SaveGuard.lua).
+	-- WHY:  Unpacking runs in SaveGuard's own handler, so the startup numbers don't hold it: 1.2 s on a full Retail save.
 	local total = (files or 0) + (read or 0) + (p.addonLoadedMs or 0) + (p.loginMs or 0) + (p.worldMs or 0)
+		+ (p.unpackMs or 0)
 	Print("Load timings for this session (Global Alt Helper's share of the loading screen):")
 	Print("  Addon code: " .. ms(files) .. ". Reading its saved file: " .. ms(read) .. (mem and (" (" .. mem .. " in memory)") or "") .. ".")
-	Print("  Startup: " .. ms(p.addonLoadedMs) .. " loaded, " .. ms(p.loginMs) .. " login, " .. ms(p.worldMs) .. " entering the world.")
+	Print("  Startup: " .. ms(p.addonLoadedMs) .. " loaded, " .. ms(p.loginMs) .. " login, " .. ms(p.worldMs) .. " entering the world" ..
+		(p.unpackMs and (", " .. ms(p.unpackMs) .. " unpacking the item database") or "") .. ".")
 	Print("  Total: " .. ms(total) .. ".")
 	local saved = InitDB().perf
 	if saved and saved.logoutMs then
 		Print("  Last logout save: " .. ms(saved.logoutMs) .. " (+ " .. ms(saved.itemRefreshMs) .. " item refresh)" ..
 			(saved.at and (", " .. date("%Y-%m-%d %H:%M", saved.at)) or "") .. ". Logouts, character switches and /reload wait for it.")
-		-- WHAT: The size check of that save (SaveGuard.lua): how full the file is, and the time packing took there and
-		--       unpacking took at this login. WHY: Issue #22: Lua loads at most 262,144 different values.
+		-- WHAT: The size check of that save (SaveGuard.lua): how full the file is, and the time packing took there.
+		--       WHY: Issue #22: Lua loads at most 262,144 different values.
 		local g = saved.guard
 		if g then
 			local how = g.how == "packed" and ", item database packed" or g.how == "trimmed" and ", some data left out"
 				or g.how == "failed" and ", check failed" or ""
-			Print("  Saved file size check: " .. ms(g.ms) .. ", about " .. (g.values or "?") .. " of 262144 values" .. how ..
-				(p.unpackMs and (". Unpacking at login: " .. ms(p.unpackMs)) or "") .. ".")
+			Print("  Saved file size check: " .. ms(g.ms) .. ", about " .. (g.values or "?") .. " of 262144 values" .. how .. ".")
 		end
 		-- WHAT: The missing lists' part of that save: the stale-number reset, the list collection, and the
 		--       outside-any-row list's size (entries and KB of list text; names are stored once and not counted).

@@ -106,7 +106,21 @@ ns.perf.unpackMs = 800
 printed = {}
 SlashCmdList.GLOBALALTHELPER("timings")
 all = table.concat(printed, "\n")
-check("size check printed", all:find("Saved file size check: 1.2 s, about 154284 of 262144 values, item database packed. Unpacking at login: 800 ms.", 1, true) ~= nil, all)
+check("size check printed", all:find("Saved file size check: 1.2 s, about 154284 of 262144 values, item database packed.", 1, true) ~= nil, all)
+-- WHAT: The unpacking is on the Startup line and in the Total, which adds up to the parts shown.
+-- WHY:  It is part of the loading screen; on Retail the Total said 441 ms while unpacking alone took 1.2 s.
+check("unpacking on the startup line", all:find("entering the world, 800 ms unpacking the item database.", 1, true) ~= nil, all)
+do
+	local p = ns.perf
+	local parts = (p.filesDone - p.fileStart) + (p.loadedAt - p.filesDone) + p.addonLoadedMs + p.loginMs + p.worldMs
+	check("unpacking is in the total", all:find(string.format("Total: %d ms.", math.floor(parts + 800 + 0.5)), 1, true) ~= nil, all)
+	-- WHAT: Nothing to unpack (Forever): no mention, and the total is the other parts only.
+	p.unpackMs, printed = nil, {}
+	SlashCmdList.GLOBALALTHELPER("timings")
+	local plain = table.concat(printed, "\n")
+	check("no unpacking, no mention", plain:find("npacking") == nil and
+		plain:find(string.format("Total: %d ms.", math.floor(parts + 0.5)), 1, true) ~= nil, plain)
+end
 
 -- WHAT: A whole logout through the real event handler on a small ATT stub: the record gets the per-type counts, and an
 --       instance ATT lists twice (first copy without anything to collect) gets its numbers and its list from one copy.
