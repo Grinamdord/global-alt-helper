@@ -40,8 +40,9 @@ Item numbers and names alone are about 180,000 values, so saving fewer fields pe
 
 - On the real Retail data the file went from about 414,000 different values to 169,444 by the guard's own count (which errs
   high), and from about 52 MB to 36.3 MB. It loads in Lua 5.1 with every item, character and history row.
-- A logout, character switch or `/reload` with a full Retail database takes longer: the guard took 3.8 s of a 7.1 s
-  logout save in the one in-game measurement. `/gah timings` shows it.
+- A logout, character switch or `/reload` with a full Retail database takes longer: the guard took 3.8 to 4.2 s in five
+  in-game measurements (2026-12-29). That comes on top of the "Last logout save" time in `/gah timings` (6.4 to 8.7 s),
+  as does the item refresh (0.8 to 0.9 s), so the whole wait is about 11 to 14 s.
 - A dashboard older than this change can't read a packed item database, so the addon and dashboard need to be released
   together.
 - The packed form is written down in two places, `SaveGuard.lua` and `web/item-pack.js`. A new item field must be added
