@@ -1,6 +1,6 @@
 # Issue #18: Per-type counts, ATT mode and expansion filters in History saves
 
-**Status:** open
+**Status:** closed
 **Type:** HITL
 **PRD:** [PRD-003](docs/prd/PRD-003-filter-bar-and-account-mode.md)
 **PRD Issue #:** 005
