@@ -1,6 +1,6 @@
 # Issue #0027: Suggest rares by level and visited zone
 
-**Status:** open
+**Status:** closed
 **Type:** AFK
 **PRD:** [PRD-004](docs/prd/PRD-004-camping-tab.md)
 **PRD Issue #:** 002
@@ -40,5 +40,5 @@ Decisions made:
 Self-review: manual code review, no findings left. All 63 test files pass with --real.
 Real suggestions: listed for all 24 shown characters, both factions, and checked against the rules. Level 12-16 alts get five each; level 1 alts are told the level they need.
 Checked in a browser on port 8799 with a scratch copy.
-Waiting for: the user's look at the page.
+The user closed the issue (2026-12-30).
 Blockers: none
