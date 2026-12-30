@@ -18,6 +18,8 @@
 	<div class="toolbar" id="toolbar"></div>
 	<!-- WHAT: Connection banner (dashboard server stopped / page opened without it); empty while connected. -->
 	<div id="linkbar"></div>
+	<!-- WHAT: The tab's Filter bar (filter.js), on the Table and History views; empty elsewhere. -->
+	<div id="filterbar"></div>
 	<!-- WHAT: Matrix or instructions for the active tab. -->
 	<div id="content"></div>
 	<!-- WHAT: Characters dialog (forget.js): forget deleted characters. Empty while closed. -->
@@ -38,11 +40,21 @@
 
 	<!-- WHAT: Load order matters: parser and model define globals used by app.js. -->
 	<script src="lua-parse.js"></script>
+	<!-- WHAT: Reads the packed item database. WHY: app.js needs it while merging the saved files. -->
+	<script src="item-pack.js"></script>
 	<!-- WHAT: Estimates stale alts from the account-wide log (PRD-001); model.js uses it, so it loads first. -->
 	<script src="estimate.js"></script>
 	<!-- WHAT: The newest ATT update's size for the older-ATT note (PRD-002 issue #13); model.js uses it, so it loads first. -->
 	<script src="att-update.js"></script>
 	<script src="model.js"></script>
+	<!-- WHAT: Joins the saved files of several WoW accounts. WHY: Uses the parser, item-pack.js and model.js. -->
+	<script src="merge.js"></script>
+	<!-- WHAT: Loads and saves the dashboard's own files; every module that keeps choices uses it, so it loads first. -->
+	<script src="store.js"></script>
+	<!-- WHAT: ATT's Thing type of each missing-list key and saved count (PRD-003); filter.js uses it, so it loads first. -->
+	<script src="thing-types.js"></script>
+	<!-- WHAT: The Filter bar's logic (PRD-003): expansions, Outside any expansion, Professions, Thing types. Uses model.js. -->
+	<script src="filter.js"></script>
 	<!-- WHAT: Progress-over-time chart (History view). -->
 	<script src="history.js"></script>
 	<!-- WHAT: Talents view: Forever trees (talentsforever.com, CC BY 4.0), draft builds, rules, view. -->
@@ -72,6 +84,8 @@
 	<script src="viewer3d.js"></script>
 	<!-- WHAT: Forgotten characters (removed from every view; the game cleans up through the mail plan). -->
 	<script src="forget.js"></script>
+	<!-- WHAT: Deleted History saves (PRD-003 issue #20): the list the History chart, trend line and update size skip. -->
+	<script src="deleted-saves.js"></script>
 	<!-- WHAT: Items not in ATT's sources: which ones the user has reported (Sets page line + dialog). -->
 	<script src="reported.js"></script>
 	<!-- WHAT: Estimate accuracy record (PRD-001 issue #6): checks estimates against the next scan. -->

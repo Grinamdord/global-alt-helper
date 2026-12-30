@@ -117,6 +117,17 @@
 	const setCollapsedRaces = (tab, set) => localStorage.setItem('attsum.races.' + tab, JSON.stringify([...set]));
 	// WHAT: Row sort order per tab ("name" | "level"), remembered across visits.
 	const getSort = tab => localStorage.getItem('attsum.sort.' + tab) || 'name';
+	// WHAT: The tab's Filter bar choices (filter.js), remembered across visits; a broken entry means "count everything".
+	// WHY:  PRD-003 stories 2 / 3: Retail and Forever keep their own filter, and it survives a reload or a restart.
+	const getFilter = tab => {
+		try { return AttFilter.normalize(JSON.parse(localStorage.getItem('attsum.filter.' + tab) || '{}')); }
+		catch (e) { return AttFilter.normalize({}); }
+	};
+	const setFilter = (tab, f) => localStorage.setItem('attsum.filter.' + tab, JSON.stringify(AttFilter.normalize(f)));
+	// WHAT: The tab's Solo | Account choice: 'solo' (one column per character) or 'account' (the account's record).
+	// WHY:  PRD-003 story 29. Kept apart from the filter, so Clear filters doesn't change whose numbers are shown.
+	const getScope = tab => (localStorage.getItem('attsum.scope.' + tab) === 'account' ? 'account' : 'solo');
+	const setScope = (tab, s) => localStorage.setItem('attsum.scope.' + tab, s);
 
 	// ------------------------------------------------------------------------------------------------
 	// Loading files
@@ -130,6 +141,8 @@
 			const parsed = LuaSV.parseSavedVariables(text);
 			if (!parsed.GlobalAltHelper) throw new Error('This file has no GlobalAltHelper data. Pick ' + FILE_NAME + '.');
 			t.data = parsed.GlobalAltHelper;
+			// WHAT: A big (Retail) item database is saved as packed strings (item-pack.js, issue #22).
+			ItemPack.unpackItemDB(t.data.itemDB);
 			t.error = null;
 		} catch (e) {
 			t.data = null;
@@ -158,110 +171,7 @@
 				t.lastModified = null;
 				return;
 			}
-			const merged = { characters: {}, meta: null, ignored: {}, attRanks: {}, history: {}, awLogs: {}, crafters: {}, inventory: {}, itemNames: {}, itemInfo: {}, upgrades: {} };
-			for (const f of files) {
-				// WHAT: Profession skill levels from ATT's own saved data, keyed by lower-case character name.
-				// WHY:  ATT stores them for every character, so levels show without logging into each one.
-				//       A parse failure here only loses the levels, never the dashboard.
-				if (f.attText) {
-					try {
-						const att = LuaSV.parseSavedVariables(f.attText).ATTCharacterData || {};
-						for (const c of Object.values(att)) {
-							if (c && c.name && c.ProfessionRanks) merged.attRanks[String(c.name).toLowerCase()] = c.ProfessionRanks;
-						}
-					} catch (e) { /* keep going without ATT levels */ }
-				}
-				const sv = LuaSV.parseSavedVariables(f.text).GlobalAltHelper;
-				if (!sv) continue;
-				merged.meta = merged.meta || sv.meta;
-				// WHAT: Addon versions for the update banner: the installed one (config.lastVersion, set at each login) and
-				//       the newest other players' copies announced in game (config.newestSeen, VersionCheck.lua); newest wins.
-				// WHY:  incident-011 / incident-026: a field not copied here never reaches the served dashboard.
-				const cfg = sv.config || {};
-				const newer = (a, b) => (!a ? b : !b ? a : AttModel.compareVersions(a, b) >= 0 ? a : b);
-				merged.addonVersion = newer(merged.addonVersion, cfg.lastVersion);
-				merged.newestSeen = newer(merged.newestSeen, cfg.newestSeen);
-				// WHAT: Union of every account's ignore list.
-				Object.assign(merged.ignored, sv.ignored || {});
-				// WHAT: Each account's log of account-wide collections, keyed like ch._src.
-				// WHY:  Account-wide collections only affect characters of the same WoW account (model.js markStale).
-				if (sv.awLog) merged.awLogs[f.path] = sv.awLog;
-				for (const [key, ch] of Object.entries(sv.characters || {})) {
-					// WHAT: Remember which file (= WoW account) the entry came from.
-					// WHY:  Account-wide collection counts are per account; staleness only compares within one account.
-					ch._src = f.path;
-					// WHAT: The headings of this file's missing lists (MissingList.lua), kept with the character.
-					// WHY:  A list's heading numbers index its own file's attHeads; with several account files the lists
-					//       can't share one pooled heading list (missing-view.js reads raw._heads first).
-					if (sv.attHeads) ch._heads = sv.attHeads;
-					const prev = merged.characters[key];
-					if (!prev || (ch.lastUpdated || 0) > (prev.lastUpdated || 0)) merged.characters[key] = ch;
-				}
-				// WHAT: Crafting data (Crafting.lua / Inventory.lua): per character, the newest copy of each profession, of the
-				//       bags and of the bank wins; material names are pooled.
-				// WHY:  A character copied between accounts would otherwise keep whichever file happened to load last.
-				for (const [key, cr] of Object.entries(sv.crafters || {})) {
-					const into = merged.crafters[key] = merged.crafters[key] || { name: cr.name, classColor: cr.classColor, professions: {} };
-					for (const [prof, p] of Object.entries(cr.professions || {})) {
-						const prev = into.professions[prof];
-						if (!prev || (p.scanned || 0) > (prev.scanned || 0)) into.professions[prof] = p;
-					}
-				}
-				for (const [key, inv] of Object.entries(sv.inventory || {})) {
-					const into = merged.inventory[key] = merged.inventory[key] || { name: inv.name, classColor: inv.classColor };
-					// WHAT: Faction (Inventory.lua), from the newest record that has one. WHY: Hidden bank alts have no
-					//       dashboard record, and the mail plans keep factions apart (incident-026: copy new fields here).
-					if (inv.faction && (inv.bagsAt || 0) >= (into.factionAt || 0)) { into.faction = inv.faction; into.factionAt = inv.bagsAt || 0; }
-					if ((inv.bagsAt || 0) >= (into.bagsAt || 0) && inv.bags) { into.bags = inv.bags; into.bagsAt = inv.bagsAt; }
-					if ((inv.bankAt || 0) >= (into.bankAt || 0) && inv.bank) { into.bank = inv.bank; into.bankAt = inv.bankAt; }
-					// WHAT: Mailbox: the newest read wins; sent-mail records from every file are kept (each file's
-					//       sender wrote its own), once each. WHY: crafting-view.js drops those older than the read.
-					if ((inv.mailAt || 0) >= (into.mailAt || 0) && inv.mail) { into.mail = inv.mail; into.mailAt = inv.mailAt; }
-					// WHAT: Gold, saved with each bag read (Inventory.lua): goes with the newest bag read.
-					// WHY:  The gold total's hidden characters (model.js hiddenGold). incident-026: a field left out here never
-					//       reaches the served dashboard, even though the file has it.
-					if (typeof inv.money === 'number' && (inv.bagsAt || 0) >= (into.moneyAt || 0)) { into.money = inv.money; into.moneyAt = inv.bagsAt || 0; }
-					const inc = Array.isArray(inv.incoming) ? inv.incoming : Object.values(inv.incoming || {});
-					if (inc.length) {
-						// WHAT: Skip only records an earlier file already gave. WHY: Two mails within one second in the
-						//       same file are both real.
-						const seen = new Set((into.incoming || []).map(x => x.from + '|' + x.at));
-						into.incoming = (into.incoming || []).concat(inc.filter(m => m && !seen.has(m.from + '|' + m.at)));
-					}
-				}
-				Object.assign(merged.itemNames, sv.itemNames || {});
-				// WHAT: Names of the things in the missing lists (MissingList.lua), pooled: a key names the same thing in
-				//       every file. WHY: incident-011 / incident-026: a section not copied here never reaches the dashboard.
-				merged.attThings = Object.assign(merged.attThings || {}, sv.attThings || {});
-				// WHAT: Item types (Inventory.lua, for the Storage view's rules). WHY: A new top-level section must be copied
-				//       here or the served dashboard never sees it (incident-011).
-				Object.assign(merged.itemInfo, sv.itemInfo || {});
-				// WHAT: Item database (ItemScan.lua, Sets view): the one scanned or refreshed most recently wins.
-				// WHY:  It describes the whole account, not a character; a newer copy already holds everything older ones
-				//       have. Missing from this merge, the served dashboard said "do a scan" though the file had one.
-				const idb = sv.itemDB;
-				const stamp = d => Math.max((d && d.collectedAt) || 0, (d && d.scannedAt) || 0);
-				if (idb && idb.items && (!merged.itemDB || stamp(idb) > stamp(merged.itemDB))) merged.itemDB = idb;
-				// WHAT: Kill counts and drops (Kills.lua): account-wide like the item database; with several files the one
-				//       counting the most kills wins. WHY: A new section must be copied here or the served dashboard never
-				//       sees it (incident-011). Kills aren't added across files: the same kills could be in two copies.
-				const killTotal = k => Object.values((k && k.npc) || {}).reduce((n, e) => n + ((e && e.k) || 0), 0);
-				if (sv.kills && sv.kills.npc && killTotal(sv.kills) >= killTotal(merged.kills)) merged.kills = sv.kills;
-				// WHAT: GearQuest upgrade lists (Upgrades.lua): the newest check of each character wins.
-				for (const [key, up] of Object.entries(sv.upgrades || {})) {
-					if (!merged.upgrades[key] || (up.scanned || 0) > (merged.upgrades[key].scanned || 0)) merged.upgrades[key] = up;
-				}
-				// WHAT: Merge progress history per character, de-duplicated by save time (ts).
-				// WHY:  A character copied between accounts would otherwise show every point twice.
-				for (const [key, list] of Object.entries(sv.history || {})) {
-					const byTs = merged.history[key] || {};
-					for (const s of (Array.isArray(list) ? list : Object.values(list || {}))) {
-						if (s && (s.ts || s.d)) byTs[s.ts || s.d] = s;
-					}
-					merged.history[key] = byTs;
-				}
-			}
-			t.data = merged;
+			t.data = AttMerge.mergeFiles(files);
 			t.error = null;
 			t.fileName = files.length === 1 ? FILE_NAME : `${files.length} × ${FILE_NAME}`;
 			t.lastModified = Math.max(...files.map(f => f.modified)) * 1000;
@@ -439,17 +349,26 @@
 	//       with a small "≈", so an estimate is never mistaken for ATT's own count (PRD-001 story 2).
 	const estCls = c => (c && c.est ? ' est' : '');
 
+	// WHAT: Why a character shows "—" while a type filter is on (issue #17's wording).
+	const NO_TYPES = 'Log in once with GAH 0.6 to filter this character by type';
+	// WHAT: The line a sum's hover text gets when some characters have no counts per type (model.js sumCells `skipped`).
+	// WHY:  Otherwise "All characters" would look complete while it covers only those that have logged in since 0.6.
+	const skippedTip = c => (c && c.skipped ? `\n${c.skipped} character${c.skipped === 1 ? '' : 's'} not counted: log in once with GAH 0.6 to filter by type` : '');
+
 	// WHAT: Renders one percentage cell (heat-mapped), or "—" when nothing is collectible.
 	// WHAT: `attrs` = extra attributes, e.g. missing-view.js's click target (data-miss...) on single-character boxes.
 	function pctCell(c, extraClass, extraHtml, attrs) {
 		const cls = (extraClass ? ' ' + extraClass : '') + (attrs ? ' miss-click' : '') + estCls(c);
 		attrs = attrs || '';
+		// WHAT: No counts per type in this character's save, under a type filter: a plain "—" with the reason, no heat colour.
+		// WHY:  PRD-003 story 24: unknown must not look like the coloured "nothing to collect". Its missing list still opens.
+		if (c && c.noTypes) return `<td class="pct na notypes${cls}" title="${esc(NO_TYPES)}${attrs ? ' — click for the list' : ''}"${attrs}>—${extraHtml || ''}</td>`;
 		// WHAT: Nothing collectible for this character (0/0): green cell with "—" and a 0/0 tooltip.
 		// WHY:  User preference: "nothing to collect" reads as done, not as missing data (e.g. Blackrock Mountain for a
 		//       Mage/Warlock, Undercity for Alliance). Profession cells don't use this (empty there = no profession).
 		if (!c || c.percent == null) return `<td class="pct none${(extraClass ? ' ' + extraClass : '')}" style="background:${heat(100)}" title="0 / 0 — nothing to collect">—</td>`;
 		// WHAT: Estimated cells explain themselves in the hover text (estTip); scanned ones show "progress / total".
-		const tip = c.est ? estTip(c) : `${c.progress} / ${c.total}`;
+		const tip = (c.est ? estTip(c) : `${c.progress} / ${c.total}`) + skippedTip(c);
 		return `<td class="pct${cls}" style="background:${heat(c.percent)}" title="${esc(tip)}${attrs ? ' — click for the list' : ''}"${attrs}>${fmtPct(c.percent)}${extraHtml || ''}</td>`;
 	}
 
@@ -469,13 +388,14 @@
 			? `<span class="rank"><span class="cur">${esc(c.rank)}</span><span class="sep">/</span><span class="max">${esc(c.maxRank != null ? c.maxRank : '?')}</span></span>`
 			: `<span class="rank"></span>`;
 		const rankText = c.rank != null ? `${c.rank} / ${c.maxRank != null ? c.maxRank : '? (cap not recorded yet)'}` : null;
-		const pct = c.percent != null ? `<span class="p">${fmtPct(c.percent)}</span>` : '';
+		// WHAT: Without counts per type under a type filter: "—" instead of the %; icon and skill level stay.
+		const pct = c.noTypes ? '<span class="p">—</span>' : c.percent != null ? `<span class="p">${fmtPct(c.percent)}</span>` : '';
 		const style = c.percent != null ? ` style="background:${heat(c.percent)};color:#101215"` : '';
 		// WHAT: Hover text: skill level, then collected recipes/items out of total (what the colour and % show).
 		// WHY:  User wants the recipe count on hover; the cell itself shows level + % to stay compact.
 		const tip = `${c.name}` +
 			(rankText ? `\nSkill: ${rankText}` : '') +
-			`\nCollected (recipes etc.): ${c.progress} / ${c.total}` + (c.percent != null ? ` (${fmtPct(c.percent)})` : '') +
+			(c.noTypes ? `\n${NO_TYPES}` : `\nCollected (recipes etc.): ${c.progress} / ${c.total}`) + (c.percent != null ? ` (${fmtPct(c.percent)})` : '') +
 			// WHAT: The estimate's saved number and gain (estTip), when this cell is estimated.
 			(c.est ? '\n' + estTip(c) : '') +
 			(attrs ? '\nClick for the list' : '');
@@ -487,21 +407,9 @@
 			`${rank}${pct || '<span class="p"></span>'}</div></td>`;
 	}
 
-	// WHAT: Adds cells together (Σprogress / Σtotal), same weighting as the model's totals; null when nothing to collect.
-	// WHY:  A collapsed race column shows the race's combined progress for each row.
-	// WHAT: The sum is marked estimated (`est` with the summed saved progress and gain) when any part is, like model.js.
-	// WHY:  A collapsed race holding an estimated alt must look estimated too.
-	function sumCells(cells) {
-		let p = 0, t = 0, gain = 0, est = false;
-		for (const c of cells) if (c && c.total) {
-			p += c.progress; t += c.total;
-			if (c.est) { est = true; gain += c.est.gain; }
-		}
-		if (!(t > 0)) return null;
-		const out = { progress: p, total: t, percent: AttModel.percent(p, t) };
-		if (est) out.est = { saved: p - gain, gain };
-		return out;
-	}
+	// WHAT: Adds cells together for a collapsed race column: the model's own rule (model.js sumCells).
+	// WHY:  Estimates and characters without counts per type must look the same in a race column as in "All characters".
+	const sumCells = cells => AttModel.sumCells(cells);
 
 	// WHAT: Small trend chart for the hover card: overall % over time (x = real save times), in the class colour,
 	//       with axes: y labelled at its bottom and top (%), x labelled at its start and end (date, or time of day
@@ -570,7 +478,8 @@
 			}
 			const c = row.cells[col.idx];
 			// WHAT: Click target for the missing-things panel (missing-view.js): single boxes only (zone, sub-zone,
-			//       dungeon / raid, profession), not group headers (continent / expansion sums) or collapsed races.
+			//       dungeon / raid, profession), not group headers (continent / expansion sums) or collapsed races. A
+			//       header with no rows under it ('group leaf', see tableHtml) is a single box, so it is clickable.
 			const miss = (kind, id, label) => (window.AttMissView && c ? AttMissView.cellAttrs(col.idx, kind, id, label) : '');
 			if (row.profession) return profCell(c, cls, c && c.skillID != null ? miss('p', c.skillID, c.name) : '');
 			// WHAT: Pin marker on the zone the character was in at the last scan.
@@ -589,7 +498,8 @@
 		// WHAT: "🎯 N" when the zone still has looks to hunt (hunt-view.js); '' otherwise.
 		const hunt = window.AttHuntView ? AttHuntView.markerHtml(row, model) : '';
 		const indent = row.indent ? ' indent' + row.indent : '';
-		const total = row.noTotal ? '<td class="na all-col"></td>' : pctCell(row.total, 'all-col');
+		// WHAT: No all-characters total in the Account view. WHY: It has one column; the total would repeat it.
+		const total = model.account ? '' : row.noTotal ? '<td class="na all-col"></td>' : pctCell(row.total, 'all-col');
 		// WHAT: The all-characters total sits right after the label (before the character columns).
 		// WHY:  User wants it to stay pinned beside the zone names while scrolling sideways through characters.
 		return `<tr class="${opts.cls || ''}" data-sec="${esc(opts.sec || '')}" data-grp="${esc(opts.grp || '')}" ${opts.toggle ? `data-toggle="${esc(opts.toggle)}"` : ''}>` +
@@ -619,7 +529,7 @@
 				return `<th class="char racesum${rs}" title="${esc(col.group.chars.map(ch => ch.name).join(', '))}">${col.group.chars.length} character${col.group.chars.length === 1 ? '' : 's'}</th>`;
 			}
 			const ch = model.chars[col.idx];
-			const warn = /account|debug/i.test(stripCodes(ch.mode)) ? '<span class="warn" title="ATT is in Account/Debug mode: numbers are not per-character">⚠</span>' : '';
+			const warn = !ch.account && /account|debug/i.test(stripCodes(ch.mode)) ? '<span class="warn" title="ATT is in Account/Debug mode: numbers are not per-character">⚠</span>' : '';
 			// WHAT: "↻" before the name when the column probably needs a login (details in the hover card).
 			const stale = ch.stale ? '<span class="stale">↻</span>' : '';
 			// WHAT: "≈" before the name when its numbers include an estimate (model.js applyEstimates; details in the card).
@@ -636,10 +546,16 @@
 			const bar = r && !r.max ? `<span class="rbar"><i style="width:${r.capPct.toFixed(1)}%"></i></span>` : '';
 			return `<th class="char${rs}" style="color:${esc(ch.color)}" data-char="${col.idx}">${stale}${olderMark}${estMark}${esc(ch.name)}${warn}${bar}</th>`;
 		}).join('');
+		// WHAT: One cell of the overall row: %, or "—" with why there is none: no counts per type, nothing ticked, no scan.
+		// WHY:  Story 25: the header's "—" explains itself like the boxes below it.
+		const totalCell = (c, cls) => (c && !c.noTypes
+			? `<th class="pct${cls}${estCls(c)}" style="background:${heat(c.percent)};color:#101215" title="${esc((c.est ? estTip(c) : `${c.progress} / ${c.total}`) + skippedTip(c))}">${fmtPct(c.percent)}</th>`
+			: `<th class="na${cls}" title="${esc(c ? NO_TYPES : fm.active ? 'Nothing to count with this filter' : 'Not scanned yet')}">—</th>`);
+		const fm = model.filter || {};
 		const totals = model.columns.map(col => {
 			const cls = col.raceStart ? ' race-start' : '';
 			const c = col.kind === 'race' ? sumCells(col.idxs.map(i => model.totalRow.cells[i])) : model.totalRow.cells[col.idx];
-			return c ? `<th class="pct${cls}${estCls(c)}" style="background:${heat(c.percent)};color:#101215" title="${esc(c.est ? estTip(c) : `${c.progress} / ${c.total}`)}">${fmtPct(c.percent)}</th>` : `<th class="na${cls}" title="Not scanned yet">—</th>`;
+			return totalCell(c, cls);
 		}).join('');
 		const allTotal = model.totalRow.total;
 		// WHAT: Gold across all shown characters, in the "All characters" header, as "1g 23s 45c" (leading zero units dropped).
@@ -664,20 +580,35 @@
 			['name', 'level'].map(s => `<a data-sort="${s}" class="${s === sortBy ? 'on' : ''}">${s === 'name' ? 'Name' : 'Level'}</a>`).join(' | ') + `</div>`;
 		const head =
 			`<thead>` +
-			`<tr class="races"><th class="label" rowspan="2">${sortSwitch}</th><th class="all-col" rowspan="2">All characters${goldTotal}</th>${races}</tr>` +
+			// WHAT: The Account view has one plain heading instead of races and the all-characters column.
+			`<tr class="races"><th class="label" rowspan="2">${sortSwitch}</th>` + (model.account
+				? `<th class="race race-start" title="ATT's Account Mode: everything any character can collect">Account Mode</th></tr>`
+				: `<th class="all-col" rowspan="2">All characters${goldTotal}</th>${races}</tr>`) +
 			`<tr class="names">${names}</tr>` +
-			`<tr class="totals"><th class="label">Total (ATT overall)</th>` +
-			(allTotal ? `<th class="pct all-col${estCls(allTotal)}" style="background:${heat(allTotal.percent)};color:#101215" title="${esc(allTotal.est ? estTip(allTotal) : `${allTotal.progress} / ${allTotal.total}`)}">${fmtPct(allTotal.percent)}</th>` : '<th class="na all-col">—</th>') +
+			// WHAT: "Total of shown rows" while the Filter bar filters (filter.js). WHY: PRD-003 story 12: a filtered
+			//       overall must never be taken for ATT's own number.
+			(fm.active
+				? `<tr class="totals"><th class="label" title="${esc(filterText(fm))}">${esc(AttFilter.overallLabel(fm))}</th>`
+				: `<tr class="totals"><th class="label">Total (ATT overall)</th>`) +
+			(model.account ? '' : totalCell(allTotal, ' all-col')) +
 			`${totals}</tr></thead>`;
 
 		// WHAT: Body: section header → (group header → rows)* or plain rows.
-		const span = model.columns.length + 2;
+		const span = model.columns.length + (model.account ? 1 : 2);
 		let body = '';
 		for (const sec of model.sections) {
 			const secOpen = !collapsed.has(sec.id);
 			body += `<tr class="section" data-toggle="${esc(sec.id)}"><td class="label" colspan="${span}"><span class="sec-title"><span class="caret">${secOpen ? '▼' : '▶'}</span>${esc(sec.title)}</span></td></tr>`;
 			if (sec.groups) {
 				for (const g of sec.groups) {
+					// WHAT: A top-level zone with no zones under it (Zephras Isle; Retail's Nazjatar): a header-styled row
+					//       with an empty caret slot, no fold toggle, and clickable boxes.
+					// WHY:  ATT files such a zone where continents go, so it became a group that unfolds to nothing and whose
+					//       boxes didn't open the missing list, though the addon saves its full list under this very row.
+					if (!g.rows.length) {
+						body += dataRow(g.header, model, { cls: 'group leaf', sec: sec.id, caret: '' });
+						continue;
+					}
 					const grpOpen = !collapsed.has(g.id);
 					body += dataRow(g.header, model, { cls: 'group', sec: sec.id, toggle: g.id, caret: grpOpen ? '▼' : '▶' });
 					for (const r of g.rows) body += dataRow(r, model, { sec: sec.id, grp: g.id });
@@ -751,7 +682,9 @@
 				(ch.stale.blocked ? `<br><span class="warn">Can't estimate: ${esc(ch.stale.blocked.text)}</span>` : '') +
 				(older ? '<br>' + older : '');
 		}
-		if (ch.global && ch.global.est) return 'Estimated from other characters\' collections (no login needed)' + (older ? '<br>' + older : '');
+		// WHAT: ATT's own overall when a filter replaced ch.global. WHY: Whether a login is needed doesn't depend on the filter.
+		const overall = ch.filtered ? ch.attGlobal : ch.global;
+		if (overall && overall.est) return 'Estimated from other characters\' collections (no login needed)' + (older ? '<br>' + older : '');
 		return older || 'Up to date';
 	}
 
@@ -759,17 +692,25 @@
 	function cardHtml(ch) {
 		const s = ch.stats || {}, d = ch.derived || {};
 		const mode = stripCodes(ch.mode);
+		// WHAT: "83.11% (1,234 / 1,485)" for an overall cell, '—' without one.
+		const fmtOverall = c => c ? `${fmtPct(c.percent)} (${c.progress.toLocaleString()} / ${c.total.toLocaleString()})` : '—';
 		const rows = [
-			['Overall', ch.global ? `${fmtPct(ch.global.percent)} (${ch.global.progress.toLocaleString()} / ${ch.global.total.toLocaleString()})` : '—'],
+			// WHAT: Under a filter (filter.js ch.filtered = its label) the overall is the filtered one, or why there is none,
+			//       followed by ATT's own.
+			// WHY:  PRD-003 stories 4 / 12: the card shows the Table's filtered number under the Table's label.
+			[esc(ch.filtered || 'Overall'), ch.noTypes ? `— <span class="warn">${esc(NO_TYPES)}</span>` : fmtOverall(ch.global)],
+			...(ch.filtered ? [['ATT overall', `<span style="color:var(--muted)">${fmtOverall(ch.attGlobal)}</span>`]] : []),
 			// WHAT: Saved → estimated and what the gain is made of, when the column is estimated (model.js applyEstimates).
 			// WHY:  PRD-001 story 3: the player can tell why the numbers moved without a login.
 			...(ch.global && ch.global.est ? [['Estimated', `<span class="est-text">${ch.savedGlobal.progress.toLocaleString()} saved → ` +
 				`${ch.global.progress.toLocaleString()} estimated</span><br>+${ch.global.est.gain}: ${esc(AttEstimate.describeBreakdown(ch.global.est.kinds))}` +
 				`<br><span style="color:var(--muted)">Collected on other characters since its last save; logging in gives ATT's own count</span>`]] : []),
 			// WHAT: How past estimates of this character held up at its next scan (accuracy.js; issue #6, player's choice).
-			...(window.AttAccuracy ? AttAccuracy.cardRows(state.active, ch) : []),
-			['ATT mode', /account|debug/i.test(mode) ? `<span class="warn">${esc(mode)} — not per-character</span>` : esc(mode || '—')],
+			...(window.AttAccuracy && !ch.account ? AttAccuracy.cardRows(state.active, ch) : []),
+			['ATT mode', !ch.account && /account|debug/i.test(mode) ? `<span class="warn">${esc(mode)} — not per-character</span>` : esc(mode || '—')],
 			['Last scan', esc(fmtDate(ch.lastUpdated) || '—')],
+			// WHAT: What belongs to one character, left out for the account. WHY: Issue #19: it has no gold, guild or gear.
+			...(ch.account ? [] : [
 			// WHAT: Whether this column probably needs a login, and why (model.js markStale).
 			// WHAT: For a stale character that can't be estimated, also why not (stale.blocked); an estimated one says so.
 			// WHAT: Plus, for an older-ATT character, a dim line naming both ATT versions (dataRowHtml).
@@ -781,8 +722,10 @@
 			['Deaths', esc(s.deaths != null ? s.deaths : '—')],
 			// WHAT: One number when equipped = overall (always the case on _forever_, computed from equipped gear).
 			['Item level', esc(s.itemLevel != null ? (s.itemLevelEquipped != null && s.itemLevelEquipped !== s.itemLevel ? `${s.itemLevelEquipped} equipped (${s.itemLevel} overall)` : s.itemLevel) : '—')],
-			['Zones at 100%', `${d.zonesComplete || 0} / ${d.zonesTotal || 0}`],
-			['Instances at 100%', `${d.instancesComplete || 0} / ${d.instancesTotal || 0}`],
+			]),
+			// WHAT: "—" without counts per type (filter.js sets no stats then). WHY: "0 / 0" would read as a number.
+			['Zones at 100%', ch.noTypes ? '—' : `${d.zonesComplete || 0} / ${d.zonesTotal || 0}`],
+			['Instances at 100%', ch.noTypes ? '—' : `${d.instancesComplete || 0} / ${d.instancesTotal || 0}`],
 			['Closest zone', d.closestZone ? `${esc(d.closestZone.name)} (${fmtPct(d.closestZone.pct)})` : '—'],
 			['Furthest zone', d.furthestZone ? `${esc(d.furthestZone.name)} (${fmtPct(d.furthestZone.pct)})` : '—'],
 		];
@@ -794,13 +737,16 @@
 			const max = p.maxRank != null && rank != null && p.maxRank >= rank ? p.maxRank : '?';
 			return `${esc(p.name)}${rank != null ? ' ' + esc(rank + '/' + max) : ''}`;
 		}).join('<br>');
-		rows.push(['Professions', profs || '—']);
+		if (!ch.account) rows.push(['Professions', profs || '—']);
 		// WHAT: Progress over time from the daily snapshots.
 		// WHY:  Gains in collected items (see trendOf); "since tracking began" also shows the % then and now.
 		const tr = ch.trend;
+		// WHAT: Whether a type filter is on (filter.js set ch.typed or ch.noTypes).
+		// WHY:  Saves without counts per type are left out then, so having none doesn't mean there is no history.
+		const byTypes = !!(ch.typed || ch.noTypes);
 		const day = t => new Date(t).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 		if (!tr) {
-			rows.push(['Progress', '<span style="color:var(--muted)">No history yet — starts with the next save</span>']);
+			rows.push(['Progress', `<span style="color:var(--muted)">${byTypes ? 'No save with counts per type yet' : 'No history yet'} — starts with the next save</span>`]);
 		} else if (tr.points < 2) {
 			rows.push(['Progress', `<span style="color:var(--muted)">Tracking since ${esc(fmtDate(tr.first.t / 1000))}</span>`]);
 		} else {
@@ -814,10 +760,11 @@
 		}
 		const sub = [ch.level != null ? `Level ${ch.level}` : null, ch.raceName, ch.className].filter(Boolean).map(esc).join(' ');
 		return `<h3 style="color:${esc(ch.color)}">${esc(ch.name)}</h3>` +
-			`<div class="sub">${sub}${ch.realm ? ' · ' + esc(ch.realm) : ''} · ${esc(ch.faction)}</div>` +
+			`<div class="sub">${ch.account ? "The whole WoW account, from the newest logout in ATT's Account Mode" : `${sub}${ch.realm ? ' · ' + esc(ch.realm) : ''} · ${esc(ch.faction)}`}</div>` +
 			`<table>${rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('')}</table>` +
 			// WHAT: Trend chart under the progress lines (see sparkline).
-			sparkline(ch.history, ch.color);
+			// WHY:  tr.hist, not ch.history: saves made with other ATT settings are never drawn on one line (issue #18).
+			(tr ? sparkline(tr.hist, ch.color) : '');
 	}
 
 	// WHAT: Small toolbar chip ("↻ 3 need a login") whose hover popover lists which characters need a login
@@ -877,6 +824,89 @@
 			`<span class="stale-pop older-pop"><b>Scanned with an older ATT than ${esc(newest)}; totals may be slightly off until a login:</b>${items}</span></span>`;
 	}
 
+	// WHAT: What the numbers mean under this filter (model.filter), for the bar's note and the overall row's hover text.
+	const filterText = fm => (fm.byRows
+		? `Filter on: each overall is the total of the shown rows${fm.byTypes ? ', ticked types only' : ''}, not ATT's own number`
+		: `Filter on: only the ticked types are counted, not ATT's own number`);
+
+	// WHAT: The Filter bar (filter.js) for a tab's model: one box per expansion in its rows, All / None, Outside any
+	//       expansion, Professions, and while a filter is on a "Filter on" note with Clear filters. '' without a model.
+	// WHY:  PRD-003 stories 1, 5-7, 10, 11: one bar per game tab that the Table, hover cards, missing panel and History
+	//       all follow. Boxes are inputs inside labels, so the whole name is clickable; app.js's change handler saves
+	//       the choice and redraws.
+	//       `scope` = the tab's Solo | Account choice; without rows to filter (no Account Mode save, or no characters)
+	//       the bar holds only that switch, so there is always a way back.
+	function filterBarHtml(model, scope) {
+		const scopeSwitch = `<span class="seg fb-scope">` + [['solo', 'Solo', 'One column per character'],
+			['account', 'Account', "One column for the whole WoW account, from logouts in ATT's Account Mode"]].map(([v, label, title]) =>
+			`<a data-scope="${v}" class="${v === scope ? 'on' : ''}" title="${esc(title)}">${label}</a>`).join('') + `</span>`;
+		const fm = model && model.chars.length ? model.filter : null;
+		if (!fm) return `<div class="filterbar">${scopeSwitch}</div>`;
+		const f = fm.filter;
+		const box = (attr, on, label, title) => `<label class="fb-box"${title ? ` title="${esc(title)}"` : ''}>` +
+			`<input type="checkbox" ${attr}${on ? ' checked' : ''}>${esc(label)}</label>`;
+		const keys = esc(JSON.stringify(fm.expansions.map(e => e.key)));
+		const typesOn = fm.byTypes;
+		return `<div class="filterbar${fm.active ? ' on' : ''}">${scopeSwitch}<span class="fb-sep"></span><span class="fb-title">Count</span>` +
+			fm.expansions.map(e => box(`data-filter-exp="${esc(e.key)}"`, !f.offExp.includes(e.key), e.name)).join('') +
+			// WHAT: All / None for the expansion boxes. WHY: Picking one expansion out of twelve shouldn't take eleven clicks.
+			`<span class="seg fb-all"><a data-filter-all="${keys}" title="Tick every expansion">All</a><a data-filter-none="${keys}" title="Untick every expansion">None</a></span>` +
+			`<span class="fb-sep"></span>` +
+			box('data-filter-extra="outside"', f.outside, 'Outside any expansion', 'Things ATT counts in no zone, dungeon / raid or profession row: world drops, continent-wide things, ...') +
+			box('data-filter-extra="prof"', f.prof, 'Professions', 'Profession rows (they have no expansion)') +
+			typeToggleHtml(fm, typesOn) +
+			(fm.active
+				? `<span class="fb-on">${esc(filterText(fm))}</span><button data-filter-clear>Clear filters</button>`
+				: `<span class="fb-hint">Everything ticked: ATT's own numbers</span>`) +
+			`</div>` + typeBarHtml(fm, box, typesOn);
+	}
+
+	// WHAT: Whether the Filter bar's Thing-type row is unfolded, remembered across visits (one choice for both tabs).
+	// WHY:  Retail has 20 types; always showing them made the bar crowded (user, 2026-12-29), so they start folded.
+	const typesOpen = () => localStorage.getItem('attsum.filterTypesOpen') === '1';
+
+	// WHAT: The button that unfolds the Thing types: "Types: all 20 ▾", or "19 of 20" in amber while some are unticked.
+	//       '' when no character has lists or counts.
+	// WHY:  Folded away, a type filter must still be visible.
+	function typeToggleHtml(fm, on) {
+		const types = fm.types || [];
+		if (!types.length) return '';
+		const ticked = types.filter(t => !fm.filter.offTypes.includes(t)).length;
+		return `<span class="fb-sep"></span><button class="fb-toggle${on ? ' on' : ''}" data-filter-types-open aria-expanded="${typesOpen()}" ` +
+			`title="Choose the Thing types to count and to show on the missing lists">` +
+			`Types: ${on ? `${ticked} of ${types.length}` : `all ${types.length}`} ${typesOpen() ? '▴' : '▾'}</button>`;
+	}
+
+	// WHAT: The unfolded row: one box per Thing type in the tab's data (thing-types.js), All / None; '' while folded.
+	//       `box` = filterBarHtml's.
+	// WHY:  PRD-003 stories 15-18, 22: the same boxes filter the Table, the hover cards and the missing lists.
+	function typeBarHtml(fm, box, on) {
+		const types = fm.types || [];
+		if (!types.length || !typesOpen()) return '';
+		const keys = esc(JSON.stringify(types));
+		return `<div class="filterbar fb-types${on ? ' on' : ''}">` +
+			types.map(t => box(`data-filter-type="${esc(t)}"`, !fm.filter.offTypes.includes(t), t)).join('') +
+			`<span class="seg fb-all"><a data-filter-types-all="${keys}" title="Tick every type">All</a><a data-filter-types-none="${keys}" title="Untick every type">None</a></span></div>`;
+	}
+
+	// WHAT: Whether a tab's saved filter leaves anything out of its loaded data (false without data).
+	// WHY:  PRD-003 story 5: the tab button shows the filter on every view, including the tab not being looked at.
+	function tabFiltered(tabId) {
+		const d = state.tabs[tabId].data;
+		if (!d || !window.AttFilter) return false;
+		// WHAT: The records the tab shows: the account's under Account (none before the first Account Mode logout).
+		const acc = getScope(tabId) === 'account' ? AttModel.accountData(d) : null;
+		const f = getFilter(tabId), chars = getScope(tabId) === 'solo' ? Object.values(d.characters || {}) : acc ? [acc.accountView] : [];
+		if (AttFilter.isActive(f, AttFilter.expansionsOf(AttFilter.rowIndex(chars, tabId)))) return true;
+		// WHAT: Look for the tab's types only when one is unticked. WHY: Reading every Retail list takes a moment the first time.
+		return f.offTypes.length > 0 && AttFilter.typesActive(f, AttThingTypes.typesIn(chars));
+	}
+
+	// WHAT: The data without this tab's deleted History saves (deleted-saves.js); unchanged without that module.
+	// WHY:  PRD-003 issue #20: applied to the merged data the page builds from, so the chart, the hover card's trend
+	//       line and the ATT update size all skip a deleted save; the Table's records are never touched.
+	const deletedSaves = (data, tabId) => window.AttDeletedSaves ? AttDeletedSaves.filter(data, tabId) : data;
+
 	// WHAT: Top-level render of toolbar + content for the active tab.
 	function render() {
 		const tabId = state.active;
@@ -885,39 +915,58 @@
 		const grouping = getGrouping(tabId);
 		const sortBy = getSort(tabId);
 		// WHAT: Characters forgotten on the dashboard (forget.js) are removed before anything is built from the data.
-		const model = t.data ? AttModel.buildModel(window.AttForget ? AttForget.filter(t.data) : t.data, grouping, sortBy) : null;
-		// WHAT: Collected counting (per item like ATT's Completionist, or per look) for every page. See sets.js useMode.
-		if (model && window.AttSets) AttSets.useMode(model.itemDB);
-		// WHAT: Checks estimates against new scans and records the current ones (accuracy.js, PRD-001 issue #6).
-		// WHY:  After every build, so an alt's new save is checked the moment it arrives; no extra step for the player.
-		if (model && window.AttAccuracy) AttAccuracy.update(tabId, model.chars);
-
-		// WHAT: Toolbar: tabs, file info + controls, view switches.
-		const tabs = TABS.map(x => `<button class="tab${x.id === tabId ? ' active' : ''}" data-tab="${x.id}">${esc(x.label)}</button>`).join('');
-		const fileInfo = t.fileName ? `${esc(t.fileName)} · saved ${esc(new Date(t.lastModified).toLocaleString())}` : 'No file loaded';
-		const grpSwitch = model && model.canGroupByExpansion
-			? `<select id="grouping"><option value="continent"${grouping === 'continent' ? ' selected' : ''}>Zones by continent</option><option value="expansion"${grouping === 'expansion' ? ' selected' : ''}>Zones by expansion</option></select>`
-			: '';
+		const base = t.data ? (window.AttForget ? AttForget.filter(t.data) : t.data) : null;
 		// WHAT: Table | History view switch (per tab, remembered).
 		// WHY:  The history chart is a different view of the same characters, not another tab of data.
 		// WHAT: Talents view only exists for Forever (its trees/builds are Forever's; Retail's talent system differs).
 		// WHAT: Crafting view wherever the addon has saved recipes (it also works on Retail's profession window).
-		const hasCrafters = !!(model && model.crafting && Object.keys(model.crafting.crafters).length);
+		const hasCrafters = !!(base && Object.keys(base.crafters || {}).length);
 		// WHAT: Sets view wherever the addon has saved an item database (built by /gah scanitems), and always on
 		//       Forever so the page can explain how to make one.
-		const hasItems = !!(model && model.itemDB);
+		const hasItems = !!(base && base.itemDB);
 		const views = [['table', 'Table'], ['history', 'History']].concat(tabId === 'forever' ? [['talents', 'Talents']] : [])
 			.concat(tabId === 'forever' || hasCrafters ? [['crafting', 'Crafting'], ['storage', 'Storage']] : [])
 			.concat(tabId === 'forever' || hasItems ? [['sets', 'Sets'], ['weapons', 'Weapons']] : []);
 		const savedView = localStorage.getItem('attsum.view.' + tabId);
 		const view = views.some(([v]) => v === savedView) ? savedView : 'table';
+		// WHAT: Solo or Account (Filter bar), for the Table and History only. `noAccount` = Account chosen before any Account
+		//       Mode logout: the page then says what to do instead of showing numbers.
+		// WHY:  Issue #19. Talents, Crafting, Sets... are about characters or items, so they always read the solo model.
+		const numbers = view === 'table' || view === 'history';
+		const scope = numbers ? getScope(tabId) : 'solo';
+		const accData = base && scope === 'account' ? AttModel.accountData(base) : null;
+		const noAccount = !!base && scope === 'account' && !accData;
+		const model = base ? AttModel.buildModel(deletedSaves(accData || base, tabId), grouping, sortBy) : null;
+		// WHAT: Collected counting (per item like ATT's Completionist, or per look) for every page. See sets.js useMode.
+		if (model && window.AttSets) AttSets.useMode(model.itemDB);
+		// WHAT: Checks estimates against new scans and records the current ones (accuracy.js, PRD-001 issue #6).
+		// WHY:  After every build, so an alt's new save is checked the moment it arrives; no extra step for the player.
+		if (model && !model.account && window.AttAccuracy) AttAccuracy.update(tabId, model.chars);
+		// WHAT: The tab's Filter bar choices (filter.js), applied after the accuracy check.
+		// WHY:  Every page of the tab then reads the same filtered numbers (PRD-003 story 4); the accuracy record keeps
+		//       comparing ATT's own numbers, which a view filter must not change.
+		if (model && window.AttFilter) AttFilter.apply(model, getFilter(tabId), tabId);
+
+		// WHAT: Toolbar: tabs, file info + controls, view switches.
+		// WHAT: A small "filtered" mark on a tab whose Filter bar leaves something out (PRD-003 story 5).
+		const tabs = TABS.map(x => {
+			// WHAT: The open tab reads its built model. WHY: That one leaves out forgotten characters, as the page does.
+			const mf = x.id === tabId && model && !noAccount ? model.filter : null;
+			const filtered = mf ? mf.active : tabFiltered(x.id);
+			const mark = filtered ? `<span class="tab-filtered" title="A filter is on: the numbers are not ATT's own">filtered</span>` : '';
+			return `<button class="tab${x.id === tabId ? ' active' : ''}" data-tab="${x.id}">${esc(x.label)}${mark}</button>`;
+		}).join('');
+		const fileInfo = t.fileName ? `${esc(t.fileName)} · saved ${esc(new Date(t.lastModified).toLocaleString())}` : 'No file loaded';
+		const grpSwitch = model && model.canGroupByExpansion
+			? `<select id="grouping"><option value="continent"${grouping === 'continent' ? ' selected' : ''}>Zones by continent</option><option value="expansion"${grouping === 'expansion' ? ' selected' : ''}>Zones by expansion</option></select>`
+			: '';
 		const viewSwitch = model ? `<span class="seg view">` + views.map(([v, l]) =>
 			`<a data-view="${v}" class="${v === view ? 'on' : ''}">${l}</a>`).join('') + `</span>` : '';
 		document.getElementById('toolbar').innerHTML =
 			`<h1>Global Alt Helper</h1>${tabs}${viewSwitch}<span class="spacer"></span>` +
 			// WHAT: The Characters dialog (forget.js), on every view once a file is loaded.
 			(t.data && window.AttForget ? `<button id="fg-open" title="Forget deleted characters">Characters…</button>` : '') +
-			(model && view === 'table' ? `<button id="collapse-all">Collapse all</button><button id="expand-all">Expand all</button>${grpSwitch}` +
+			(model && view === 'table' && !noAccount ? `<button id="collapse-all">Collapse all</button><button id="expand-all">Expand all</button>${grpSwitch}` +
 				// WHAT: Row sort switch (within each group).
 				`<select id="sort"><option value="name"${sortBy === 'name' ? ' selected' : ''}>Sort: Name</option><option value="level"${sortBy === 'level' ? ' selected' : ''}>Sort: Level</option></select>` +
 				// WHAT: "Needs a login" chip (staleChipHtml), on the Table view where the ↻ column markers are.
@@ -944,16 +993,27 @@
 		// WHAT: Connection banner (server stopped / page opened without it), on every view.
 		const linkbar = document.getElementById('linkbar');
 		if (linkbar) linkbar.innerHTML = linkBannerHtml() + updateBannerHtml();
+		// WHAT: The Filter bar on the Table and History views, the pages its numbers apply to; empty elsewhere.
+		const filterbar = document.getElementById('filterbar');
+		// WHAT: Also without characters when there is an account to switch to, or Account is chosen (the way back).
+		if (filterbar) filterbar.innerHTML = model && numbers && (model.chars.length || base.account || scope === 'account') ? filterBarHtml(noAccount ? null : model, scope) : '';
 
 		// WHAT: Content: table, or instructions / error.
 		const content = document.getElementById('content');
 		// WHAT: The 3D preview panel belongs to the Sets and Weapons views; close it on any other view or tab without data.
 		if (window.AttViewer && !(model && (view === 'sets' || view === 'weapons'))) AttViewer.close();
 		// WHAT: The hunting panel belongs to the Table view; it follows new data there and closes elsewhere.
-		if (window.AttHuntView) AttHuntView.sync(model, !!(model && model.chars.length && view === 'table'));
+		if (window.AttHuntView) AttHuntView.sync(model, !!(model && model.chars.length && view === 'table' && !noAccount));
 		// WHAT: Same for the missing-things panel (missing-view.js).
-		if (window.AttMissView) AttMissView.sync(model, !!(model && model.chars.length && view === 'table'));
-		if (model && view === 'storage' && window.AttStorageView) {
+		if (window.AttMissView) AttMissView.sync(model, !!(model && model.chars.length && view === 'table' && !noAccount));
+		if (noAccount) {
+			// WHAT: PRD-003 story 36: how to get the first account numbers.
+			content.model = null;
+			content.innerHTML = `<div class="empty"><h2>No account numbers yet</h2>` +
+				`<p>Log out once with ATT in <b>Account Mode</b> (in game: tick it on the Start page of ATT's settings). Any character will do; ` +
+				`its own numbers stay as they are. Then switch ATT back.</p>` +
+				`<p>This needs the current version of the Global Alt Helper addon.</p></div>`;
+		} else if (model && view === 'storage' && window.AttStorageView) {
 			// WHAT: Storage view (storage-view.js): storage roles and rules, the organizing mail, "Copy for game".
 			content.innerHTML = AttStorageView.html(model, tabId);
 			content.model = null;
@@ -1026,8 +1086,6 @@
 	// WHAT: One delegated click handler for toolbar buttons and collapsible rows.
 	// WHY:  The toolbar and table are re-rendered as HTML strings; delegation avoids re-binding listeners.
 	document.addEventListener('click', async ev => {
-		// WHAT: Hunting marker / panel first. WHY: A marker sits inside a zone label, and clicking a group's label
-		//       folds the group; the marker's click must open the list without folding.
 		// WHAT: Characters dialog (forget.js): open, close, forget, undo. It reads the unfiltered data so forgotten
 		//       characters still appear in its list (with Undo).
 		if (window.AttForget && AttForget.handleClick(ev.target, state.tabs[state.active].data)) { render(); return; }
@@ -1036,18 +1094,46 @@
 			const d = state.tabs[state.active].data;
 			if (window.AttReported && AttReported.handleClick(ev.target, d && d.itemDB ? d.itemDB.items : null)) { render(); return; }
 		}
+		// WHAT: Hunting marker / panel, before the group rows. WHY: A marker sits inside a zone label, and clicking a group's label
+		//       folds the group; the marker's click must open the list without folding.
 		if (window.AttHuntView && AttHuntView.handleClick(ev.target, document.getElementById('content').model)) return;
 		// WHAT: A single box on the Table page opens what's missing there (missing-view.js); its panel's close button too.
 		if (window.AttMissView && AttMissView.handleClick(ev.target, document.getElementById('content').model)) return;
-		// WHAT: Toolbar "Stop": asks, then tells the server to stop (serve.py /api/shutdown); the page shows the
-		//       "server stopped" banner and reconnects by itself if it's started again.
+		// WHAT: Filter bar buttons: All / None for the expansions, Clear filters (filter.js); the boxes use 'change'.
+		const fAll = ev.target.closest('[data-filter-all],[data-filter-none]');
+		if (fAll) {
+			const on = 'filterAll' in fAll.dataset;
+			setFilter(state.active, AttFilter.setAllExp(getFilter(state.active), JSON.parse(on ? fAll.dataset.filterAll : fAll.dataset.filterNone), on));
+			render();
+			return;
+		}
+		// WHAT: Fold or unfold the Thing types.
+		if (ev.target.closest('[data-filter-types-open]')) { localStorage.setItem('attsum.filterTypesOpen', typesOpen() ? '0' : '1'); render(); return; }
+		// WHAT: The same All / None for the Thing types.
+		const fTypes = ev.target.closest('[data-filter-types-all],[data-filter-types-none]');
+		if (fTypes) {
+			const on = 'filterTypesAll' in fTypes.dataset;
+			setFilter(state.active, AttFilter.setAllTypes(getFilter(state.active), JSON.parse(on ? fTypes.dataset.filterTypesAll : fTypes.dataset.filterTypesNone), on));
+			render();
+			return;
+		}
+		if (ev.target.closest('[data-filter-clear]')) { setFilter(state.active, AttFilter.cleared()); render(); return; }
 		// WHAT: "Hide" on the update banner: remember the version so the banner stays hidden until a newer one.
 		const hide = ev.target.closest('[data-update-dismiss]');
 		if (hide) { localStorage.setItem('gah.updateDismissed', hide.dataset.updateDismiss); render(); return; }
+		// WHAT: Toolbar "Stop": asks, then tells the server to stop (serve.py /api/shutdown); the page shows the
+		//       "server stopped" banner and reconnects by itself if it's started again.
 		if (ev.target.closest('#srv-stop')) {
 			if (!confirm('Stop the dashboard server? Start it again with Start Dashboard.cmd.')) return;
 			fetch('/api/shutdown', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-AttSum': '1' }, body: '{}' })
 				.catch(() => {}).finally(() => { state.link = 'down'; render(); });
+			return;
+		}
+		// WHAT: Solo | Account.
+		const scopeLink = ev.target.closest('[data-scope]');
+		if (scopeLink) {
+			setScope(state.active, scopeLink.dataset.scope);
+			render();
 			return;
 		}
 		const tabBtn = ev.target.closest('[data-tab]');
@@ -1076,6 +1162,8 @@
 			return;
 		}
 		if (AttHistory.handleClick(ev.target, state.active)) { render(); return; }
+		// WHAT: History save card's Delete this save, and the deleted-saves line's Show / Undo (deleted-saves.js).
+		if (window.AttDeletedSaves && AttDeletedSaves.handleClick(ev.target, state.active)) { render(); return; }
 		if (AttTalentView.handleClick(ev.target, ev)) { render(); return; }
 		if (AttCraftView.handleClick(ev.target)) { render(); return; }
 		if (window.AttStorageView && AttStorageView.handleClick(ev.target, document.getElementById('content').storageModel)) { render(); return; }
@@ -1111,13 +1199,24 @@
 		}
 	});
 
-	// WHAT: Zone grouping switch (continent / expansion).
+	// WHAT: One delegated handler for the page's boxes and lists. WHY: As for clicks: they are redrawn as HTML text.
 	document.addEventListener('change', ev => {
+		// WHAT: A Filter bar box: an expansion, Outside any expansion or Professions (filter.js), saved for this tab.
+		const ds = ev.target.dataset || {};
+		// WHAT: A Thing type box (thing-types.js).
+		if (ds.filterType != null) { setFilter(state.active, AttFilter.toggleType(getFilter(state.active), ds.filterType)); render(); return; }
+		if (ds.filterExp != null || ds.filterExtra != null) {
+			const f = getFilter(state.active);
+			setFilter(state.active, ds.filterExp != null ? AttFilter.toggleExp(f, ds.filterExp) : AttFilter.toggleExtra(f, ds.filterExtra));
+			render();
+			return;
+		}
 		if (AttTalentView.handleChange(ev.target)) { render(); return; }
 		if (AttCraftView.handleChange(ev.target)) { render(); return; }
 		if (window.AttStorageView && AttStorageView.handleChange(ev.target)) { render(); return; }
 		if (AttSetsView.handleChange(ev.target, state.active)) { render(); return; }
 		if (AttWeaponsView.handleChange(ev.target, state.active)) { render(); return; }
+		// WHAT: Zone grouping switch (continent / expansion).
 		if (ev.target.id === 'grouping') {
 			localStorage.setItem('attsum.grouping.' + state.active, ev.target.value);
 			render();
@@ -1176,7 +1275,10 @@
 		const model = document.getElementById('content').model;
 		if (!th || !model) { card.style.display = 'none'; return; }
 		const ch = model.chars[Number(th.dataset.char)];
-		if (card.dataset.char !== th.dataset.char) { card.innerHTML = cardHtml(ch); card.dataset.char = th.dataset.char; }
+		// WHAT: Rebuild the card for another character, or after a re-render built a new model.
+		// WHY:  Same column, new data (a new save, a deleted or restored History save): the old card would show the old
+		//       trend line until the mouse visited another character.
+		if (card.dataset.char !== th.dataset.char || card.model !== model) { card.innerHTML = cardHtml(ch); card.dataset.char = th.dataset.char; card.model = model; }
 		card.style.display = 'block';
 		// WHAT: Keep the card on screen.
 		const x = Math.min(ev.clientX + 16, window.innerWidth - card.offsetWidth - 8);
@@ -1194,6 +1296,16 @@
 	// Startup
 	// ------------------------------------------------------------------------------------------------
 
+	// WHAT: Loads everything the dashboard keeps itself (store.js): from the project folder when served, else the browser.
+	// WHY:  One list for all three ways the page starts, so a new one can't be missing from one of them. The accuracy
+	//       record gets no redraw: it changes after every model build, not by a click.
+	async function initStores(server) {
+		for (const view of [window.AttTalentView, window.AttCraftView, window.AttStorageView, window.AttForget, window.AttDeletedSaves, window.AttReported]) {
+			if (view) await view.init(render, server);
+		}
+		if (window.AttAccuracy) await AttAccuracy.init(null, server);
+	}
+
 	// WHAT: Restore remembered file handles, read whatever we're still allowed to read, then render.
 	(async function init() {
 		if (!TABS.some(t => t.id === state.active)) state.active = TABS[0].id;
@@ -1204,13 +1316,7 @@
 			for (const [tabId, text] of Object.entries(window.ATTSUM_PRELOAD)) {
 				if (state.tabs[tabId]) ingest(tabId, text, FILE_NAME + ' (preloaded)', Date.now());
 			}
-			await AttTalentView.init(render, false);
-			await AttCraftView.init(render, false);
-				if (window.AttStorageView) await AttStorageView.init(render, false);
-				if (window.AttForget) await AttForget.init(render, false);
-				if (window.AttReported) await AttReported.init(render, false);
-				// WHAT: Estimate accuracy record (accuracy.js), browser storage only without the server.
-				if (window.AttAccuracy) await AttAccuracy.init(null, false);
+			await initStores(false);
 			render();
 			return;
 		}
@@ -1223,15 +1329,7 @@
 					state.server = true;
 					state.link = 'live';
 					state.checkedAt = Date.now();
-					// WHAT: Talent plans live in the project folder via serve.py (see talents-view.js).
-					await AttTalentView.init(render, true);
-					// WHAT: Crafting ticks live in the project folder too (data/craft-picks.json).
-					await AttCraftView.init(render, true);
-				if (window.AttStorageView) await AttStorageView.init(render, true);
-				if (window.AttForget) await AttForget.init(render, true);
-				if (window.AttReported) await AttReported.init(render, true);
-				// WHAT: Estimate accuracy record in the project folder (data/estimate-accuracy.json, accuracy.js).
-				if (window.AttAccuracy) await AttAccuracy.init(null, true);
+					await initStores(true);
 					await pollServer();
 					render();
 					setInterval(pollServer, 5000);
@@ -1253,13 +1351,7 @@
 				state.tabs[tab.id].error = e.message;
 			}
 		}
-		await AttTalentView.init(render, false);
-		await AttCraftView.init(render, false);
-				if (window.AttStorageView) await AttStorageView.init(render, false);
-				if (window.AttForget) await AttForget.init(render, false);
-				if (window.AttReported) await AttReported.init(render, false);
-				// WHAT: Estimate accuracy record (accuracy.js), browser storage only without the server.
-				if (window.AttAccuracy) await AttAccuracy.init(null, false);
+		await initStores(false);
 		render();
 	})();
 })();

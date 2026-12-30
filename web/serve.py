@@ -43,33 +43,40 @@ def att_file_for(export_path):
     return p if os.path.isfile(p) else None
 HOST, PORT = "127.0.0.1", 8765
 WEB_DIR = os.path.dirname(os.path.abspath(__file__))
+# WHAT: The project folder's data/ folder: your choices, settings and caches.
+# WHY:  Outside web/, so its files are only reachable through the routes below.
+DATA_DIR = os.path.join(os.path.dirname(WEB_DIR), "data")
 # WHAT: Where the Talents view keeps your choices (which build each character follows, edited builds).
 # WHY:  Browser storage can be wiped by clearing site data; a file in the project folder survives that and can be
 #       backed up. Outside web/ so it's only reachable through the /api/plans route below.
-PLANS_PATH = os.path.join(os.path.dirname(WEB_DIR), "data", "talent-plans.json")
+PLANS_PATH = os.path.join(DATA_DIR, "talent-plans.json")
 PLANS_MAX_BYTES = 1_000_000
 # WHAT: The Crafting view's ticks (which crafts, how many, which character sends materials).
 # WHY:  Same reason as the talent plans: browser storage can be wiped; a project-folder file survives.
-CRAFTS_PATH = os.path.join(os.path.dirname(WEB_DIR), "data", "craft-picks.json")
+CRAFTS_PATH = os.path.join(DATA_DIR, "craft-picks.json")
 # WHAT: The Storage view's settings (storage roles per faction, rules, item exceptions).
 # WHY:  Same reason as the talent plans: a project-folder file survives clearing browser data.
-STORAGE_PATH = os.path.join(os.path.dirname(WEB_DIR), "data", "storage-rules.json")
-# WHAT: Every JSON file the dashboard may read and write, by route. WHY: One shared, guarded read/write path.
+STORAGE_PATH = os.path.join(DATA_DIR, "storage-rules.json")
 # WHAT: Characters forgotten on the dashboard (forget.js). WHY: Same as above: survives clearing browser data.
-FORGOTTEN_PATH = os.path.join(os.path.dirname(WEB_DIR), "data", "forgotten-characters.json")
+FORGOTTEN_PATH = os.path.join(DATA_DIR, "forgotten-characters.json")
 # WHAT: Items ticked off as reported to ATT (reported.js). WHY: Same as above.
-REPORTED_PATH = os.path.join(os.path.dirname(WEB_DIR), "data", "reported-items.json")
+REPORTED_PATH = os.path.join(DATA_DIR, "reported-items.json")
 # WHAT: The estimate accuracy record (accuracy.js): pending checks and past results per character.
 # WHY:  PRD-001 issue #6: the track record must survive clearing browser data, like the other choices above.
-ACCURACY_PATH = os.path.join(os.path.dirname(WEB_DIR), "data", "estimate-accuracy.json")
+ACCURACY_PATH = os.path.join(DATA_DIR, "estimate-accuracy.json")
+# WHAT: History saves deleted on the dashboard, per tab (deleted-saves.js).
+# WHY:  PRD-003 issue #20: kept with the dashboard's other choices so it survives a reload and a browser change; the
+#       game's saved file is never written.
+DELETED_SAVES_PATH = os.path.join(DATA_DIR, "deleted-saves.json")
+# WHAT: Every JSON file the dashboard may read and write, by route. WHY: One shared, guarded read/write path.
 STORES = {"/api/plans": PLANS_PATH, "/api/crafts": CRAFTS_PATH, "/api/storage": STORAGE_PATH,
-          "/api/forgotten": FORGOTTEN_PATH, "/api/reported": REPORTED_PATH, "/api/accuracy": ACCURACY_PATH}
+          "/api/forgotten": FORGOTTEN_PATH, "/api/reported": REPORTED_PATH, "/api/accuracy": ACCURACY_PATH,
+          "/api/deleted-saves": DELETED_SAVES_PATH}
 
 # WHAT: Battle.net API access for character renders: credentials file (you create it) and an answer cache.
 # WHY:  Blizzard's character-media endpoint returns the render/portrait images its armory shows (regenerated at every
 #       logout). It needs an app token (OAuth client credentials). The secret stays in this local, git-ignored file and
 #       is only ever used here — the page receives image links, never the credentials.
-DATA_DIR = os.path.join(os.path.dirname(WEB_DIR), "data")
 API_CONFIG_PATH = os.path.join(DATA_DIR, "blizzard-api.json")
 MEDIA_CACHE_PATH = os.path.join(DATA_DIR, "media-cache.json")
 MEDIA_TTL_OK = 6 * 3600        # re-ask after 6 h (renders change only when the character logs out)
@@ -266,42 +273,73 @@ MAP_BASE = "https://wow.zamimg.com/images/wow/classicplus/maps/enus/original/"
 MAP_NAME_RE = re.compile(r"\d{1,6}(-\d{1,2})?\.jpg")
 
 
+# WHAT: One lock per cached file, by path; CACHE_LOCKS_GUARD protects the dict itself.
+# WHY:  Per file, so a 3D model's many different files still load at the same time.
+CACHE_LOCKS = {}
+CACHE_LOCKS_GUARD = threading.Lock()
+
+
+def read_cached(local):
+    """WHAT: The saved copy's content, or None if there is none or it can't be read.
+    WHY:  Another program (a virus scanner, say) can briefly lock a file; that must not fail the request (#23)."""
+    try:
+        with open(local, "rb") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def save_cached(local, body):
+    """WHAT: Saves body as local: written to a temp name, then swapped in. A failure is logged, never raised.
+    WHY:  The swap means a half-written file is never served. The cache only saves time, so a request whose file is
+          already downloaded must still be answered when saving fails (#23)."""
+    tmp = f"{local}.{threading.get_ident()}.tmp"
+    try:
+        os.makedirs(os.path.dirname(local), exist_ok=True)
+        with open(tmp, "wb") as f:
+            f.write(body)
+        os.replace(tmp, local)
+    except OSError as e:
+        print(f"Couldn't save {local} to the cache: {e}")
+        # WHAT: Remove the temp file, if it got as far as being made. WHY: Nothing else ever cleans them up.
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+
+
 def cached_fetch(url, local, text_like=False):
     """WHAT: (bytes, None) for url, from the local copy or fetched and saved there; (None, status) if missing.
     WHY:  One caching path for model files and map images: misses remembered per run (ZAM_MISSING), text files
-          re-fetched weekly, an expired copy used when offline, and per-thread temp files so parallel requests
-          for the same file never clash."""
-    import time
+          re-fetched weekly, an expired copy used when offline. Requests for the same file take turns: on Windows,
+          swapping in a new copy fails while another thread has the file open, and so can opening it mid-swap (#23).
+          Taking turns also means one download, as the later requests find the first one's saved copy."""
     import urllib.error
-    import urllib.request
-    # WHAT: Files Wowhead said don't exist, remembered until the server restarts.
-    # WHY:  The item lookup checks model files that may not exist (chest vs robe); don't ask Wowhead twice.
-    if url in ZAM_MISSING:
-        return None, 404
-    if os.path.isfile(local) and not (text_like and time.time() - os.path.getmtime(local) > ZAM_TTL_TEXT):
-        with open(local, "rb") as f:
-            return f.read(), None
-    try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=30) as r:
-            body = r.read()
-    except urllib.error.HTTPError as e:
-        if e.code in (403, 404):
-            ZAM_MISSING.add(url)
-        return None, e.code
-    except (urllib.error.URLError, OSError):
-        # WHAT: Offline: fall back to an expired cached copy if there is one.
-        if os.path.isfile(local):
-            with open(local, "rb") as f:
-                return f.read(), None
-        return None, 502
-    # WHAT: Write to a per-thread temp name, then swap in. WHY: Parallel requests for the same file never clash.
-    import threading
-    os.makedirs(os.path.dirname(local), exist_ok=True)
-    tmp = f"{local}.{threading.get_ident()}.tmp"
-    with open(tmp, "wb") as f:
-        f.write(body)
-    os.replace(tmp, local)
-    return body, None
+    with CACHE_LOCKS_GUARD:
+        lock = CACHE_LOCKS.setdefault(local, threading.Lock())
+    with lock:
+        # WHAT: Files Wowhead said don't exist, remembered until the server restarts.
+        # WHY:  The item lookup checks model files that may not exist (chest vs robe); don't ask Wowhead twice.
+        if url in ZAM_MISSING:
+            return None, 404
+        if os.path.isfile(local) and not (text_like and time.time() - os.path.getmtime(local) > ZAM_TTL_TEXT):
+            body = read_cached(local)
+            # WHAT: An unreadable copy falls through to a fresh download.
+            if body is not None:
+                return body, None
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=30) as r:
+                body = r.read()
+        except urllib.error.HTTPError as e:
+            if e.code in (403, 404):
+                ZAM_MISSING.add(url)
+            return None, e.code
+        except (urllib.error.URLError, OSError):
+            # WHAT: Offline: fall back to an expired cached copy if there is one.
+            body = read_cached(local)
+            return (body, None) if body is not None else (None, 502)
+        save_cached(local, body)
+        return body, None
 
 
 def zam_type(rel):
@@ -842,9 +880,8 @@ def log_to_file_if_windowless():
           The log keeps the last run only (overwritten at each start) so it never grows."""
     if sys.stdout is not None and sys.stderr is not None:
         return
-    log_dir = os.path.join(os.path.dirname(WEB_DIR), "data")
-    os.makedirs(log_dir, exist_ok=True)
-    log = open(os.path.join(log_dir, "dashboard.log"), "w", encoding="utf-8", buffering=1)
+    os.makedirs(DATA_DIR, exist_ok=True)
+    log = open(os.path.join(DATA_DIR, "dashboard.log"), "w", encoding="utf-8", buffering=1)
     sys.stdout = sys.stderr = log
 
 

@@ -187,6 +187,9 @@ table.matrix { border-collapse: separate; border-spacing: 0; }
    WHY:  Thick top line separates groups; collapsing a group leaves this row visible as the group's summary. */
 .matrix tr.group td { border-top: var(--sep-width) solid var(--sep); font-weight: 600; }
 .matrix tr.group td.label { cursor: pointer; background: #242a35; }
+/* WHAT: No hand cursor on the name of a top-level zone without sub-rows (app.js 'group leaf').
+   WHY:  It has nothing to unfold, so its name isn't clickable (its boxes are). */
+.matrix tr.group.leaf td.label { cursor: default; }
 .caret { display: inline-block; width: 14px; color: var(--muted); }
 
 /* WHAT: Indentation by depth: group header (0) → rows (24px) → sub-rows (40px).
@@ -304,6 +307,27 @@ table.matrix { border-collapse: separate; border-spacing: 0; }
 .hist-tip .v { text-align: right; font-variant-numeric: tabular-nums; }
 .hist-tip .g { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
 .hist-note { color: var(--muted); font-size: 12px; margin-top: 8px; }
+/* WHAT: The clicked save's card (history.js bind): like the tooltip, but it takes clicks (close, Delete this save).
+   WHY:  PRD-003 issue #20: the player checks a save's numbers and can delete it from the dashboard. */
+.hist-card {
+	position: absolute; z-index: 6; width: 300px;
+	background: #0f1115; border: 1px solid var(--sep); border-radius: 6px; padding: 8px 10px;
+	box-shadow: 0 6px 24px rgba(0,0,0,.5); font-size: 12px;
+}
+.hist-card .hc-head { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+.hist-card .hc-head .n { flex: 1; }
+.hist-card .hc-close { background: none; border: none; color: var(--muted); font-size: 16px; cursor: pointer; padding: 0 2px; }
+.hist-card .d { color: var(--muted); margin: 2px 0 6px; }
+.hist-card .r { display: flex; justify-content: space-between; gap: 10px; line-height: 1.6; }
+.hist-card .v { font-variant-numeric: tabular-nums; text-align: right; }
+.hist-card .hc-del { margin-top: 8px; }
+.hist-card .hc-note { color: var(--muted); margin: 6px 0 0; }
+/* WHAT: "N saves deleted · Show" under the chart and its list with Undo. WHY: A deletion is easy to see and undo. */
+.hist-deleted { color: var(--muted); font-size: 12px; margin-top: 8px; }
+.hist-deleted a { cursor: pointer; text-decoration: underline; }
+.hist-deleted-list { list-style: none; margin: 4px 0 0; padding: 0; font-size: 12px; }
+.hist-deleted-list li { display: grid; grid-template-columns: 160px 190px 200px auto; gap: 10px; align-items: center; line-height: 1.9; }
+.hist-deleted-list .d, .hist-deleted-list .v { color: var(--muted); font-variant-numeric: tabular-nums; }
 
 /* ---------- Hover card ---------- */
 /* WHAT: Floating details panel for a character.
@@ -600,6 +624,31 @@ table.matrix { border-collapse: separate; border-spacing: 0; }
 	border: 1px solid #4f7a5a; border-radius: 4px; cursor: pointer; }
 .update-dismiss:hover { background: #23412c; }
 
+/* ---------- Filter bar (app.js filterBarHtml, filter.js) ---------- */
+/* WHAT: One line of checkboxes under the toolbar on the Table and History views: expansions, All / None, Outside any
+         expansion, Professions. While a filter is on the bar turns amber and shows "Filter on" with Clear filters.
+   WHY:  PRD-003 stories 1 / 5 / 6: the player sets the view once per tab and can't miss that the numbers are filtered.
+         Amber matches the dashboard's other "not ATT's own number" signs (the needs-a-login chip). */
+.filterbar { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; padding: 6px 14px; font-size: 12px;
+	background: var(--panel); border-bottom: 1px solid var(--line); }
+.filterbar.on { background: #2a2616; border-bottom-color: #8a6d1f; }
+/* WHAT: The unfolded Thing-type row right under the first one, and the button that unfolds it (amber while types are off).
+   WHY:  Retail has 20 types; folded by default, they don't crowd the bar. */
+.filterbar.fb-types { padding-top: 4px; padding-bottom: 6px; gap: 4px 14px; }
+.filterbar .fb-toggle.on { color: #f1c55a; border-color: #8a6d1f; }
+.filterbar .fb-title { color: var(--muted); font-weight: 600; }
+.filterbar .fb-box { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; user-select: none; white-space: nowrap; }
+.filterbar .fb-box input { margin: 0; cursor: pointer; }
+.filterbar .fb-all a { padding: 1px 8px; }
+/* WHAT: Thin divider between the expansions and the two extra choices. */
+.filterbar .fb-sep { width: 1px; align-self: stretch; background: var(--line); }
+.filterbar .fb-on { color: #f1c55a; font-weight: 600; margin-left: auto; }
+.filterbar .fb-hint { color: var(--muted); margin-left: auto; }
+.filterbar button { padding: 1px 10px; font-size: 12px; }
+/* WHAT: "filtered" mark inside a tab button whose Filter bar leaves something out (app.js tabFiltered). */
+.tab-filtered { margin-left: 6px; padding: 0 5px; border-radius: 3px; font-size: 10px; font-weight: 600;
+	background: #f1c55a; color: #1b1606; vertical-align: 1px; }
+
 /* ---------- Characters dialog (forget.js) ---------- */
 /* WHAT: A dimmed overlay with a centred box; click outside or press Escape to close. */
 .fg-overlay { position: fixed; inset: 0; z-index: 100; background: rgba(0, 0, 0, .55); display: flex; align-items: center; justify-content: center; }
@@ -640,6 +689,9 @@ table.matrix { border-collapse: separate; border-spacing: 0; }
 	background: #3a2d14; color: #f1c96b; border: 1px solid #6b5420; }
 .hunt-mark:hover { background: #4d3b18; color: #ffe09a; }
 body.hunt-open #content { margin-right: 380px; }
+/* WHAT: The Filter bar makes room for the open panel too (its boxes wrap instead).
+   WHY:  The panel lay over the bar's right end, hiding type boxes and Clear filters just when they filter that panel. */
+body.hunt-open #filterbar { margin-right: 405px; }
 .v3.hunt { padding: 10px 12px; }
 .hp-sum { color: var(--muted); font-size: 12px; margin: 0 0 10px; }
 .hp-group { margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }

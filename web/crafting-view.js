@@ -12,7 +12,10 @@
 (function (root) {
 	'use strict';
 	const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-	const LS_KEY = 'attsum.craftPicks';
+	// WHAT: Loads and saves this module's file (store.js): required in node, the page's global in the browser.
+	const Store = (typeof module !== 'undefined' && module.exports) ? require('./store.js') : root.AttStore;
+	// WHAT: Waits 400 ms. WHY: Clicking a quantity spinner several times shouldn't write the file each time.
+	const disk = Store.create({ api: '/api/crafts', key: 'attsum.craftPicks', delay: 400 });
 	const COLLAPSE_KEY = 'attsum.craftCollapsed';
 
 	// ---------------------------------------------------------------------------------------------
@@ -125,7 +128,7 @@
 		for (const key of keys) {
 			const ch = (c.characters || {})[key];
 			const id = ch && ch.race ? (ch.faction || '') + ':' + ch.race : '';
-			if (!groups.has(id)) groups.set(id, { id, label: id ? (ch.raceName || ch.race) : 'Other', faction: ch && ch.faction, race: ch && ch.race, keys: [] });
+			if (!groups.has(id)) groups.set(id, { id, label: id ? (M.raceLabel ? M.raceLabel(ch) : ch.raceName || ch.race) : 'Other', faction: ch && ch.faction, race: ch && ch.race, keys: [] });
 			groups.get(id).keys.push(key);
 		}
 		const fr = f => { const i = factions.indexOf(f); return i < 0 ? 99 : i; };
@@ -692,7 +695,7 @@
 
 	// NOTE: alt: { altKey: { kindId: n } } — elixirs / potions / scopes typed per alt (see effectivePicks).
 	let picks = { source: null, sources: {}, qty: {}, forAlts: {}, mode: 'fewest', alt: {} };
-	let useServer = false, saveError = null, rerender = () => {}, saveTimer = null;
+	let rerender = () => {};
 	let filter = '';
 	// WHAT: Fills in missing fields of saved picks. WHY: Files saved before forAlts/mode existed must still load.
 	const normalise = d => ({
@@ -717,37 +720,13 @@
 		return out;
 	}
 
-	// WHAT: Loads saved picks (server file first, else browser storage) and remembers how to re-render.
+	// WHAT: Loads saved picks (project folder when served, else the browser's copy) and remembers how to re-render.
 	async function init(renderFn, server) {
 		rerender = renderFn || rerender;
-		useServer = !!server;
-		try {
-			if (!useServer) throw new Error('no server');
-			const res = await fetch('/api/crafts', { cache: 'no-store' });
-			const data = await res.json();
-			if (data && data.error) throw new Error(data.error);
-			picks = normalise(data);
-		} catch (e) {
-			try { picks = normalise(JSON.parse(localStorage.getItem(LS_KEY) || '{}')); } catch (e2) { /* keep empty */ }
-		}
+		picks = normalise(await disk.load(server));
 	}
-
-	// WHAT: Saves picks shortly after the last change (browser copy always, project file when served).
-	// WHY:  Clicking a quantity spinner several times shouldn't write the file each time.
-	function save() {
-		localStorage.setItem(LS_KEY, JSON.stringify(picks));
-		if (!useServer) return;
-		clearTimeout(saveTimer);
-		saveTimer = setTimeout(async () => {
-			try {
-				const res = await fetch('/api/crafts', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-AttSum': '1' }, body: JSON.stringify(picks) });
-				saveError = res.ok ? null : `Saving to the project folder failed (${res.status}); kept in this browser.`;
-			} catch (e) {
-				saveError = 'Saving to the project folder failed; kept in this browser.';
-			}
-			if (saveError) rerender();
-		}, 400);
-	}
+	// WHAT: Saves the picks; redraws only to show an error. WHY: A redraw while typing amounts would be in the way.
+	const save = () => disk.save(picks, () => { if (disk.error) rerender(); });
 
 	const getCollapsed = () => { try { return new Set(JSON.parse(localStorage.getItem(COLLAPSE_KEY) || '[]')); } catch (e) { return new Set(); } };
 
@@ -797,7 +776,7 @@
 			(chosen.length ? `<label class="cr-sub"><input type="checkbox" id="cr-gather"${gather ? ' checked' : ''}> Gather everything at ${esc(chosen.map(k => who(c, k).name).join(' / '))} first</label>` : '') +
 			`<input id="cr-filter" type="search" placeholder="Find a craft…" value="${esc(filter)}">` +
 			(ticked ? `<button id="cr-clear">Clear ${ticked} tick${ticked > 1 ? 's' : ''}</button>` : '') +
-			(saveError ? `<span class="error">${esc(saveError)}</span>` : '') + `</div>`;
+			(disk.error ? `<span class="error">${esc(disk.error)}</span>` : '') + `</div>`;
 
 		out += `<div class="cr-cols"><div class="cr-list">`;
 		out += looksHtml(model, c, collapsed);

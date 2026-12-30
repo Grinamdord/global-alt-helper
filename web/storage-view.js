@@ -13,46 +13,24 @@
 
 	const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 	const S = () => root.AttStorage;
-	const LS_KEY = 'attsum.storage';
+	// WHAT: Loads and saves this module's file (store.js): required in node, the page's global in the browser.
+	const Store = (typeof module !== 'undefined' && module.exports) ? require('./store.js') : root.AttStore;
+	// WHAT: Waits 400 ms for further changes before writing the file.
+	const disk = Store.create({ api: '/api/storage', key: 'attsum.storage', delay: 400 });
 	const FACTIONS = ['Alliance', 'Horde'];
 
-	let settings = null, useServer = false, rerender = () => {}, saveTimer = null, saveError = null, copied = '';
+	let settings = null, rerender = () => {}, copied = '';
 
-	// WHAT: Loads saved settings (project file when served, else the browser's copy).
+	// WHAT: Loads saved settings (project folder when served, else the browser's copy).
 	async function init(renderFn, server) {
 		rerender = renderFn || rerender;
-		useServer = !!server;
-		let data = null;
-		try {
-			if (!useServer) throw new Error('no server');
-			const res = await fetch('/api/storage', { cache: 'no-store' });
-			data = await res.json();
-			if (data && data.error) throw new Error(data.error);
-		} catch (e) {
-			try { data = JSON.parse(localStorage.getItem(LS_KEY) || 'null'); } catch (e2) { data = null; }
-		}
+		const data = await disk.load(server);
 		settings = S().normalise(data && Object.keys(data).length ? data : null);
 	}
 	const get = () => settings || (settings = S().normalise(null));
 
-	// WHAT: Saves shortly after the last change (browser copy always, project file when served).
-	function save() {
-		localStorage.setItem(LS_KEY, JSON.stringify(settings));
-		if (!useServer) return;
-		clearTimeout(saveTimer);
-		saveTimer = setTimeout(async () => {
-			try {
-				const res = await fetch('/api/storage', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-AttSum': '1' }, body: JSON.stringify(settings) });
-				// WHAT: 404 = the running server predates this page: say to restart it (see forget.js).
-				saveError = res.ok ? null : res.status === 404
-					? 'The dashboard server is older than this page: press Stop on the toolbar and start Start Dashboard.cmd again. Kept in this browser meanwhile.'
-					: `Saving to the project folder failed (${res.status}); kept in this browser.`;
-			} catch (e) {
-				saveError = 'Saving to the project folder failed; kept in this browser.';
-			}
-			if (saveError) rerender();
-		}, 400);
-	}
+	// WHAT: Saves the settings; redraws only to show an error.
+	const save = () => disk.save(settings, () => { if (disk.error) rerender(); });
 
 	const CV = () => root.AttCraftView;
 	const who = (c, k) => {
@@ -135,7 +113,7 @@
 			`<p class="sg-copyhelp">${copied ? `<b>${esc(copied)}</b>` : 'Copies these mails and the Crafting page\'s mail list.'}<br>` +
 			`In game: minimap button → <b>Mail tasks → Import…</b>, paste with <b>Ctrl+V</b>, Import. The checklist opens at any mailbox.</p></div>`;
 		return `<div class="cr-wrap sg">` +
-			(saveError ? `<div class="cr-top"><span class="error">${esc(saveError)}</span></div>` : '') +
+			(disk.error ? `<div class="cr-top"><span class="error">${esc(disk.error)}</span></div>` : '') +
 			`<div class="cr-cols"><div class="cr-list">` +
 			`<h3>Storage characters</h3><p class="cr-sub">Mail never crosses factions, so each faction fills the roles with its own characters. An empty role uses General.</p>${rolesHtml}` +
 			`<h3>Rules</h3><p class="cr-sub">Where each kind of material goes. Soulbound items and gear are never moved.</p>${rulesHtml}` +

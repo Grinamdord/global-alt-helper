@@ -141,6 +141,9 @@ local function InitDB()
 	-- WHAT: Progress history per character key: a list of daily snapshots (see RecordHistory).
 	-- WHY:  Kept outside `characters` because each save replaces the character entry wholesale; history must survive.
 	db.history = db.history or {}
+	-- WHAT: `db.account` = { record, history } from logouts in ATT's Account Mode (WriteAccount); not created here.
+	-- WHY:  Issue #19: absent means "no Account Mode logout yet", which the dashboard tells the player. Kept outside
+	--       `characters` because the map, crafting, mail and upgrade code would all take it for a character.
 	-- WHAT: Known recipes per crafting character, keyed by character key (see Crafting.lua).
 	-- WHY:  Kept outside `characters` because each logout scan replaces the character entry wholesale, while recipes
 	--       are only re-read when a profession window opens.
@@ -152,6 +155,9 @@ local function InitDB()
 	-- WHAT: GearQuest's crafted-gear upgrades per character (see Upgrades.lua).
 	-- WHY:  Feeds the dashboard's "Upgrades for alts" list; kept outside `characters` for the same reason as crafters.
 	db.upgrades = db.upgrades or {}
+	-- WHAT: Heirlooms the account has: { [itemID] = true }, only ever added to (RefreshHeirlooms, MissingList.lua).
+	-- WHY:  Issue #25: the game denies them while it is quitting. Saved, so a short session still knows them.
+	db.heirlooms = db.heirlooms or {}
 	return db
 end
 
@@ -377,6 +383,13 @@ local function ResolveCurrentZone(app, zones)
 	end
 end
 
+-- WHAT: Whether ATT is counting for the whole account (Account Mode, and not Debug Mode).
+-- WHY:  ATT's own flag, not its mode label: the label is translated, and says "Horde" or "Alliance" with the faction
+--       option on (ATT src/Settings/Settings.lua UpdateMode).
+local function IsAccountMode(app)
+	return app.MODE_ACCOUNT and not app.MODE_DEBUG and true or false
+end
+
 -- WHAT: One full-database pass producing overall %, every zone %, every dungeon/raid %, and known-profession %.
 -- WHY:  TopLevelUpdateGroup over the Main List root computes progress/total for every group in ATT at once,
 --       so all rows come from a single update and match ATT's Main List exactly.
@@ -392,10 +405,12 @@ local function ScanDatabase(app)
 	local instancesCat = FindCategory(root, "Instances")
 	if instancesCat then CollectInstances(instancesCat, instanceEntries) end
 	local professionsCat = FindCategory(root, "Professions")
+	local account = IsAccountMode(app)
 	for _, child in ipairs((professionsCat and professionsCat.g) or {}) do
 		-- WHAT: Keep only professions this character has learned.
 		-- WHY:  Per the requirement; unlearned professions would just be 0% noise.
-		if child.professionID and KnowsProfession(app, child.professionID) then
+		--       In Account Mode all of them: the account's rows must not depend on who logged out last (issue #19).
+		if child.professionID and (account or KnowsProfession(app, child.professionID)) then
 			professionGroups[#professionGroups + 1] = child
 		end
 	end
@@ -416,7 +431,9 @@ local function ScanDatabase(app)
 	local missingPerf = {}
 	if ns.MissingReset then
 		local t0 = Clock()
-		ns.MissingReset({ root })
+		-- WHAT: Also puts back heirlooms the game denies while quitting; how many is kept for `/gah timings`.
+		-- WHY:  Issue #25; see ResetTree in MissingList.lua.
+		missingPerf.heirloomsKept = ns.MissingReset({ root }, InitDB().heirlooms)
 		missingPerf.resetMs = Clock() - t0
 	end
 
@@ -426,6 +443,12 @@ local function ScanDatabase(app)
 	local ok, err = pcall(app.TopLevelUpdateGroup, root)
 	missingPerf.updateMs = Clock() - tUpdate
 	if not ok then return nil, "Database update failed: " .. tostring(err) end
+	-- WHAT: In Account Mode, leave out professions with nothing to collect. WHY: Nobody asked for them; an empty row is noise.
+	if account then
+		local some = {}
+		for _, g in ipairs(professionGroups) do if (g.total or 0) > 0 then some[#some + 1] = g end end
+		professionGroups = some
+	end
 
 	-- WHAT: Zones keyed by UiMapID. Every zone is exported (even total 0) so all characters share identical rows.
 	-- WHY:  The user wants every zone listed for every character; the first occurrence wins if ATT lists a
@@ -482,9 +505,12 @@ local function ScanDatabase(app)
 		-- WHAT: Primary/secondary flag and skill level ("145/300") for the dashboard's profession rows.
 		-- WHY:  See SECONDARY_PROFESSIONS and GetProfessionRank.
 		record.kind = SECONDARY_PROFESSIONS[skillID] and "secondary" or "primary"
-		record.rank, record.maxRank = GetProfessionRank(app, skillID, retailRanks)
-		local old = previousProfs[skillID]
-		if record.rank == nil and old and old.rank ~= nil then record.rank, record.maxRank = old.rank, old.maxRank end
+		-- WHAT: No skill level in Account Mode. WHY: It belongs to one character, not to the account.
+		if not account then
+			record.rank, record.maxRank = GetProfessionRank(app, skillID, retailRanks)
+			local old = previousProfs[skillID]
+			if record.rank == nil and old and old.rank ~= nil then record.rank, record.maxRank = old.rank, old.maxRank end
+		end
 		professions[skillID] = record
 	end
 
@@ -492,12 +518,15 @@ local function ScanDatabase(app)
 	-- WHY:  The dashboard's Table page lists them when a box is clicked (user request: "a list like what ATT shows me
 	--       in game"). Every zone group is passed, so a zone's list stops at its sub-zones (each has its own list).
 	--       pcall: the lists are extra; a failure must never lose the percentages.
-	local missing
+	local missing, types
 	if ns.MissingCollect then
 		local containers = {}
 		for _, e in ipairs(zoneEntries) do containers[#containers + 1] = { kind = "z", id = e.group.mapID, group = e.group } end
 		for _, e in ipairs(instanceEntries) do
-			if instances[e.group.instanceID] then containers[#containers + 1] = { kind = "i", id = e.group.instanceID, group = e.group } end
+			-- WHAT: Only copies with something to collect. WHY: ATT lists some instances twice (Retail: Zul'Gurub, Zul'Aman,
+			--       Naxxramas) and the row above is the first copy with a total. The list was read from the first copy even when it
+			--       had none, which leaves the list empty while the row shows things missing (found in issue #16).
+			if (e.group.total or 0) > 0 then containers[#containers + 1] = { kind = "i", id = e.group.instanceID, group = e.group } end
 		end
 		for _, g in ipairs(professionGroups) do containers[#containers + 1] = { kind = "p", id = g.professionID, group = g } end
 		-- WHAT: The root as well, for the outside-any-row list (missing.o); the whole collection is timed.
@@ -510,6 +539,14 @@ local function ScanDatabase(app)
 		local o = missing and missing.o
 		missingPerf.outsideCount = o and select(2, o:gsub(";", "")) + 1 or 0
 		missingPerf.outsideChars = o and #o or 0
+		-- WHAT: Collected / total per kind of thing for the same rows (MissingList.lua TypeCounts), timed on its own.
+		-- WHY:  PRD-003 issue #16: the dashboard's Thing type filter needs them, and this walk may add at most 2 s to a
+		--       Retail logout. Its own pcall: a failure loses only these counts, and typesFailed says so.
+		local tTypes = Clock()
+		local okT, counts = pcall(ns.TypeCounts, containers, root, missingPerf)
+		missingPerf.typesMs = Clock() - tTypes
+		types = okT and counts or nil
+		if not okT then missingPerf.typesFailed = tostring(counts) end
 	end
 	-- WHAT: Kept for `/gah timings`; saved with db.perf at logout (TimedOnEvent).
 	ns.perf.missing = missingPerf
@@ -520,6 +557,7 @@ local function ScanDatabase(app)
 		instances = instances,
 		professions = professions,
 		missing = missing,
+		types = types,
 	}
 end
 
@@ -642,6 +680,20 @@ local function RefreshSessionStats()
 	RefreshXP()
 end
 
+-- WHAT: Adds every heirloom the game says the account has to db.heirlooms.
+-- WHY:  Issue #25: the logout scan needs them, and during a quit the game no longer answers. Never removes one: an
+--       heirloom can't be lost, and a "no" may only mean the game's list hasn't loaded yet.
+--       C_Heirloom doesn't exist on every client, so both functions are checked first.
+local function RefreshHeirlooms()
+	if not (C_Heirloom and C_Heirloom.GetHeirloomItemIDs and C_Heirloom.PlayerHasHeirloom) then return end
+	local known = InitDB().heirlooms
+	for _, itemID in ipairs(C_Heirloom.GetHeirloomItemIDs() or {}) do
+		if C_Heirloom.PlayerHasHeirloom(itemID) then known[itemID] = true end
+	end
+end
+-- WHAT: Whether a reading is already due (see HEIRLOOMS_UPDATED). WHY: Several events in a row need only one.
+local heirloomRefreshPending = false
+
 -- WHAT: Cheap per-character stats shown when hovering a character in the dashboard.
 -- WHY:  Requested "hover stuff": gold, where they are, guild, deaths, item level. All are plain API reads (no ATT
 --       database work). Gold/guild prefer the session values above because the logout readings are empty.
@@ -702,9 +754,11 @@ local function AllRows(result)
 	return rows
 end
 
--- WHAT: Rows whose progress or total differ between the previous character entry and the new result.
+-- WHAT: Rows whose progress or total differ between the previous character entry and the new result. A row that is gone
+--       from the new result is stored as {0, 0}.
 -- WHY:  Most days only a handful of rows change; storing only those keeps years of history small (WoW loads the
---       whole file at every login).
+--       whole file at every login). Gone rows: ATT's expansion filters drop whole zones and dungeons (Retail: 425 rows
+--       become 250), and without a note the dashboard would keep counting their old numbers (issue #18).
 local function ChangedRows(previous, result, into)
 	for section, letter in pairs(HISTORY_SECTIONS) do
 		local old = previous[section] or {}
@@ -714,22 +768,71 @@ local function ChangedRows(previous, result, into)
 			local p, t = rec.progress or 0, rec.total or 0
 			if not o or (o.progress or 0) ~= p or (o.total or 0) ~= t then out[id] = { p, t } end
 		end
+		-- WHAT: Rows only the old entry has, unless they were empty already. WHY: See "Gone rows" above.
+		for id, o in pairs(old) do
+			if not (result[section] or {})[id] and (o.total or 0) ~= 0 then out[id] = { 0, 0 } end
+		end
 		into[letter] = out
 	end
 	return into
 end
 
--- WHAT: Appends a snapshot for the character at every save: time, overall collected/total, and the rows that changed
---       since the previous save (empty when nothing changed).
+-- WHAT: One section of saved counts per type ("id:counts;id:counts", MissingList.lua TypeCounts) as { [id] = counts }.
+local function CountRows(text)
+	local rows = {}
+	for id, counts in (text or ""):gmatch("([^:;]+):([^;]*)") do rows[id] = counts end
+	return rows
+end
+
+-- WHAT: The counts per type for a snapshot: everything when `old` is nil, else only what differs from `old` (both are
+--       TypeCounts results): `all` when the overall changed, and per section the changed rows, a gone row as "id:".
+--       An empty table means nothing changed. The outside counts (`o`) are left out: they are the overall minus the rows.
+-- WHY:  Issue #18: History can follow the Thing type filter. Same rule as the rows above, and in the same text form as
+--       the character's record, so the dashboard reads both with one function.
+local function ChangedCounts(old, new)
+	local out = {}
+	if not old or old.all ~= new.all then out.all = new.all or "" end
+	for _, letter in pairs(HISTORY_SECTIONS) do
+		local was, now = CountRows(old and old[letter]), CountRows(new[letter])
+		local parts = {}
+		for id, counts in pairs(now) do if was[id] ~= counts then parts[#parts + 1] = id .. ":" .. counts end end
+		for id in pairs(was) do if not now[id] then parts[#parts + 1] = id .. ":" end end
+		-- WHAT: Sorted. WHY: The same changes always save as the same text, as in TypeCounts.
+		table.sort(parts)
+		if #parts > 0 then out[letter] = table.concat(parts, ";") end
+	end
+	return out
+end
+
+-- WHAT: ATT's expansion filter settings ("ExpansionFilter:<name>"), oldest expansion first, and how many of them ATT
+--       looks at to decide whether the filter is on (ATT src/Modules/Filter.lua: the first 12, not The Last Titan).
+local EXPANSION_FILTERS = { "Classic", "TBC", "Wrath", "Cata", "MoP", "WoD", "Legion", "BfA", "SL", "DF", "TWW", "MID", "TLT" }
+local EXPANSION_FILTERS_CHECKED = 12
+
+-- WHAT: Which of ATT's expansion filters are on: "all" when ATT filters nothing, else their names ("Classic,MID"; "" for
+--       none). nil when ATT's settings can't be read. Only reads; nothing is ever set.
+-- WHY:  Issue #18: saves made with different filters count different things, so the dashboard keeps them on separate
+--       lines. Outside Retail the settings exist but ATT never uses them (its filter is Retail only), so that is "all".
+local function GetExpansionFilters(app)
+	if not app.IsRetail then return "all" end
+	local on, off = {}, false
+	for i, name in ipairs(EXPANSION_FILTERS) do
+		if app.Settings:Get("ExpansionFilter:" .. name) then on[#on + 1] = name
+		elseif i <= EXPANSION_FILTERS_CHECKED then off = true end
+	end
+	return off and table.concat(on, ",") or "all"
+end
+
+-- WHAT: Appends a snapshot to `list` (a character's or the account's History) at every save: time, overall
+--       collected/total, and the rows that changed since the previous save (empty when nothing changed).
 -- WHY:  Progress over time (hover card, trend line, History chart). The user asked for a point for every save, even
---       when the numbers didn't change. An unchanged save stores only ts/d/p/t (an empty `rows`), so it stays small.
+--       when the numbers didn't change. An unchanged save stores only ts/d/p/t, the settings and an empty `rows` and `k`,
+--       so it stays small.
 --       Counts (not just %) are stored so ATT adding content (total grows, % drops) isn't mistaken for lost progress.
---       Must run before the character entry is replaced, because the diff is taken against that old entry.
+--       Must run before the entry is replaced, because the diff is taken against that old entry (`previous`, or nil).
 --       `attVersion` = ATT's version at this save (GetATTVersion, passed in because it is defined further down), or nil.
-local function RecordHistory(db, key, result, attVersion)
-	local list = db.history[key] or {}
-	db.history[key] = list
-	local previous = db.characters[key]
+--       `mode`, `expansions` = ATT's mode label and expansion filters (GetExpansionFilters) at this save, or nil.
+local function RecordHistory(list, previous, result, attVersion, mode, expansions)
 	local p, t = result.global.progress or 0, result.global.total or 0
 	local rows
 	if #list == 0 or not previous then
@@ -743,6 +846,17 @@ local function RecordHistory(db, key, result, attVersion)
 	end
 	-- WHAT: `d` (local date) is kept alongside `ts` for readability of the file; the dashboard uses `ts`.
 	local snap = { ts = time(), d = date("%Y-%m-%d"), p = p, t = t, rows = rows }
+	-- WHAT: ATT's settings on every save: `m` = its mode label, `x` = its expansion filters.
+	-- WHY:  Issue #18: the dashboard draws a separate line per combination. On every save, not only on a change, so
+	--       deleting a save on the dashboard can't lose them; the same text over and over adds next to nothing.
+	snap.m, snap.x = mode, expansions
+	-- WHAT: `k` = counts per type (ChangedCounts): all of them unless both the newest snapshot and the character's last
+	--       record have some; nil when this logout's count failed.
+	-- WHY:  A changed-rows save only makes sense on top of a full one. Records had counts before History did (issue #16).
+	if result.types then
+		local last = list[#list]
+		snap.k = ChangedCounts(last and last.k and previous and previous.types or nil, result.types)
+	end
 	-- WHAT: Record ATT's version as `v` only when it differs from the newest earlier snapshot that records one (or
 	--       none does yet). A snapshot without `v` is on the same version as the last one that has it.
 	-- WHY:  PRD-002: the dashboard measures an ATT update's size by comparing a character's last snapshot on the old
@@ -882,6 +996,19 @@ local function ThingRequirements(app, tableName, id)
 	return req
 end
 
+-- WHAT: ATT's account-wide flag per kind of thing, as it is in Solo: { [thing] = true/false }, or nil.
+-- WHY:  In Account Mode ATT marks every kind account-wide, quests too. The log is about the alts' solo numbers, which
+--       follow the player's own setting (what ATT itself reads outside Account Mode), so a quest done by one
+--       character must not be logged as shared (issue #19).
+local function SoloAccountWide(app)
+	local settings = app.Settings
+	local wide = settings and settings.AccountWide
+	if type(wide) ~= "table" or not IsAccountMode(app) then return wide end
+	local out = {}
+	for thing in pairs(ACCOUNT_WIDE_TABLES) do out[thing] = settings:Get("AccountWide:" .. thing) and true or false end
+	return out
+end
+
 -- WHAT: Appends what this session collected account-wide to db.awLog, then trims entries no character still needs.
 -- WHY:  The dashboard flags an alt only for new collections it can actually use. Runs at every logout, even for ignored
 --       characters (a bank alt can still learn a mount). `now` is shared with the character's lastUpdated so the
@@ -890,8 +1017,7 @@ local function LogAccountWide(db, app, now)
 	if not sessionBaseline or not (app and app.SearchForObject) then return end
 	local current = SnapshotAccountWide()
 	if not current then return end
-	local settings = app.Settings
-	local wide, tracked = settings and settings.AccountWide, settings and settings.Collectibles
+	local wide, tracked = SoloAccountWide(app), app.Settings and app.Settings.Collectibles
 	if type(wide) ~= "table" then return end
 
 	local log = db.awLog or { start = now, entries = {} }
@@ -1116,18 +1242,103 @@ local function RefreshTalents()
 	if ok and t then sessionTalents = t end
 end
 
+-- WHAT: ATT's mode label and expansion filters at this save; either is nil when it can't be read.
+-- WHY:  Shared by the character's and the account's save.
+local function ReadModeAndExpansions(app)
+	-- WHAT: ATT's mode label (e.g. "Unique Mode", "Account Mode") and expansion filters, each read on its own.
+	-- WHY:  In Account/Debug mode numbers are not character-specific; the dashboard can flag it. pcall: a change in ATT's
+	--       settings may cost these labels, never the save.
+	local okMode, mode = pcall(function() return app.Settings.GetModeString and app.Settings:GetModeString() end)
+	if not okMode or type(mode) ~= "string" then mode = nil end
+	local okExp, expansions = pcall(GetExpansionFilters, app)
+	if not okExp then expansions = nil end
+	return mode, expansions
+end
+
+-- WHAT: The versions the newest save was made with.
+local function WriteMeta(db)
+	db.meta = {
+		attVersion = GetATTVersion(),
+		gameVersion = (GetBuildInfo()),
+		projectID = WOW_PROJECT_ID,
+	}
+end
+
+-- WHAT: The chat line after a scan: whose numbers, the overall, and how many rows each section has. `here` = the zone row
+--       the character is in, or nil.
+-- WHY:  Immediate feedback that each section populated (0 zones would signal an ATT structure change).
+local function PrintSaved(who, result, here, reason)
+	local nZones, nInst, nProf = 0, 0, 0
+	for _ in pairs(result.zones) do nZones = nZones + 1 end
+	for _ in pairs(result.instances) do nInst = nInst + 1 end
+	for _ in pairs(result.professions) do nProf = nProf + 1 end
+	Print(string.format("%s: overall %.2f%%%s | %d zones, %d instances, %d professions%s. /reload or log out to save.",
+		who, result.global.percent,
+		here and string.format(" | %s %.2f%%", here.name, here.percent) or "",
+		nZones, nInst, nProf, reason and (" (" .. reason .. ")") or ""))
+end
+
+-- WHAT: Refreshes gold, location, XP, level and talents on the character's existing entry; nothing without an entry.
+-- WHY:  For saves that don't replace the entry (a failed scan, or an Account Mode logout), so the dashboard's gold total
+--       and rested XP stay current. ATT's numbers and lastUpdated are left alone: they belong to the last Solo scan.
+local function RefreshCharacterBasics(db, app)
+	local entry = db.characters[GetCharacterKey()]
+	if not entry then return end
+	local okStats, stats = pcall(CollectStats, app)
+	if okStats and stats then entry.stats = stats end
+	entry.level = PlayerLevel()
+	-- WHAT: Talents too. WHY: Cheap, and the dashboard's "next talent" should follow levelling even without a scan.
+	RefreshTalents()
+	if sessionTalents then entry.talents = sessionTalents end
+end
+
+-- WHAT: Saves a scan made in ATT's Account Mode as the account's record, with a History of its own:
+--       db.account = { record = { lastUpdated, mode, global, zones, instances, professions, missing, types, attVersion },
+--       history = { snapshots as in RecordHistory } }. The character keeps its record, lists and History.
+-- WHY:  PRD-003 stories 30-33 / issue #19: Account Mode counts the whole account, and used to overwrite the solo numbers
+--       of whoever logged out. One record for every character: the newest logout knows the most.
+local function WriteAccount(app, result, reason)
+	local db = InitDB()
+	local account = db.account or {}
+	account.history = account.history or {}
+	db.account = account
+	local mode, expansions = ReadModeAndExpansions(app)
+	-- WHAT: History first, behind pcall. WHY: As in WriteCharacter.
+	pcall(function() RecordHistory(account.history, account.record, result, GetATTVersion(), mode, expansions) end)
+	account.record = {
+		lastUpdated = logoutTime or time(),
+		mode = mode,
+		global = result.global,
+		zones = result.zones,
+		instances = result.instances,
+		professions = result.professions,
+		missing = result.missing,
+		types = result.types,
+		attVersion = GetATTVersion(),
+	}
+	-- WHAT: pcall. WHY: The account is saved by now; a failure here must not make the caller treat the save as failed.
+	pcall(RefreshCharacterBasics, db, app)
+	WriteMeta(db)
+	PrintSaved("Whole account (ATT's Account Mode)", result, nil, reason)
+end
+
 -- WHAT: Writes the scanned character entry into the SavedVariable and prints a summary line.
 -- WHY:  Called once at the end of a scan so a partial scan never overwrites good data.
 local function WriteCharacter(app, result, reason)
 	local db = InitDB()
+	local key = GetCharacterKey()
+	local mode, expansions = ReadModeAndExpansions(app)
 	-- WHAT: History first, behind pcall. WHY: It diffs against the old entry; a history bug must never block the save.
 	--       GetATTVersion is called inside the pcall'd function too, so a failure there can't block the save either.
-	pcall(function() RecordHistory(db, GetCharacterKey(), result, GetATTVersion()) end)
+	pcall(function()
+		db.history[key] = db.history[key] or {}
+		RecordHistory(db.history[key], db.characters[key], result, GetATTVersion(), mode, expansions)
+	end)
 	local className, classFile = UnitClass("player")
 	local raceName, raceFile = UnitRace("player")
 	local currentMapID = ResolveCurrentZone(app, result.zones)
 
-	db.characters[GetCharacterKey()] = {
+	db.characters[key] = {
 		-- WHAT: Display name and realm exactly as the game reports them.
 		-- WHY:  The dashboard shows names; splitting the "Name-Realm" key back apart is unreliable (on _forever_ the
 		--       key came out as "Some-Name" while the game's own name is "Some Name").
@@ -1147,9 +1358,7 @@ local function WriteCharacter(app, result, reason)
 		--       collections from this session are never counted as "made since its last save".
 		lastUpdated = logoutTime or time(),
 		stats = CollectStats(app),
-		-- WHAT: ATT's mode label (e.g. "Unique Mode", "Account Mode").
-		-- WHY:  In Account/Debug mode numbers are not character-specific; the dashboard can flag it.
-		mode = (app.Settings and app.Settings.GetModeString) and app.Settings:GetModeString() or nil,
+		mode = mode,
 		global = result.global,
 		-- WHAT: Pointer to the zone row the character was in at scan time.
 		-- WHY:  Its numbers already live in `zones`; storing only the ID avoids duplicating data.
@@ -1159,6 +1368,8 @@ local function WriteCharacter(app, result, reason)
 		professions = result.professions,
 		-- WHAT: Missing things per zone / instance / profession (MissingList.lua); nil until that file is loaded.
 		missing = result.missing,
+		-- WHAT: Collected / total per kind of thing, overall and per row (MissingList.lua TypeCounts); nil if it failed.
+		types = result.types,
 		-- WHAT: Staleness signals (see CountAccountWide / GetATTVersion). pcall: a failure only loses the signal.
 		attVersion = GetATTVersion(),
 		accountWide = (function() local ok, n = pcall(CountAccountWide, app); return ok and n or nil end)(),
@@ -1178,25 +1389,15 @@ local function WriteCharacter(app, result, reason)
 		-- WHAT: Read during play (see RefreshSessionStats); refreshed once more here for a manual scan mid-session.
 		equipped = (function() RefreshSessionStats(); return sessionStats.equipped end)(),
 	}
-	db.meta = {
-		attVersion = GetATTVersion(),
-		gameVersion = (GetBuildInfo()),
-		projectID = WOW_PROJECT_ID,
-	}
-
-	-- WHAT: Count rows for the confirmation message.
-	-- WHY:  Immediate feedback that each section populated (0 zones would signal an ATT structure change).
-	local nZones, nInst, nProf = 0, 0, 0
-	for _ in pairs(result.zones) do nZones = nZones + 1 end
-	for _ in pairs(result.instances) do nInst = nInst + 1 end
-	for _ in pairs(result.professions) do nProf = nProf + 1 end
-	local here = currentMapID and result.zones[currentMapID]
-	Print(string.format("%s: overall %.2f%%%s | %d zones, %d instances, %d professions%s. /reload or log out to save.",
-		GetCharacterKey(), result.global.percent,
-		here and string.format(" | %s %.2f%%", here.name, here.percent) or "",
-		nZones, nInst, nProf, reason and (" (" .. reason .. ")") or ""))
+	WriteMeta(db)
+	PrintSaved(key, result, currentMapID and result.zones[currentMapID], reason)
 end
 
+-- WHAT: Saves a finished scan where it belongs: the account's record in ATT's Account Mode, else the character's.
+-- WHY:  One place decides, so the logout save and /gah agree.
+local function WriteScan(app, result, reason)
+	if IsAccountMode(app) then WriteAccount(app, result, reason) else WriteCharacter(app, result, reason) end
+end
 
 -- WHAT: Scans the logged-in character and replaces its entry in the SavedVariable.
 -- WHY:  One read-only pass over ATT's Main List (see ScanDatabase). Zones use Main List numbers, not the Mini List:
@@ -1255,7 +1456,7 @@ local function RunScan(reason)
 		Print("Scan failed: " .. tostring(why))
 		return
 	end
-	WriteCharacter(app, result, reason)
+	WriteScan(app, result, reason)
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -1294,19 +1495,11 @@ local function ScanOnLogout()
 	if db.config.autoScan and ValidateATT(app) then
 		local ok, result = pcall(ScanDatabase, app)
 		if ok and result then
-			if pcall(WriteCharacter, app, result, "logout") then return end
+			if pcall(WriteScan, app, result, "logout") then return end
 		end
 	end
 	-- WHAT: Fallback: refresh only gold/location/level on an existing entry.
-	local entry = db.characters[GetCharacterKey()]
-	if entry then
-		local okStats, stats = pcall(CollectStats, app)
-		if okStats and stats then entry.stats = stats end
-		entry.level = PlayerLevel()
-		-- WHAT: Talents too. WHY: Cheap, and the dashboard's "next talent" should follow levelling even without a scan.
-		RefreshTalents()
-		if sessionTalents then entry.talents = sessionTalents end
-	end
+	RefreshCharacterBasics(db, app)
 end
 
 -- WHAT: Saves now: reloads the UI, which triggers ScanOnLogout and makes WoW write the file.
@@ -1814,7 +2007,7 @@ local ADDON_VERSION = "0.5.3"
 -- WHY:  A file added by an update loads only after a full client restart, not /reload. A file on this list that
 --       didn't mark itself = the update is only half loaded, so the window says to restart. Works for any future
 --       release without a per-release "restart needed" flag. Keep in step with the .toc (build-release.ps1 checks).
-local ADDON_FILES = { "GlobalAltHelper.lua", "Inventory.lua", "Crafting.lua", "Upgrades.lua", "ItemCatalog.lua", "ItemScan.lua", "MailTasks.lua", "Kills.lua", "MissingList.lua", "VersionCheck.lua", "AltMap.lua" }
+local ADDON_FILES = { "GlobalAltHelper.lua", "Inventory.lua", "Crafting.lua", "Upgrades.lua", "ItemCatalog.lua", "ItemScan.lua", "MailTasks.lua", "Kills.lua", "MissingList.lua", "VersionCheck.lua", "AltMap.lua", "SaveGuard.lua" }
 ns.loadedFiles = ns.loadedFiles or {}
 ns.loadedFiles["GlobalAltHelper.lua"] = true
 
@@ -1998,6 +2191,9 @@ local TALENT_EVENTS = { "CHARACTER_POINTS_CHANGED", "PLAYER_TALENT_UPDATE", "ACT
 for _, ev in ipairs(TALENT_EVENTS) do
 	pcall(frame.RegisterEvent, frame, ev)
 end
+-- WHAT: An heirloom was learned or the game's list loaded. WHY: Keeps db.heirlooms current (issue #25); guarded like
+--       the talent events, because not every client has it.
+pcall(frame.RegisterEvent, frame, "HEIRLOOMS_UPDATED")
 
 -- WHAT: Wraps the event handler below to note how long the startup events (ADDON_LOADED, PLAYER_LOGIN, the first
 --       PLAYER_ENTERING_WORLD) and PLAYER_LOGOUT took, in ns.perf (this session) and db.perf (logout, saved).
@@ -2021,6 +2217,9 @@ local function TimedOnEvent(self, event, arg1, ...)
 		-- WHAT: The missing lists' share of this logout (reset, collection, outside list size), when the scan ran.
 		-- WHY:  Issue #3: measured on the real data so the player can decide whether to trim the outside list.
 		if ns.perf.missing then db.perf.missing = ns.perf.missing end
+		-- WHAT: The character save is done: the size check may run (SaveGuard.lua). WHY: Issue #22; nil until a full
+		--       game restart has loaded that new file.
+		if ns.SaveGuardDone then ns.SaveGuardDone("main") end
 	end
 	if not ok then error(err, 0) end
 end
@@ -2057,6 +2256,8 @@ OnEvent = function(_, event, arg1)
 		NoteLevel(UnitLevel("player"))
 		-- WHAT: Capture profession ranks, gold and guild a few seconds after entering the world (data may not be
 		--       ready instantly).
+		-- WHAT: Heirlooms on their own timer. WHY: An error in another reading must not leave the logout save without them.
+		C_Timer.After(5, RefreshHeirlooms)
 		C_Timer.After(5, function()
 			RefreshProfessionRankCache()
 			RefreshSessionStats()
@@ -2089,6 +2290,13 @@ OnEvent = function(_, event, arg1)
 		if not talentRefreshPending then
 			talentRefreshPending = true
 			C_Timer.After(1, function() talentRefreshPending = false; RefreshTalents() end)
+		end
+
+	elseif event == "HEIRLOOMS_UPDATED" then
+		-- WHAT: At most one reading per second. WHY: The event can come in bursts, and each reading asks for every heirloom.
+		if not heirloomRefreshPending then
+			heirloomRefreshPending = true
+			C_Timer.After(1, function() heirloomRefreshPending = false; RefreshHeirlooms() end)
 		end
 
 	elseif event == "PLAYER_LOGOUT" then
@@ -2134,6 +2342,15 @@ local function ShowTimings()
 	if saved and saved.logoutMs then
 		Print("  Last logout save: " .. ms(saved.logoutMs) .. " (+ " .. ms(saved.itemRefreshMs) .. " item refresh)" ..
 			(saved.at and (", " .. date("%Y-%m-%d %H:%M", saved.at)) or "") .. ". Logouts, character switches and /reload wait for it.")
+		-- WHAT: The size check of that save (SaveGuard.lua): how full the file is, and the time packing took there and
+		--       unpacking took at this login. WHY: Issue #22: Lua loads at most 262,144 different values.
+		local g = saved.guard
+		if g then
+			local how = g.how == "packed" and ", item database packed" or g.how == "trimmed" and ", some data left out"
+				or g.how == "failed" and ", check failed" or ""
+			Print("  Saved file size check: " .. ms(g.ms) .. ", about " .. (g.values or "?") .. " of 262144 values" .. how ..
+				(p.unpackMs and (". Unpacking at login: " .. ms(p.unpackMs)) or "") .. ".")
+		end
 		-- WHAT: The missing lists' part of that save: the stale-number reset, the list collection, and the
 		--       outside-any-row list's size (entries and KB of list text; names are stored once and not counted).
 		-- WHY:  Issue #3: the numbers the player needs to decide whether to trim the outside list.
@@ -2146,6 +2363,17 @@ local function ShowTimings()
 			-- WHAT: ATT's own update pass at that logout (the percentages come from it), when measured.
 			-- WHY:  Usually the biggest part of the logout; it is ATT's work, which this addon asks for once.
 			if mp.updateMs then Print("  ATT's update pass: " .. ms(mp.updateMs) .. ".") end
+			-- WHAT: Heirlooms the game denied at that logout and the addon put back; no line when there were none.
+			-- WHY:  Issue #25: expected after quitting, not after /reload, so this shows where the numbers came from.
+			if (mp.heirloomsKept or 0) > 0 then
+				Print("  Heirlooms the game no longer reported at that logout: " .. mp.heirloomsKept .. ", counted as collected.")
+			end
+			-- WHAT: The counts per kind of thing (TypeCounts): their time, and a failure or things without a kind if any.
+			-- WHY:  PRD-003 story 46: the player sees what the type filter's data costs at logout.
+			if mp.typesMs then
+				Print("  Counting per thing type: " .. ms(mp.typesMs) .. (mp.typesFailed and (", failed: " .. mp.typesFailed)
+					or (mp.typesOdd or 0) > 0 and (", " .. mp.typesOdd .. " things without a type") or "") .. ".")
+			end
 		end
 		-- WHAT: The item refresh's shared-look answers from the game, and the items the item database marked instead.
 		-- WHY:  Issue #8: compares the game's logout answers with /gah lookcheck's during play.

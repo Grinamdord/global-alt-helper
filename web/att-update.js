@@ -12,30 +12,35 @@
 	'use strict';
 
 	// WHAT: One character's update size, or null when it doesn't qualify.
-	//       `history` = time-sorted points { t, progress, total, percent, attVersion? } (model.js historyOf), where
+	//       `history` = time-sorted points { t, progress, total, percent, attVersion?, settings? } (model.js historyOf), where
 	//       attVersion is present only where the addon recorded a version change; a point without it is on the same
 	//       version as the nearest earlier point that has one, and before any such point the version is unknown.
 	// WHY:  The size is the change between the last snapshot before the newest version and the first one on it. That
 	//       earlier snapshot must be on a known, different version: with an unknown version there it could already have
 	//       been on the newest one, and the difference would be ordinary collecting rather than the update.
+	//       Both must also have the same ATT settings (issue #18): switching to one expansion changes the total by tens of
+	//       thousands, which is not the update's doing. So the pair is looked for among the saves of each settings key.
 	function sizeOf(history, newest) {
 		// WHAT: The version carried forward through the history (undefined until the first recorded one).
 		let version;
-		// WHAT: The previous point and the version it was on. WHY: The pair straddling the change is what's measured.
-		let prev = null, prevVersion;
+		// WHAT: Per settings key: the previous point and the version it was on; `done` once that key is on the newest one.
+		// WHY:  The pair straddling the change is what's measured, and only the first point on the newest version.
+		const before = new Map();
 		for (const point of history || []) {
 			if (point && typeof point.attVersion === 'string') version = point.attVersion;
+			const key = point && point.settings ? point.settings.key : null;
+			const { prev, prevVersion, done } = before.get(key) || {};
 			if (version === newest) {
 				// WHAT: First point on the newest version: qualifies only when the point before it had a known, other version.
-				// WHY:  Only the first point on the newest version is measured; later ones include collecting since then.
-				if (!prev || prevVersion === undefined) return null;
+				// WHY:  Later ones include collecting since then.
+				before.set(key, { done: true });
+				if (done || !prev || prevVersion === undefined) continue;
 				const delta = point.total - prev.total;
 				// WHAT: Percent of the old total; null when the old total is 0. WHY: Avoids dividing by zero.
 				const percent = prev.total ? delta / prev.total * 100 : null;
 				return { from: prevVersion, to: newest, delta, percent };
 			}
-			prev = point;
-			prevVersion = version;
+			before.set(key, { prev: point, prevVersion: version });
 		}
 		return null;
 	}

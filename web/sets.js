@@ -159,6 +159,49 @@
 		return styles;
 	}
 
+	// WHAT: The first body piece's name minus its last word, when it is longer than the set's name, starts with it, and
+	//       its last word is in every piece's name ("Premier" -> "Premier Warlord's Felweave"); null otherwise.
+	// WHY:  All 30 Premier rank sets share only the word "Premier" (each piece has its own rank title), but the head
+	//       piece names the rank and the material. "Crown of" (from "Crown of Conviction") must not pass as a name.
+	function longerName(name, pieces) {
+		const first = pieces.slice().sort((a, b) => slotRank(a.e) - slotRank(b.e) || a.id - b.id)[0];
+		const stem = first && stemOf(first.n);
+		if (!stem || !stem.startsWith(name + ' ')) return null;
+		const material = stem.split(/\s+/).pop();
+		return pieces.every(p => String(p.n).split(/\s+/).includes(material)) ? stem : null;
+	}
+
+	// WHAT: Tells apart bonus sets that came out with the same name. Takes [{ setID, name, pieces }] and gives each set
+	//       in a shared name either a longer `name` or a `label` for the brackets; a set with a unique name is untouched.
+	//       First rule that fits: (1) a longer name from the pieces, different for every set; (2) "original" / "newer
+	//       version" for two sets where every item number of one is above all of the other's; (3) "set 1 of 3", in order
+	//       of the game's set number.
+	// WHY:  Issue #21: 17 names stood for several game sets, so cards couldn't be told apart. Items added in a later
+	//       patch get higher numbers, so a re-issue's numbers never overlap the original's, while sets made together
+	//       (Justice, Grovekeeper...) do overlap. The game's set number keeps a set's number the same on every scan.
+	function labelSharedNames(groups) {
+		const byName = new Map();
+		for (const g of groups) { if (!byName.has(g.name)) byName.set(g.name, []); byName.get(g.name).push(g); }
+		for (const same of byName.values()) {
+			if (same.length < 2) continue;
+			const longer = same.map(g => longerName(g.name, g.pieces));
+			// WHAT: Longer names count only when every set has one, all differ, and no other set already has it.
+			// WHY:  Renaming into another set's name would only move the duplicate.
+			if (longer.every(n => n && !byName.has(n)) && new Set(longer).size === same.length) {
+				same.forEach((g, i) => { g.name = longer[i]; });
+				continue;
+			}
+			const ids = g => g.pieces.map(p => p.id);
+			const [older, newer] = same.slice().sort((a, b) => Math.min(...ids(a)) - Math.min(...ids(b)));
+			if (same.length === 2 && Math.max(...ids(older)) < Math.min(...ids(newer))) {
+				older.label = 'original';
+				newer.label = 'newer version';
+				continue;
+			}
+			same.slice().sort((a, b) => a.setID - b.setID).forEach((g, i) => { g.label = `set ${i + 1} of ${same.length}`; });
+		}
+	}
+
 	// WHAT: Summary fields of a set built from its pieces (sorted by slot).
 	function finish(set) {
 		// WHAT: One piece per look: items sharing an appearance ID count once (a collected one is kept). Lookless pieces
@@ -223,15 +266,22 @@
 		for (const it of list) {
 			if (it.set) { if (!bonus.has(it.set)) bonus.set(it.set, []); bonus.get(it.set).push(it); } else rest.push(it);
 		}
-		for (const [setID, pieces] of bonus) {
+		// WHAT: Every bonus set's name first, then labels for the shared ones, then the cards.
+		// WHY:  Whether a name is shared is only known once all sets have one.
+		const groups = [...bonus].map(([setID, pieces]) => {
 			const names = pieces.map(p => p.n);
-			const name = commonWords(names) || commonTail(names) || stemName(pieces) || 'Set ' + setID;
+			return { setID, pieces, name: commonWords(names) || commonTail(names) || stemName(pieces) || 'Set ' + setID };
+		});
+		labelSharedNames(groups);
+		for (const { setID, pieces, name, label } of groups) {
+			// WHAT: The name with its label and style in one pair of brackets: "Virtuous (newer version, style 1 of 2)".
+			const titled = style => { const notes = [label, style].filter(Boolean).join(', '); return notes ? `${name} (${notes})` : name; };
 			const styles = splitStyles(pieces.map(p => Object.assign({}, p)));
 			if (styles) {
 				styles.forEach((ps, i) => sets.push(finish({ key: `set:${setID}:${i + 1}`, setID, bonus: true,
-					name: `${name} (style ${i + 1} of ${styles.length})`, pieces: ps })));
+					name: titled(`style ${i + 1} of ${styles.length}`), pieces: ps })));
 			} else {
-				sets.push(finish({ key: 'set:' + setID, setID, bonus: true, name, pieces }));
+				sets.push(finish({ key: 'set:' + setID, setID, bonus: true, name: titled(), pieces }));
 			}
 		}
 		// WHAT: Families of alike-named items without a bonus.

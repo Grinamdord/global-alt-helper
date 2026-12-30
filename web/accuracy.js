@@ -14,7 +14,9 @@
 	'use strict';
 
 	const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-	const LS_KEY = 'attsum.accuracy';
+	// WHAT: Loads and saves this module's file (store.js): required in node, the page's global in the browser.
+	const Store = (typeof module !== 'undefined' && module.exports) ? require('./store.js') : root.AttStore;
+	const disk = Store.create({ api: '/api/accuracy', key: 'attsum.accuracy', what: 'Saving the estimate accuracy record' });
 	// WHAT: How many past checks are kept per character. WHY: Enough for a hit rate; keeps the file small.
 	const MAX_CHECKS = 10;
 
@@ -120,39 +122,17 @@
 	// ------------------------------------------------------------------------------------------------
 
 	let store = { pending: {}, checks: {} };
-	let useServer = false, loaded = false, saveError = null;
+	let loaded = false;
 
-	// WHAT: Loads the record from serve.py, else from the browser. WHY: Same pattern as reported.js / forget.js.
+	// WHAT: Loads the record (project folder when served, else the browser's copy).
 	async function init(renderFn, server) {
-		useServer = !!server;
-		let data = null;
-		try {
-			if (!useServer) throw new Error('no server');
-			const res = await fetch('/api/accuracy', { cache: 'no-store' });
-			data = await res.json();
-			if (data && data.error) throw new Error(data.error);
-		} catch (e) {
-			try { data = JSON.parse(localStorage.getItem(LS_KEY) || 'null'); } catch (e2) { data = null; }
-		}
+		const data = await disk.load(server);
 		store = {
 			pending: (data && data.pending && typeof data.pending === 'object') ? data.pending : {},
 			checks: (data && data.checks && typeof data.checks === 'object') ? data.checks : {},
 		};
 		loaded = true;
 		if (renderFn) renderFn();
-	}
-
-	// WHAT: Writes the record to the browser and, when served, to the project folder.
-	// WHY:  The browser copy is the fallback when the server is older than this page (no /api/accuracy yet).
-	async function save() {
-		try { localStorage.setItem(LS_KEY, JSON.stringify(store)); } catch (e) { /* storage full or blocked: the server copy still counts */ }
-		if (!useServer) return;
-		try {
-			const res = await fetch('/api/accuracy', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-AttSum': '1' }, body: JSON.stringify(store) });
-			saveError = res.ok ? null : `Saving the estimate accuracy record failed (${res.status}); kept in this browser.`;
-		} catch (e) {
-			saveError = 'Saving the estimate accuracy record failed; kept in this browser.';
-		}
 	}
 
 	// WHAT: Runs the checks and records the estimates of every shown character of one tab; saves when anything changed.
@@ -168,7 +148,7 @@
 			if (check(store, key, ch.raw)) changed = true;
 			if (record(store, key, ch.raw, ch.estimate)) changed = true;
 		}
-		if (changed) save();
+		if (changed) disk.save(store);
 	}
 
 	// WHAT: The hover card's "Accuracy" row for a character, or [] when it has no checks and nothing pending.
@@ -190,7 +170,7 @@
 			parts.push(`<span style="color:var(--muted)">Last: ${esc(when(l.base))} → ${esc(when(l.scan))} scan: ${l.confirmed} of ${l.predicted} confirmed${esc(vs)}${esc(att)}</span>`);
 		}
 		if (s.pending) parts.push(`<span style="color:var(--muted)">Checks ${s.pending} thing${s.pending === 1 ? '' : 's'} at its next scan</span>`);
-		if (saveError) parts.push(`<span class="warn">${esc(saveError)}</span>`);
+		if (disk.error) parts.push(`<span class="warn">${esc(disk.error)}</span>`);
 		return [['Accuracy', parts.join('<br>')]];
 	}
 

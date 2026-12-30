@@ -80,3 +80,65 @@ See also: Shared look.
 The list of every wearable item's fixed details (name, slot, levels, look) that ships with the addon, built once from the maintainer's own item scan. It holds nothing about any player's collection. A new player's item database is filled from it instead of being downloaded item by item from the game server, and only items missing from it are fetched.
 
 See also: Known through another item.
+
+---
+
+## Thing type
+
+The kind of thing ATT counts, under ATT's own names: Achievements, Quests, Appearances (Transmog), Mounts, Battle
+Pets, Toys, Titles, Reputations, Recipes, Flight Paths, Decor and so on. Achievement criteria count as Achievements;
+anything that matches none of ATT's types is "Other". A game tab only offers the types its saved data contains.
+
+See also: Filter bar.
+
+---
+
+## Filter bar
+
+One set of choices per game tab (Retail, Forever): which expansions and which Thing types to count. It applies to
+everything on that tab at once (Table, hover cards, missing lists, History), so every page shows the same numbers,
+and the tab remembers it. It can only narrow down what ATT counted at logout, never bring back what ATT left out.
+
+See also: Thing type, Outside any expansion.
+
+---
+
+## Outside any expansion
+
+What ATT's overall number counts beyond the zone, dungeon/raid and profession rows: World Drops, things that belong to
+a whole continent rather than one of its zones, and so on. It is a choice of its own on the Filter bar, because these
+things have no expansion. Rows whose expansion simply wasn't saved are not part of it: they are "Unknown expansion".
+The Forever tab has two choices instead: "Classic" is every original zone, dungeon and raid, "Forever" only the ones
+added for Forever.
+
+See also: Filter bar.
+
+---
+
+## Deleted save
+
+A History save the user has hidden on the dashboard. It leaves the chart, the hover card's trend line and the update
+size, but the game's saved file is never changed, the Table is unchanged, and Undo brings it back. Each game tab keeps
+its own list.
+
+See also: Filter bar.
+
+---
+
+## History line
+
+One character's saves made with the same ATT settings (its mode and its expansion filters), joined on the History chart.
+A character whose settings changed has several, each named by its setting ("Grinamdord · Midnight only"). Saves from before
+the settings were recorded share one line, "older saves". The Account record has History lines of its own.
+
+See also: Deleted save, Filter bar, Account record.
+
+---
+
+## Account record
+
+What ATT counted for the whole WoW account at the newest logout in its Account Mode: overall, rows, Missing lists and a
+History of its own. There is one per WoW account, whichever character logged out, and it is never mixed with the
+characters' own (Solo) numbers. The Filter bar's Solo | Account switch chooses which of the two is shown.
+
+See also: History line, Filter bar.

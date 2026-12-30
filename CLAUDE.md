@@ -9,7 +9,11 @@ Each rule came from incident reports in `docs/incidents/archive/` (numbers in br
    unverified until seen in game: frames and focus, events, protected or Blizzard UI calls, pasted text, and other
    addons' APIs (ATT, GearQuest). Report such work as "untested in game" with a concrete in-game check, such as a
    `/dump` or the exact click to try, and never report it as done from stub tests.
-   [004, 017, 019, 021, 023, 032]
+   When the check has more than one step, or the user and Claude take turns, give the whole sequence in order the first
+   time: numbered parts, each marked "you" or "me", with what must be true before it starts (such as WoW fully closed),
+   what to send back, and which part to do now. Before giving an expected number, check in the code that the line shown
+   counts the same thing as the number's source; if that isn't certain, say what the number should roughly be and why it
+   may differ. [004, 017, 019, 021, 023, 032, 039, 041]
 2. **New saved fields: check the dashboard's merge.** The served dashboard merges each saved file field by field
    (`web/app.js`), so a new top-level field or record field can be dropped there. For any new saved field, check that
    merge and test through the served page, not only `buildModel` on a parsed file. [011, 026]
@@ -17,7 +21,12 @@ Each rule came from incident reports in `docs/incidents/archive/` (numbers in br
    synthetic fixtures (gold for level-1 characters, every class and race). Match the number the user actually compares
    in game (ATT's Mini List, their reference addon) and the wording of the request. Look things up (Forever's race
    list, Wowhead's Forever data, ATT's source) instead of assuming, and count from the local data before recommending
-   something. [001, 002, 005, 006, 007, 008, 012, 013, 014, 018, 022, 029, 031]
+   something. A saved number that looks wrong may be ATT counting with other settings: before calling it bad data or
+   building on it, look for the same total in other characters' and later saves, and ask the user whether ATT's
+   settings changed. When rows are sorted into named groups or filters, list the real rows in each group, on both
+   game tabs, and check that they are what a player would expect from the name; matching totals don't show this. If
+   most rows land in an "Unknown" group, find out why before building on the split.
+   [001, 002, 005, 006, 007, 008, 012, 013, 014, 018, 022, 029, 031, 036, 037]
 4. **Search before naming or re-implementing.** Before registering a slash command or global, grep ATT's source and
    the other installed addons for the name. Before writing a helper, check whether the addon already has one (for
    example `BagContainers()` in Inventory.lua). [003, 020]
@@ -36,3 +45,7 @@ Each rule came from incident reports in `docs/incidents/archive/` (numbers in br
 7. **Releases and either/or questions.** Before any push or release, list the open pre-release items in `docs/todo.md`
    and ask which to finish first. Phrase either/or questions by action ("ship as 0.3.0" / "ship as 0.3.1"), never
    yes/no, and ask again when the reply fits both. [027, 030]
+8. **GitHub posts.** Before anything that writes to GitHub (issue, comment, close, label, release), including from a
+   skill such as `/quick-issue`, `/to-issues` or `/close-issue`: read the GitHub notes in `.claude/memory/decisions.md`,
+   ask the user to approve that use of the Grinamdord login, and check that `gh api user` answers `Grinamdord` for the
+   token in use. If it doesn't, post nothing. Never use plain `gh` for writing here; reading is fine. [040]

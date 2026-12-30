@@ -12,41 +12,22 @@
 	'use strict';
 
 	const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-	const LS_KEY = 'attsum.reported';
+	// WHAT: Loads and saves this module's file (store.js): required in node, the page's global in the browser.
+	const Store = (typeof module !== 'undefined' && module.exports) ? require('./store.js') : root.AttStore;
+	const disk = Store.create({ api: '/api/reported', key: 'attsum.reported' });
 	const QCOLORS = ['#9d9d9d', '#ffffff', '#1eff00', '#4a9eff', '#b35cff', '#ff8000'];
 
 	let list = {};            // itemID -> time marked reported (seconds)
-	let useServer = false, rerender = () => {}, saveError = null, open = false, copied = '';
+	let rerender = () => {}, open = false, copied = '';
 
+	// WHAT: Loads the list (project folder when served, else the browser's copy).
 	async function init(renderFn, server) {
 		rerender = renderFn || rerender;
-		useServer = !!server;
-		let data = null;
-		try {
-			if (!useServer) throw new Error('no server');
-			const res = await fetch('/api/reported', { cache: 'no-store' });
-			data = await res.json();
-			if (data && data.error) throw new Error(data.error);
-		} catch (e) {
-			try { data = JSON.parse(localStorage.getItem(LS_KEY) || 'null'); } catch (e2) { data = null; }
-		}
+		const data = await disk.load(server);
 		list = (data && data.items && typeof data.items === 'object') ? data.items : {};
 	}
-
-	async function save() {
-		const body = { items: list };
-		localStorage.setItem(LS_KEY, JSON.stringify(body));
-		if (!useServer) return;
-		try {
-			const res = await fetch('/api/reported', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-AttSum': '1' }, body: JSON.stringify(body) });
-			saveError = res.ok ? null : res.status === 404
-				? 'The dashboard server is older than this page: press Stop on the toolbar and start Start Dashboard.cmd again. Kept in this browser meanwhile.'
-				: `Saving to the project folder failed (${res.status}); kept in this browser.`;
-		} catch (e) {
-			saveError = 'Saving to the project folder failed; kept in this browser.';
-		}
-		rerender();
-	}
+	// WHAT: Saves the list, then redraws. WHY: The open dialog shows whether saving failed.
+	const save = () => disk.save({ items: list }, () => rerender());
 
 	// WHAT: Items with no ATT source path, by name: [{ id, n, q, reported }]. Pure (`marks` defaults to the saved list).
 	function unsourced(items, marks) {
@@ -89,7 +70,7 @@
 			`as "not reported" from then on.</p>` +
 			`<p class="rp-actions"><button id="rp-copy"${left ? '' : ' disabled'}>📋 Copy the ${left} not reported</button>` +
 			`<button id="rp-all"${left ? '' : ' disabled'}>Mark all reported</button>${copied ? ` <span class="rp-copied">${esc(copied)}</span>` : ''}</p>` +
-			(saveError ? `<p class="error">${esc(saveError)}</p>` : '') + `<ul class="fg-list">${rows}</ul></div></div>`;
+			(disk.error ? `<p class="error">${esc(disk.error)}</p>` : '') + `<ul class="fg-list">${rows}</ul></div></div>`;
 	}
 
 	// WHAT: Clicks; returns true when the page must re-render. `items` = the item database's items.

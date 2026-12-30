@@ -22,6 +22,9 @@ WHY:  User request: click a box on the dashboard's Table page and see the list A
 ATT rule followed (src/DataHandling.lua UpdateGroup, ATT 5.5.0a): a group that passes the character's filters gets
 total + 1 if `collectible`, progress + 1 if also `collected`; its children's numbers are added unless `sourceIgnored`.
 Groups the filters skip keep numbers from an earlier pass, so ResetTree zeroes them first (see ScanDatabase).
+
+Also here (PRD-003, issue #16): ns.TypeCounts, collected / total per kind of thing for every row, from the same pass. It
+shares the walk helpers and the thing-key codes above. Saved as characters[key].types; format at EncodeCounts below.
 ]]
 
 local _, ns = ...
@@ -105,17 +108,37 @@ ns.MissingThingKey = ThingKey
 -- WHY:  ATT only writes the numbers on groups that pass this character's filters; a skipped group (e.g. another
 --       faction's quest) keeps numbers from an earlier pass and would show up as missing. After zeroing, a group with
 --       total > progress was counted in this pass. Same reason the scan already zeroes the zone rows themselves.
-local function ResetTree(group)
+--       Also puts back heirlooms the game denies while it is quitting. `heirlooms` = item IDs the account is known to
+--       have ({[itemID] = true}, db.heirlooms); returns `kept` plus the number of entries put back below `group`.
+-- WHY:  Issue #25: ATT asks the game each time whether an heirloom is unlocked (src/Classes/Heirloom.lua
+--       HeirloomUnlock) and keeps no copy, and a save made by quitting had 203 of them as not collected. Setting the
+--       field on the entry itself wins over ATT's own answer. An heirloom can't be lost, so a known one stays true.
+--       Done here because this walk already visits every entry, right before ATT counts them.
+local function ResetTree(group, heirlooms, kept)
 	local g = group.g
-	if type(g) ~= "table" then return end
+	if type(g) ~= "table" then return kept end
 	for i = 1, #g do
 		local c = g[i]
 		c.progress, c.total = 0, 0
-		ResetTree(c)
+		local heirloom = heirlooms and c.heirloomUnlockID
+		if heirloom then
+			-- WHAT: The game says yes: remember it. WHY: Covers heirlooms the login reading didn't list.
+			if c.collected then heirlooms[heirloom] = true
+			elseif heirlooms[heirloom] then c.collected = true; kept = kept + 1 end
+		end
+		kept = ResetTree(c, heirlooms, kept)
 	end
+	return kept
 end
-function ns.MissingReset(groups)
-	for _, group in ipairs(groups) do pcall(ResetTree, group) end
+-- WHAT: Resets every group in the list; returns how many heirloom entries were put back (0 without `heirlooms`).
+function ns.MissingReset(groups, heirlooms)
+	local kept = 0
+	for _, group in ipairs(groups) do
+		-- WHAT: pcall per group. WHY: One odd ATT group must not stop the logout save.
+		local ok, n = pcall(ResetTree, group, heirlooms, 0)
+		if ok then kept = kept + n end
+	end
+	return kept
 end
 
 -- WHAT: A group's children for the walk. For ATT's dynamic categories (key "suffix", e.g. a profession's "All Recipes")
@@ -239,6 +262,117 @@ function ns.MissingCollect(db, containers, root, perf)
 		if clock then perf.outsideMs = clock() - t0 end
 		if ok and #out > 0 then result.o = table.concat(out, ";") end
 	end
+	return result
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Counts per kind of thing (PRD-003, issue #16)
+-- ---------------------------------------------------------------------------------------------
+
+-- WHAT: The code for counts that belong to no kind of thing. WHY: The dashboard shows an unknown code as "Other", so
+--       nothing is lost and a row's kinds still add up to its total.
+local NO_KIND = "?"
+
+-- WHAT: Adds n collected of m to one kind in the tables p (collected) and t (total).
+local function AddCount(p, t, code, n, m)
+	p[code] = (p[code] or 0) + n
+	t[code] = (t[code] or 0) + m
+end
+
+-- WHAT: Counts one group and everything below it by kind into p / t. `walk` = { rows = { [group] = row }, odd = number }.
+--       sp / st get the counts of rows found below: the same tables inside a row (a zone's numbers include its
+--       sub-zones, as ATT's do), separate ones outside every row (so those rows stay out of the outside counts).
+--       A group's own share is its total minus what its children added to it; a group without children is all its own.
+-- WHY:  ATT already worked out every number in its update pass. Subtracting reads only those numbers, instead of asking
+--       ATT again whether each of ~175,000 Retail things is collected (its slow part), and it makes a row's kinds add up
+--       to ATT's total, special counts (customTotal) included. Complete branches are walked too, unlike Walk above.
+local function CountGroup(group, p, t, sp, st, walk)
+	local total, progress = group.total or 0, group.progress or 0
+	local g = Children(group)
+	if g then
+		for i = 1, #g do
+			local c = g[i]
+			local ct = c.total or 0
+			-- WHAT: The same rules by which ATT adds a group's numbers to its parent (see Walk).
+			if ct > 0 and not c.sourceIgnored and not c.skipParentTotal then
+				total, progress = total - ct, progress - (c.progress or 0)
+				local row = walk.rows[c]
+				if row then
+					walk.count(row, walk)
+					for code, m in pairs(row.t) do AddCount(sp, st, code, row.p[code], m) end
+				else
+					CountGroup(c, p, t, sp, st, walk)
+				end
+			end
+		end
+	end
+	if total ~= 0 or progress ~= 0 then
+		local key = group.key
+		local code = type(key) == "string" and (KEY_CODES[key] or key) or NO_KIND
+		-- WHAT: A group with children whose leftover isn't one collectible thing of its own goes to NO_KIND and is noted.
+		-- WHY:  It means ATT's children and total disagree in a way this walk doesn't know; `/gah timings` shows how many.
+		if code == NO_KIND or total < 0 or progress < 0 or (g and (not group.collectible or total > 1 + (group.customTotal or 0))) then
+			code = NO_KIND
+			walk.odd = walk.odd + math.max(math.abs(total), math.abs(progress))
+		end
+		AddCount(p, t, code, progress, total)
+	end
+end
+
+-- WHAT: Fills row.p / row.t once. WHY: A row met inside another row is reused, never walked twice.
+local function CountRow(row, walk)
+	if row.t then return end
+	local p, t = {}, {}
+	CountGroup(row.group, p, t, p, t, walk)
+	row.p, row.t = p, t
+end
+
+-- WHAT: One set of counts as text: "q=5/12,v=3/80" (kind code = collected/total), codes sorted; nil when empty.
+-- WHY:  Text, because the game's saved file may hold only 262,144 different values (issue #22) and Retail is at about
+--       169,000. Sorted, so the same counts always save as the same text.
+local function EncodeCounts(p, t)
+	local codes, out = {}, {}
+	for code, m in pairs(t) do if m ~= 0 or p[code] ~= 0 then codes[#codes + 1] = code end end
+	table.sort(codes)
+	for i, code in ipairs(codes) do out[i] = ("%s=%d/%d"):format(code, p[code], t[code]) end
+	return #out > 0 and table.concat(out, ",") or nil
+end
+
+-- WHAT: Collected / total per kind for the overall number, every row and the things outside every row. Same arguments as
+--       MissingCollect. RETURNS { all = counts, o = counts, z = rows, i = rows, p = rows }; counts as in EncodeCounts,
+--       rows = "id:counts;id:counts" (one string per section), sections without rows left out.
+--       A row's counts include the rows inside it. The rows that are in no other row plus `o` add up to `all`.
+--       perf.typesOdd = things counted under NO_KIND.
+-- WHY:  The dashboard's Thing type filter needs these for the Table (PRD-003 stories 21, 24). Only the first group of an
+--       id is a row, as in MissingCollect; a second copy counts where it sits, so the sums still match ATT's overall.
+function ns.TypeCounts(containers, root, perf)
+	local walk = { rows = {}, odd = 0, count = CountRow }
+	local list, seen = {}, { z = {}, i = {}, p = {} }
+	for _, c in ipairs(containers) do
+		if not seen[c.kind][c.id] then
+			seen[c.kind][c.id] = true
+			local row = { kind = c.kind, id = c.id, group = c.group }
+			walk.rows[c.group] = row
+			list[#list + 1] = row
+		end
+	end
+	local op, ot, ap, at = {}, {}, {}, {}
+	CountGroup(root, op, ot, ap, at, walk)
+	-- WHAT: Overall = rows + outside.
+	for code, m in pairs(ot) do AddCount(ap, at, code, op[code], m) end
+	local parts = { z = {}, i = {}, p = {} }
+	for _, row in ipairs(list) do
+		-- WHAT: Rows the root's walk didn't reach (under a group ATT keeps out of its parent's total) are counted here.
+		CountRow(row, walk)
+		local text = EncodeCounts(row.p, row.t)
+		if text then
+			local out = parts[row.kind]
+			out[#out + 1] = row.id .. ":" .. text
+		end
+	end
+	local result = { all = EncodeCounts(ap, at), o = EncodeCounts(op, ot) }
+	for kind, out in pairs(parts) do if #out > 0 then result[kind] = table.concat(out, ";") end end
+	if type(perf) == "table" then perf.typesOdd = walk.odd end
 	return result
 end
 

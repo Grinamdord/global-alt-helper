@@ -1,5 +1,5 @@
-// WHAT: Runs every test: the dashboard's JS tests (tests/js/test-*.js), the addon's Lua tests (tests/lua/test-*.lua,
-//       each against its addon file), and the accidental-globals check on every file the addon's .toc loads.
+// WHAT: Runs every test: the dashboard's JS tests (tests/js/test-*.js), its server's Python tests (tests/py/test-*.py),
+//       the addon's Lua tests (tests/lua/test-*.lua, each against its addon file), and the accidental-globals check on every file the addon's .toc loads.
 //       Prints one line per test and a summary; exits 1 if anything failed.
 // Usage: node tests/run-all.js            fixtures only (works anywhere)
 //        node tests/run-all.js --real     also the real-data passes, on this computer's saved GlobalAltHelper.lua
@@ -19,7 +19,7 @@ const LUA_TESTS = {
 	'test-crafting.lua': 'Crafting.lua', 'test-hunt.lua': 'ItemScan.lua', 'test-inventory.lua': 'Inventory.lua',
 	'test-itemscan.lua': 'ItemScan.lua', 'test-kills.lua': 'Kills.lua', 'test-mailbuys.lua': 'MailTasks.lua',
 	'test-mailpicker.lua': 'MailTasks.lua', 'test-mailtasks.lua': 'MailTasks.lua', 'test-mailui.lua': 'MailTasks.lua',
-	'test-missinglist.lua': 'MissingList.lua', 'test-money.lua': 'Inventory.lua', 'test-upgrades.lua': 'Upgrades.lua',
+	'test-missinglist.lua': 'MissingList.lua', 'test-typecounts.lua': 'MissingList.lua', 'test-money.lua': 'Inventory.lua', 'test-upgrades.lua': 'Upgrades.lua',
 	'test-versioncheck.lua': 'VersionCheck.lua', 'test-whatsnew.lua': 'GlobalAltHelper.lua', 'test-altmap.lua': 'AltMap.lua', 'test-timings.lua': 'GlobalAltHelper.lua',
 };
 // WHAT: Globals each addon file is meant to create (slash commands, the AddOns-list compartment hooks, named frames).
@@ -54,9 +54,10 @@ if (process.argv.includes('--real')) {
 const results = [];
 // WHAT: Runs one test and judges it: a non-zero exit, a "FAIL" line, an ERROR line, or "N failed" with N > 0 fails it.
 // WHY:  The older test files print their summary without setting the exit code.
-function run(label, args) {
-	const r = spawnSync(process.execPath, args, { cwd: ROOT, env, encoding: 'utf8' });
-	const out = (r.stdout || '') + (r.stderr || '');
+function run(label, args, program = process.execPath) {
+	const r = spawnSync(program, args, { cwd: ROOT, env, encoding: 'utf8' });
+	// WHAT: r.error is set when the program couldn't start. WHY: Without it, a missing Python shows no reason.
+	const out = (r.stdout || '') + (r.stderr || '') + (r.error ? String(r.error) : '');
 	const m = out.match(/(\d+) passed, (\d+) failed/);
 	const failed = r.status !== 0 || /^FAIL/m.test(out) || /^ERROR/m.test(out) || (m && Number(m[2]) > 0) || !m;
 	results.push({ label, failed, summary: m ? m[0] : 'no summary', out });
@@ -64,6 +65,12 @@ function run(label, args) {
 
 for (const f of fs.readdirSync(path.join(__dirname, 'js')).filter(f => /^test-.*\.js$/.test(f)).sort()) {
 	run('js/' + f, [path.join(__dirname, 'js', f)]);
+}
+// WHAT: The dashboard server's tests, run with Python (-B: no bytecode cache files).
+// WHY:  web/serve.py is Python, which the dashboard needs anyway. Only Windows is sure to call it "python".
+const PYTHON = process.platform === 'win32' ? 'python' : 'python3';
+for (const f of fs.readdirSync(path.join(__dirname, 'py')).filter(f => /^test-.*\.py$/.test(f)).sort()) {
+	run('py/' + f, ['-B', path.join(__dirname, 'py', f)], PYTHON);
 }
 const runner = path.join(__dirname, 'lua', 'run.js');
 for (const f of fs.readdirSync(path.join(__dirname, 'lua')).filter(f => /^test-.*\.lua$/.test(f)).sort()) {

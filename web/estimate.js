@@ -195,6 +195,28 @@
 		return out;
 	}
 
+	// WHAT: Adds gains ([{ key, kind, rows }]: one thing on one list, with every row it raises) up into the estimate's
+	//       numbers: { rows, rowKinds, overall, breakdown }.
+	// WHY:  One adding-up for the whole estimate and for one narrowed to some Thing types (narrow).
+	function tally(gains) {
+		const out = { rows: {}, rowKinds: {}, overall: 0, breakdown: {} };
+		for (const g of gains) {
+			for (const rowKey of g.rows) {
+				out.rows[rowKey] = (out.rows[rowKey] || 0) + 1;
+				const kinds = out.rowKinds[rowKey] = out.rowKinds[rowKey] || {};
+				kinds[g.kind] = (kinds[g.kind] || 0) + 1;
+			}
+			out.overall += 1;
+			out.breakdown[g.kind] = (out.breakdown[g.kind] || 0) + 1;
+		}
+		return out;
+	}
+
+	// WHAT: The same estimate with only the gains whose thing key passes keep(key); null stays null.
+	// WHY:  PRD-003 story 27: under a type filter an alt gains only things of the ticked types. By key, not by logged kind:
+	//       a logged recipe can be a Recipe or a Character Unlock, and only the key tells which list entry it raised.
+	const narrow = (est, keep) => (est ? Object.assign({}, est, tally((est.gains || []).filter(g => keep(g.key)))) : null);
+
 	// WHAT: The estimate for one character.
 	//   raw  = its saved record (characters[key]: lastUpdated, missing, filters, attVersion, mode, zones...)
 	//   log  = the awLog of the same WoW account ({ start, entries }), or null
@@ -202,7 +224,7 @@
 	//          count mode 'unique' / 'completionist', read from the saved mode text when not given; the shared-look
 	//          index from sharedLooks, used in Unique mode only)
 	// Returns { estimable, reason, reasonShort, reasonText, olderAtt, countMode, rows, rowKinds, overall, collectedKeys,
-	//           keyLists, breakdown, matched, unmatched }. rows/rowKinds/breakdown are plain objects; gains are 0 when not
+	//           keyLists, breakdown, gains, matched, unmatched }. rows/rowKinds/breakdown are plain objects; gains are 0 when not
 	//           estimable. keyLists = { thing key: [the lists it was on: 'z:1429', 'i:36', 'p:171', 'o'] } (accuracy.js
 	//           checks them). olderAtt = { scanned, newest } or null (olderAttOf), set whether or not it is estimable.
 	function estimateCharacter(raw, log, opts) {
@@ -217,7 +239,7 @@
 			// WHAT: The Older ATT flag, independent of the block reason.
 			// WHY:  An alt both on an older ATT and blocked for another reason is still listed in the older-ATT note.
 			olderAtt: olderAttOf(r, o.newestAttVersion),
-			countMode: o.countMode || countModeOf(r.mode), rows: {}, rowKinds: {}, overall: 0, collectedKeys: [], keyLists: {}, breakdown: {},
+			countMode: o.countMode || countModeOf(r.mode), rows: {}, rowKinds: {}, overall: 0, collectedKeys: [], keyLists: {}, breakdown: {}, gains: [],
 			matched: 0, unmatched: 0,
 		};
 		if (reason || !since.length) return result;
@@ -248,18 +270,12 @@
 					// WHAT: +1 to the list's own row and every ancestor row (none for the outside list); +1 overall per
 					//       list occurrence.
 					// WHY:  ATT's overall total counts a thing once per place it lists it, rows and outside alike.
-					const rowKeys = list === OUTSIDE ? [] : withAncestors(list, zones);
-					for (const rowKey of rowKeys) {
-						result.rows[rowKey] = (result.rows[rowKey] || 0) + 1;
-						const kinds = result.rowKinds[rowKey] = result.rowKinds[rowKey] || {};
-						kinds[e.k] = (kinds[e.k] || 0) + 1;
-					}
-					result.overall += 1;
-					result.breakdown[e.k] = (result.breakdown[e.k] || 0) + 1;
+					result.gains.push({ key, kind: e.k, rows: list === OUTSIDE ? [] : withAncestors(list, zones) });
 				}
 			}
 			if (hit) result.matched += 1; else result.unmatched += 1;
 		}
+		Object.assign(result, tally(result.gains));
 		result.collectedKeys = [...keys];
 		return result;
 	}
@@ -282,7 +298,7 @@
 		}).join(', ');
 	}
 
-	const api = { estimateCharacter, describeBreakdown, sharedLooks, compareVersions, KIND_KEYS, REASONS, _t: { keysOf, withAncestors, countModeOf, indexLists, sameLookSources, slotOf } };
+	const api = { estimateCharacter, narrow, describeBreakdown, sharedLooks, compareVersions, KIND_KEYS, REASONS, _t: { keysOf, withAncestors, countModeOf, indexLists, sameLookSources, slotOf } };
 	if (typeof module !== 'undefined' && module.exports) module.exports = api;
 	else root.AttEstimate = api;
 })(typeof window !== 'undefined' ? window : globalThis);

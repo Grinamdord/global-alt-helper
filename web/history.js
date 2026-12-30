@@ -1,4 +1,4 @@
-// history.js — "History" view: progress over time, one line per character.
+// history.js — "History" view: progress over time, one line per character and ATT setting.
 //
 // WHAT: Builds an SVG line chart from each character's snapshots (model.js historyOf: one point per save where
 //       something changed), with a range switch (24 hours / 7 days / 30 days / 90 days / all), a measure switch
@@ -13,6 +13,8 @@
 (function (root) {
 	'use strict';
 
+	// WHAT: model.js (whenText: a save's date and time): required in node, the page's global in the browser.
+	const Model = (typeof module !== 'undefined' && module.exports) ? require('./model.js') : root.AttModel;
 	const MIN = 60000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 	// WHAT: Dash patterns for the 1st, 2nd, 3rd... race shown (in the table's faction → race order).
 	// WHY:  User request: every character of a race shares one line style, so a race reads as a family of lines;
@@ -103,10 +105,39 @@
 		return ticks.filter(t => t >= x0).map(t => ({ t, label: label(t) }));
 	}
 
-	// WHAT: Tooltip heading for a save time: date and time of day.
-	const fmtWhen = t => new Date(t).toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+	// WHAT: A character's lines: its saves split by ATT mode and expansion filters (model.js settingsOf), the line in use
+	//       now first: [{ key, setting, name, points }]. A single line has the character's own key and name; several are
+	//       named after their setting ("Grin · Midnight only"), saves that recorded none "older saves". The mode is named
+	//       only where the expansions don't tell two lines apart.
+	// WHY:  PRD-003 story 37 / issue #18: numbers counted with other settings are never joined by a line.
+	function linesOf(ch) {
+		const bySetting = new Map();
+		for (const s of ch.history || []) {
+			const k = root.AttModel.settingsKey(s);
+			if (!bySetting.has(k)) bySetting.set(k, []);
+			bySetting.get(k).push(s);
+		}
+		const lines = [...bySetting].map(([setting, points]) => ({ setting, points, last: points[points.length - 1] }))
+			.sort((a, b) => b.last.t - a.last.t);
+		if (lines.length === 1) return [Object.assign(lines[0], { key: ch.key, name: ch.name })];
+		return lines.map(l => {
+			const set = l.last.settings;
+			const same = set && lines.filter(o => o.last.settings && o.last.settings.exp === set.exp).length > 1;
+			const label = !set ? 'older saves' : !same ? set.exp : set.exp === 'all expansions' ? set.mode : `${set.mode}, ${set.exp}`;
+			return Object.assign(l, { key: ch.key + ' | ' + (l.setting || ''), name: `${ch.name} · ${label}` });
+		});
+	}
 
-	// WHAT: The chart's series: one per character with history, with colour, dash and the points inside the range.
+	// WHAT: Whether a line is the one its character was on at time t: its newest save by then has the line's setting.
+	// WHY:  After a switch the other line's last value is no longer the character's number, so the tooltip and the
+	//       range's left edge leave it out instead of listing the character twice.
+	function inUse(ch, setting, t) {
+		const by = ch.history.filter(s => s.t <= t);
+		return by.length > 0 && root.AttModel.settingsKey(by[by.length - 1]) === setting;
+	}
+
+	// WHAT: The chart's series: one per line (linesOf), with colour, dash and the points inside the range. A line is hidden
+	//       by its own key or by its character's (`ch.key`), which hides every line the character has or gets.
 	function buildSeries(model, opts) {
 		const all = model.chars.filter(ch => ch.history && ch.history.length);
 		const lastT = Math.max(...all.map(ch => ch.history[ch.history.length - 1].t));
@@ -114,18 +145,22 @@
 		// WHAT: Race id → index of that race in display order (model.chars is already sorted faction → race).
 		// WHY:  The index picks the race's dash pattern, so it stays the same for every character of the race.
 		const raceIdx = {};
-		const series = all.map(ch => {
+		const series = all.flatMap(ch => {
 			const rid = raceId(ch);
 			if (!(rid in raceIdx)) raceIdx[rid] = Object.keys(raceIdx).length;
 			const n = raceIdx[rid] + 1;
-			const allPts = ch.history.map(s => ({ t: s.t, v: opts.measure === 'pct' ? s.percent : s.progress, s }));
-			const pts = allPts.filter(p => p.t >= fromT);
-			// WHAT: Carry the last value from before the range in at the range's left edge (marked `carried`).
-			// WHY:  Otherwise a character who last saved before the range starts mid-chart, or vanishes entirely,
-			//       though its value at the left edge is known.
-			const before = allPts.filter(p => p.t < fromT).pop();
-			if (before) pts.unshift({ t: fromT, v: before.v, s: before.s, carried: true });
-			return { ch, key: ch.key, race: rid, color: ch.color, dash: DASHES[(n - 1) % DASHES.length], pts, hidden: opts.hidden.has(ch.key) };
+			const lines = linesOf(ch);
+			return lines.map(line => {
+				const allPts = line.points.map(s => ({ t: s.t, v: opts.measure === 'pct' ? s.percent : s.progress, s }));
+				const pts = allPts.filter(p => p.t >= fromT);
+				// WHAT: Carry the last value from before the range in at the range's left edge (marked `carried`).
+				// WHY:  Otherwise a character who last saved before the range starts mid-chart, or vanishes entirely,
+				//       though its value at the left edge is known.
+				const before = allPts.filter(p => p.t < fromT).pop();
+				if (before && inUse(ch, line.setting, fromT - 1)) pts.unshift({ t: fromT, v: before.v, s: before.s, carried: true });
+				return { ch, key: line.key, name: line.name, setting: line.setting, points: line.points, siblings: lines.map(l => l.key),
+					race: rid, color: ch.color, dash: DASHES[(n - 1) % DASHES.length], pts, hidden: opts.hidden.has(ch.key) || opts.hidden.has(line.key) };
+			});
 		});
 		return { series, lastT, fromT };
 	}
@@ -164,6 +199,10 @@
 	// WHAT: Formats a value for the axis / tooltip in the chosen measure.
 	const fmtVal = (v, measure) => measure === 'pct' ? v.toFixed(2) + '%' : Math.round(v).toLocaleString();
 
+	// WHAT: The line under the chart listing deleted saves with Undo (deleted-saves.js), or '' without that module.
+	// WHY:  PRD-003 issue #20. Looked up when drawn, so the chart still works on a page without the module.
+	const deletedLine = tabId => root.AttDeletedSaves ? root.AttDeletedSaves.lineHtml(tabId) : '';
+
 	// WHAT: Full HTML of the History view (controls, legend, SVG); geometry is stored for the hover handler.
 	function html(model, tabId, width) {
 		const opts = getOpts(tabId);
@@ -176,13 +215,17 @@
 			`<div class="hist-controls">` +
 			seg('range', opts.range, RANGES) +
 			seg('measure', opts.measure, [['pct', 'Overall %'], ['count', 'Items collected']]) +
-			`<span class="hint">Click a ${opts.group} or a name to hide or show it. Hover the chart for exact values.</span></div>`;
+			`<span class="hint">${model.account ? '' : `Click a ${opts.group} or a name to hide or show it. `}Hover the chart for exact values; click a dot to see or delete that save.</span></div>`;
 
-		// WHAT: Empty state until there are at least two points to draw a line between.
+		// WHAT: Empty state until there are at least two points to draw a line between; with a type filter on it says that
+		//       only saves with counts per type can be shown.
+		const byTypes = !!(model.filter && model.filter.byTypes);
 		if (nPoints < 2) {
-			return `<div class="empty"><h2>Progress over time</h2><p>${chars.length
-				? `Tracking started ${esc(fmtWhen(chars[0].history[0].t))}. The graph appears after the next save (logout, <b>Save now</b>, or <code>/reload</code>).`
-				: `No history yet. It starts with the next save in game (logout, or <b>Save now</b> from the minimap button).`}</p></div>`;
+			return `<div class="empty"><h2>Progress over time</h2><p>${byTypes
+				? `A type filter is on, and ${nPoints ? 'only one save has' : 'no save has'} counts per type yet. The graph appears after two saves with this version of the addon (logout, <b>Save now</b>, or <code>/reload</code>).`
+				: chars.length
+				? `Tracking started ${esc(Model.whenText(chars[0].history[0].t))}. The graph appears after the next save (logout, <b>Save now</b>, or <code>/reload</code>).`
+				: `No history yet. It starts with the next save in game (logout, or <b>Save now</b> from the minimap button).`}</p>${deletedLine(tabId)}</div>`;
 		}
 
 		const { series, lastT, fromT } = buildSeries(model, opts);
@@ -239,21 +282,26 @@
 		//       that character.
 		// WHY:  User request: groups and individual characters both selectable, plus a select-all. A group click
 		//       shows the group if any of it is hidden, else hides it, so one click always does the visible thing.
-		const keysAttr = list => esc(JSON.stringify(list.map(s => s.key)));
+		//       Hiding a list stores the characters' own keys, so a line a character gets later stays hidden with it;
+		//       showing one clears its lines' keys as well.
+		const keysAttr = (list, show) => esc(JSON.stringify([...new Set(list.flatMap(s => (show ? [s.ch.key, s.key] : [s.ch.key])))]));
 		const chip = s => {
-			const last = s.ch.history[s.ch.history.length - 1];
+			const last = s.points[s.points.length - 1];
 			const val = opts.measure === 'pct' ? last.percent : last.progress;
-			return `<a class="chip${s.hidden ? ' off' : ''}" data-hist-toggle="${esc(s.key)}" title="${s.hidden ? 'Show' : 'Hide'} ${esc(s.ch.name)}">` +
-				swatch(s) + `${esc(s.ch.name)} <span class="v">${esc(fmtVal(val, opts.measure))}</span></a>`;
+			return `<a class="chip${s.hidden ? ' off' : ''}" data-hist-toggle="${esc(s.key)}"` +
+				(s.siblings.length > 1 ? ` data-hist-char="${esc(s.ch.key)}" data-hist-lines="${esc(JSON.stringify(s.siblings))}"` : '') +
+				` title="${s.hidden ? 'Show' : 'Hide'} ${esc(s.name)}">` +
+				swatch(s) + `${esc(s.name)} <span class="v">${esc(fmtVal(val, opts.measure))}</span></a>`;
 		};
-		const legend = `<div class="hist-legend">` +
-			`<div class="hist-all"><span class="seg"><a data-hist-show="${keysAttr(series)}">Select all</a>` +
+		// WHAT: The Account view's legend is its line(s) only. WHY: Issue #19: one account has nothing to group or select.
+		const legend = model.account ? `<div class="hist-legend"><div class="hist-race"><span class="chips">${series.map(chip).join('')}</span></div></div>` : `<div class="hist-legend">` +
+			`<div class="hist-all"><span class="seg"><a data-hist-show="${keysAttr(series, true)}">Select all</a>` +
 			`<a data-hist-hide="${keysAttr(series)}">Select none</a></span>` +
 			`<span class="by">Group by</span>${seg('group', opts.group, GROUPS)}</div>` +
 			legendGroups(series, opts.group).map(g => {
 				const allOff = g.series.every(s => s.hidden), anyOff = g.series.some(s => s.hidden);
 				return `<div class="hist-race">` +
-					`<a class="race${allOff ? ' off' : anyOff ? ' part' : ''}" ${anyOff ? 'data-hist-show' : 'data-hist-hide'}="${keysAttr(g.series)}" ` +
+					`<a class="race${allOff ? ' off' : anyOff ? ' part' : ''}" ${anyOff ? 'data-hist-show' : 'data-hist-hide'}="${keysAttr(g.series, anyOff)}" ` +
 					`title="${anyOff ? 'Show' : 'Hide'} every ${esc(g.label)}">` +
 					(g.swatch ? swatch(g.swatch) : '') + `${esc(g.label)}</a>` +
 					`<span class="chips">${g.series.map(chip).join('')}</span></div>`;
@@ -261,16 +309,22 @@
 
 		// WHAT: Geometry for the hover handler (bind) as JSON on the wrapper.
 		const geo = { x0, x1, W, left: M.left, right: M.right, top: M.top, ph, measure: opts.measure, ylo: yt.lo, yhi: yt.hi };
-		const title = opts.measure === 'pct' ? 'Overall completion (ATT %)' : 'Items collected (ATT overall)';
+		// WHAT: Under a Filter bar filter (filter.js model.filter) the lines are totals of the shown rows or the ticked types,
+		//       and say so. WHY: PRD-003 story 12: a filtered line must never be taken for ATT's own overall.
+		const total = model.filter && model.filter.byRows ? 'total of shown rows' : byTypes ? 'total of ticked types' : null;
+		const title = opts.measure === 'pct'
+			? (total ? `T${total.slice(1)} (%)` : 'Overall completion (ATT %)')
+			: `Items collected (${total || 'ATT overall'})`;
 		return `<div class="hist">` + controls +
 			`<h2 class="hist-title">${title}</h2>` + legend +
 			`<div class="hist-plot" data-geo="${esc(JSON.stringify(geo))}">` +
-			`<svg class="hist-svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(title)} over time per character">` +
+			`<svg class="hist-svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(title)} over time${model.account ? '' : ' per character'}">` +
 			grid + lines +
 			`<line class="xhair" x1="0" x2="0" y1="${M.top}" y2="${M.top + ph}" style="display:none"/>` +
 			`<g class="hover-dots"></g>` +
 			`<rect class="hit" x="${M.left}" y="${M.top}" width="${pw}" height="${ph}"/></svg>` +
-			`<div class="hist-tip"></div></div>` +
+			// WHAT: The tooltip, the clicked save's card (filled by bind) and the deleted-saves line under the plot.
+			`<div class="hist-tip"></div><div class="hist-card" style="display:none"></div></div>` + deletedLine(tabId) +
 			`<p class="hist-note">One point per save (logout, <b>Save now</b>, <code>/reload</code>). ` +
 			(opts.measure === 'pct'
 				? `The % can dip when ATT adds new things to collect — switch to <b>Items collected</b> to see pure progress.`
@@ -278,8 +332,10 @@
 	}
 
 	// WHAT: Value of a series at time t: its latest snapshot at or before t (null before its first snapshot).
+	//       Null too when the character was on another of its lines then (inUse).
 	// WHY:  Snapshots exist only at saves; between two saves the value didn't change as far as we know.
 	function valueAt(s, t) {
+		if (!inUse(s.ch, s.setting, t)) return null;
 		let found = null;
 		for (const p of s.pts) { if (p.t <= t) found = p; else break; }
 		return found;
@@ -311,7 +367,11 @@
 		const X = t => geo.left + ((t - geo.x0) / (geo.x1 - geo.x0)) * pw;
 		const Y = v => geo.top + geo.ph - ((v - geo.ylo) / (geo.yhi - geo.ylo)) * geo.ph;
 
+		const card = plot.querySelector('.hist-card');
+
 		svg.addEventListener('mousemove', ev => {
+			// WHAT: No hover tooltip while a save's card is open. WHY: It would cover the card and its button.
+			if (card && card.style.display !== 'none') return;
 			const r = svg.getBoundingClientRect();
 			const mx = ev.clientX - r.left;
 			if (mx < geo.left || mx > geo.W - geo.right || !times.length) { hide(); return; }
@@ -325,12 +385,12 @@
 			xhair.setAttribute('x1', x); xhair.setAttribute('x2', x); xhair.style.display = '';
 			dots.innerHTML = rows.map(({ s, p }) => `<circle cx="${X(p.t)}" cy="${Y(p.v)}" r="4.5" fill="${esc(s.color)}"/>`).join('');
 			// WHAT: "+N" = items gained in that save, shown only for characters that saved at exactly this moment.
-			tip.innerHTML = `<div class="d">${esc(fmtWhen(t))}</div>` + rows.map(({ s, p }) => {
+			tip.innerHTML = `<div class="d">${esc(Model.whenText(t))}</div>` + rows.map(({ s, p }) => {
 				const i = s.pts.indexOf(p);
 				const prev = i > 0 ? s.pts[i - 1] : null;
 				const gain = p.t === t && prev ? p.s.progress - prev.s.progress : null;
 				// WHAT: Same line sample as the legend (colour + dash). WHY: Same-class characters share a colour.
-				return `<div class="r">${swatch(s)}<span class="n">${esc(s.ch.name)}</span>` +
+				return `<div class="r">${swatch(s)}<span class="n">${esc(s.name)}</span>` +
 					`<span class="v">${esc(fmtVal(p.v, geo.measure))}</span>` +
 					`<span class="g">${gain ? (gain > 0 ? '+' : '') + gain : ''}</span></div>`;
 			}).join('');
@@ -340,8 +400,62 @@
 			tip.style.left = left + 'px';
 			tip.style.top = Math.max(0, ev.clientY - r.top - tip.offsetHeight / 2) + 'px';
 		});
-		svg.addEventListener('mouseleave', hide);
+		svg.addEventListener('mouseleave', () => { if (!card || card.style.display === 'none') hide(); });
 		function hide() { xhair.style.display = 'none'; dots.innerHTML = ''; tip.style.display = 'none'; }
+
+		// WHAT: Click on a dot: a card with that save's date and numbers, its change from the character's previous save,
+		//       and Delete this save (handled by deleted-saves.js through the page's click handler). A click away from
+		//       every dot, or on ×, closes it.
+		// WHY:  PRD-003 stories 38-39: the player checks a save's numbers, then can remove it from the dashboard.
+		//       The nearest real save within a few pixels is picked in both directions, since many lines' dots sit at
+		//       the same moment; carried-in left-edge points are not saves, so they can't be picked.
+		if (!card) return;
+		const PICK_PX = 10;
+		function closeCard() { card.style.display = 'none'; card.innerHTML = ''; hide(); }
+		card.addEventListener('click', ev => { if (ev.target.closest('.hc-close')) closeCard(); });
+		svg.addEventListener('click', ev => {
+			const r = svg.getBoundingClientRect();
+			const mx = ev.clientX - r.left, my = ev.clientY - r.top;
+			let best = null;
+			for (const s of visible) {
+				for (const p of s.pts) {
+					if (p.carried) continue;
+					const d = Math.hypot(X(p.t) - mx, Y(p.v) - my);
+					if (d <= PICK_PX && (!best || d < best.d)) best = { s, p, d };
+				}
+			}
+			if (!best) { closeCard(); return; }
+			const { s, p } = best;
+			// WHAT: The previous save on the same line (not only in the range), for the change shown.
+			const hist = s.points, i = hist.indexOf(p.s), prev = i > 0 ? hist[i - 1] : null;
+			const signed = n => (n > 0 ? '+' : n < 0 ? '-' : '') + Math.abs(n).toLocaleString();
+			// WHAT: What the Delete button hands to deleted-saves.js: the save's id plus its name and numbers for the list.
+			// WHAT: Under a Filter bar filter (filter.js) a point's numbers are filtered; `att` holds the save's own.
+			// WHY:  The deleted-saves list names a save by ATT's numbers, which don't change with the filter.
+			const own = p.s.att || p.s;
+			const entry = { key: s.ch.key, id: String(p.s.id), name: s.ch.name, p: own.progress, total: own.total, t: p.s.t };
+			card.innerHTML =
+				`<div class="hc-head">${swatch(s)}<span class="n">${esc(s.name)}</span><button class="hc-close" title="Close">×</button></div>` +
+				`<div class="d">${esc(Model.whenText(p.s.t))}</div>` +
+				`<div class="r"><span>Items collected</span><span class="v">${esc(p.s.progress.toLocaleString())} / ${esc(p.s.total.toLocaleString())}</span></div>` +
+				`<div class="r"><span>Overall</span><span class="v">${esc(p.s.percent.toFixed(2))}%</span></div>` +
+				// WHAT: The save's own ATT numbers when the lines above are filtered (filter.js `att`).
+				(p.s.att ? `<div class="r"><span>ATT overall</span><span class="v">${esc(p.s.att.progress.toLocaleString())} / ${esc(p.s.att.total.toLocaleString())}</span></div>` : '') +
+				(prev ? `<div class="r"><span>Since the save before</span><span class="v">${esc(signed(p.s.progress - prev.progress))} collected, ` +
+					`${esc(signed(p.s.total - prev.total))} total</span></div>` : `<div class="r"><span>First save</span><span></span></div>`) +
+				// WHAT: The ATT settings the save recorded. WHY: Says why it is on a line of its own (issue #18).
+				(p.s.settings ? `<div class="r"><span>ATT settings</span><span class="v">${esc([p.s.settings.mode, p.s.settings.exp].filter(Boolean).join(', '))}</span></div>` : '') +
+				(p.s.attVersion ? `<div class="r"><span>ATT version</span><span class="v">${esc(p.s.attVersion)}</span></div>` : '') +
+				`<button class="hc-del" data-ds-del="${esc(JSON.stringify(entry))}">Delete this save</button>` +
+				`<p class="hc-note">Hides it on this dashboard only; the game's saved file keeps every save. Undo under the chart.</p>`;
+			// WHAT: Ring the picked dot and hide the hover tooltip; place the card beside the dot, flipped near the edge.
+			hide();
+			dots.innerHTML = `<circle cx="${X(p.t)}" cy="${Y(p.v)}" r="5.5" fill="${esc(s.color)}"/>`;
+			card.style.display = 'block';
+			const x = X(p.t), y = Y(p.v);
+			card.style.left = (x + 14 + card.offsetWidth > geo.W ? x - 14 - card.offsetWidth : x + 14) + 'px';
+			card.style.top = Math.max(0, Math.min(y - card.offsetHeight / 2, geo.top + geo.ph - card.offsetHeight)) + 'px';
+		});
 	}
 
 	// WHAT: Handles a click inside the History view (range/measure/group switches, legend toggles).
@@ -354,7 +468,9 @@
 		if (a.dataset.histMeasure) o.measure = a.dataset.histMeasure;
 		if (a.dataset.histGroup) o.group = a.dataset.histGroup;
 		if (a.dataset.histToggle) {
-			const k = a.dataset.histToggle;
+			const k = a.dataset.histToggle, whole = a.dataset.histChar;
+			// WHAT: A character hidden as a whole becomes "each of its lines hidden" first. WHY: Then one line can be shown alone.
+			if (whole && o.hidden.delete(whole)) for (const line of JSON.parse(a.dataset.histLines)) o.hidden.add(line);
 			if (o.hidden.has(k)) o.hidden.delete(k); else o.hidden.add(k);
 		}
 		// WHAT: Show or hide a list of characters at once (a legend row, or everyone for Select all / Select none).
@@ -364,5 +480,7 @@
 		return true;
 	}
 
-	root.AttHistory = { html, bind, handleClick };
+	// WHAT: model.js (settingsKey) is the page's global; in node it is loaded here. WHY: Tests load only this file.
+	if (typeof module !== 'undefined' && module.exports && !root.AttModel) root.AttModel = require('./model.js');
+	root.AttHistory = { html, bind, handleClick, _t: { linesOf, buildSeries, valueAt } };
 })(typeof window !== 'undefined' ? window : globalThis);

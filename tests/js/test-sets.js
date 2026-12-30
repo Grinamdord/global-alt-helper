@@ -122,6 +122,52 @@ check('same look counted once', neo && neo.total === 6 && neo.pieces.filter(p =>
 check('collected copy kept', neo && neo.pieces.find(p => p.n === "Neophyte's Boots").k === 2 && neo.collected === 2, neo && neo.collected);
 check('race versions stay', neo && neo.pieces.filter(p => p.n === "Neophyte's Robe").length === 3);
 
+// 5g. Bonus sets sharing a name are told apart (issue #21).
+// WHAT: `ids` builds a database with chosen item numbers: [[id, item], ...]. WHY: Old/new is judged by item number.
+const ids = pairs => Object.fromEntries(pairs);
+// WHAT: One bonus set: a piece per body slot (`looks` per slot), item numbers counting up from `start`, head collected.
+// WHY:  Four body slots are enough for a style split, and one collected piece shows whether labels disturb the counts.
+const body = ['HEAD', 'SHOULDER', 'CHEST', 'HAND'];
+const make = (setID, start, name, looks = 1) => body.flatMap((e, i) => Array.from({ length: looks },
+	(_, l) => [start + i * looks + l, it(name(e), e, { set: setID, ap: setID * 1000 + l * 100 + i, k: i === 0 ? 2 : 0 })]));
+const namesOf = list => list.map(s => s.name).sort();
+
+// WHAT: Original + re-issue with two styles; a set with a unique name beside them.
+sets = S.buildSets(ids([...make(1675, 226945, e => 'Virtuous ' + e, 2), ...make(514, 22078, e => 'Virtuous ' + e), ...make(9, 100, e => 'Lone ' + e)]));
+check('original / newer version, with styles', JSON.stringify(namesOf(sets)) === JSON.stringify(['Lone', 'Virtuous (newer version, style 1 of 2)',
+	'Virtuous (newer version, style 2 of 2)', 'Virtuous (original)']), namesOf(sets));
+check('original = lower item numbers', find(sets, 'Virtuous (original)') && find(sets, 'Virtuous (original)').setID === 514);
+check('labels leave counts alone', sets.every(s => s.collected === 1 && s.total === 4), sets.map(s => [s.name, s.collected, s.total]));
+
+// WHAT: Premier sets: each piece has its own rank title; the head piece's rank and the material name the set.
+const RANK = { HEAD: "Warlord's", SHOULDER: "General's", CHEST: "Warlord's", HAND: "Champion's" };
+const RANK_A = { HEAD: "Field Marshal's", SHOULDER: "Marshal's", CHEST: "Field Marshal's", HAND: "Lieutenant Commander's" };
+sets = S.buildSets(ids([...make(391, 1000, e => `Premier ${RANK[e]} Felweave ${e}`), ...make(388, 2000, e => `Premier ${RANK_A[e]} Silk ${e}`)]));
+check('Premier named by rank and material', JSON.stringify(namesOf(sets)) === JSON.stringify(["Premier Field Marshal's Silk", "Premier Warlord's Felweave"]), namesOf(sets));
+
+// WHAT: Overlapping item numbers -> numbered by set number, whatever order the items come in.
+const mixed = [...make(2107, 5002, e => 'Justice B' + e), ...make(2106, 5000, e => 'Justice A' + e).map(([id, x]) => [id * 10, x]), ...make(2108, 5004, e => 'Justice C' + e).map(([id, x]) => [id * 10 + 1, x])];
+const numbered = db0 => Object.fromEntries(S.buildSets(db0).map(s => [s.setID, s.name]));
+const want = { 2106: 'Justice (set 1 of 3)', 2107: 'Justice (set 2 of 3)', 2108: 'Justice (set 3 of 3)' };
+check('numbered by set number', JSON.stringify(numbered(ids(mixed))) === JSON.stringify(want), numbered(ids(mixed)));
+// WHAT: Two sets made together ("<piece> of Conviction", interleaved numbers) are numbered, not old/new.
+sets = S.buildSets(ids([...make(2105, 700, e => e + ' of Conviction').map(([id, x]) => [id * 2, x]), ...make(2104, 700, e => e + 'S of Conviction').map(([id, x]) => [id * 2 + 1, x])]));
+check('overlapping pair is numbered', find(sets, 'Conviction (set 1 of 2)') && find(sets, 'Conviction (set 1 of 2)').setID === 2104, namesOf(sets));
+
+// WHAT: The real item database (run-all.js --real): no two bonus-set cards share a name, in either counting mode.
+const saved = require('./real-data.js')();
+if (saved && saved.itemDB && saved.itemDB.items) {
+	for (const mode of ['items', 'looks']) {
+		S.setMode(mode);
+		const cards = S.buildSets(saved.itemDB.items).filter(s => s.bonus);
+		const seen = new Set(), dup = cards.filter(s => seen.size === seen.add(s.name).size).map(s => s.name);
+		check(`real: bonus-set names are unique (${mode})`, dup.length === 0, dup);
+		const premier = cards.filter(s => /^Premier (Warlord's|Field Marshal's) \S+$/.test(s.name));
+		check(`real: 30 Premier rank sets (${mode})`, premier.length === 30, premier.length);
+	}
+	S.setMode('looks');
+}
+
 // 6. forClass: own armour type or no armour type.
 check('forClass', S.forClass({ armor: 3 }, 'HUNTER') && !S.forClass({ armor: 1 }, 'HUNTER') && S.forClass({ armor: null }, 'MAGE'));
 

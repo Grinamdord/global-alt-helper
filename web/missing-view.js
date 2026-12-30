@@ -14,6 +14,10 @@
 	'use strict';
 
 	const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+	// WHAT: thing-types.js (ATT's Thing type of a key): required in node, the page's global in the browser.
+	const ThingTypes = (typeof module !== 'undefined' && module.exports) ? require('./thing-types.js') : root.AttThingTypes;
+	// WHAT: model.js, for the record section of each row kind.
+	const Model = (typeof module !== 'undefined' && module.exports) ? require('./model.js') : root.AttModel;
 	const QCOLORS = ['#9d9d9d', '#ffffff', '#1eff00', '#4a9eff', '#b35cff', '#ff8000'];
 
 	// WHAT: Thing types by key code (MissingList.lua KEY_CODES): label and a short badge.
@@ -140,6 +144,13 @@
 		return { list: kept, hidden: list.length - kept.length };
 	}
 
+	// WHAT: The list without things of the Filter bar's unticked Thing types. None unticked (or no list): unchanged.
+	// WHY:  PRD-003 story 22: the panel shows only the kinds of things the player is hunting.
+	function hideTypes(list, offTypes) {
+		if (!list || !offTypes || !offTypes.length) return list;
+		return list.filter(x => !offTypes.includes(ThingTypes.typeOf(x.k)));
+	}
+
 	// WHAT: The row's estimated gain ('z:<id>' etc. in est.rows), 0 without an estimable estimate.
 	// WHY:  Same rule as model.js estCell, so the panel's "progress / total" matches the Table cell that was clicked.
 	function rowGain(est, kind, id) {
@@ -162,37 +173,53 @@
 	// Panel
 	// ---------------------------------------------------------------------------------------------
 
-	const st = { open: false, ci: null, kind: null, id: null, label: '', model: null, find: '', sig: null, shut: new Set() };
+	// WHAT: The open box: `key` = its character. WHY: Not its column number: columns move when a character is forgotten,
+	//       ignored or new, and the panel would silently show another character's list.
+	const st = { open: false, key: null, kind: null, id: null, label: '', model: null, find: '', sig: null, shut: new Set() };
 	const panel = () => document.getElementById('misspanel');
 
 	// WHAT: The open box's character and numbers from the newest model (null if the character is gone).
 	function current() {
-		const ch = st.model && st.model.chars[st.ci];
+		const ch = st.model && st.model.chars.find(c => c.key === st.key);
 		if (!ch) return null;
-		const rec = st.kind === 'z' ? (ch.raw.zones || {})[st.id] : st.kind === 'i' ? (ch.raw.instances || {})[st.id] : (ch.raw.professions || {})[st.id];
+		const rec = (ch.raw[Model.ROW_FIELDS[st.kind]] || {})[st.id];
 		return { ch, rec };
 	}
 
+	// WHAT: The Thing types unticked on the tab's Filter bar (filter.js keeps the filter on the model), or [].
+	const offTypes = () => (st.model && st.model.filter && st.model.filter.filter.offTypes) || [];
+
 	// WHAT: What the open box shows: the saved list minus things collected since the save (hideCollected), how many were
-	//       hidden, and the row's progress with the estimated gain added (null without a row record).
+	//       hidden, `all` = that list's length before the type filter (hideTypes), the row's progress with the estimated
+	//       gain added (null without a row record), and `sum` = { progress, total, gain } for the summary line: the ticked
+	//       types' numbers under a type filter (filter.js ch.typed), else the row's own.
 	// WHY:  One step feeds both the summary line (draw) and the list (bodyHtml), so their counts always agree.
 	function shown(cur) {
 		const { ch, rec } = cur;
 		const M = st.model.missing || {};
 		const saved = listFor(ch.raw, st.kind, st.id, ch.raw._heads || M.heads, zoneChildren(st.model.chars));
-		const { list, hidden } = hideCollected(saved, ch.estimate);
+		const { list: full, hidden } = hideCollected(saved, ch.estimate);
+		const list = hideTypes(full, offTypes());
 		const gain = rowGain(ch.estimate, st.kind, st.id);
 		// WHAT: Saved progress plus the row's gain; the saved number as it is when there's no gain.
 		// WHY:  Same number as the clicked Table cell (model.js estCell adds the gain the same way), and a row without an
 		//       estimate reads exactly as before this change.
 		const progress = rec ? (gain > 0 ? (rec.progress || 0) + gain : rec.progress) : null;
-		return { list, hidden, gain, progress };
+		// WHAT: The summary's numbers. WHY: PRD-003 story 4: the panel shows the same number as the clicked cell, while
+		//       `progress` stays ATT's for every type, which bodyHtml compares with the whole list.
+		let sum = rec ? { progress, total: rec.total, gain } : null;
+		const typed = rec && ch.typed && (ch.typed.raw[Model.ROW_FIELDS[st.kind]] || {})[st.id];
+		if (typed) {
+			const typedGain = rowGain(ch.typed.est, st.kind, st.id);
+			sum = { progress: typed.progress + typedGain, total: typed.total, gain: typedGain };
+		}
+		return { list, all: full ? full.length : 0, hidden, gain, progress, sum };
 	}
 
 	function bodyHtml(cur) {
 		const { ch, rec } = cur;
 		const M = st.model.missing || {};
-		const { list, progress } = shown(cur);
+		const { list, all, progress } = shown(cur);
 		if (!list) {
 			return `<p class="hp-empty">No list saved for ${esc(ch.name)} yet. Log this character in and out once with the ` +
 				`updated addon (after a full game restart: the update adds a new addon file).</p>`;
@@ -206,10 +233,13 @@
 		const rows = list.map(x => Object.assign({ heading: x.heading }, thingInfo(x.k, M.names, items, itemNames)))
 			.filter(x => !q || x.name.toLowerCase().includes(q) || x.heading.toLowerCase().includes(q) || x.type.toLowerCase().includes(q));
 		// WHAT: List length vs ATT's count. WHY: They match when the list is complete; a gap (e.g. ATT counting a cost)
-		//       is said plainly instead of silently.
-		const gap = missing != null && list.length !== missing
-			? `<p class="hp-hint">ATT counts ${missing} missing here; ${list.length} ${list.length === 1 ? 'is' : 'are'} listed${list.length < missing ? ' (the rest ATT counts without a name, e.g. costs)' : ''}.</p>`
+		//       is said plainly instead of silently. `all`, not the shown length: things hidden by the type filter are listed
+		//       in the save, so they are no gap.
+		const gap = missing != null && all !== missing
+			? `<p class="hp-hint">ATT counts ${missing} missing here; ${all} ${all === 1 ? 'is' : 'are'} listed${all < missing ? ' (the rest ATT counts without a name, e.g. costs)' : ''}.</p>`
 			: '';
+		// WHAT: Everything missing here is of unticked types. WHY: "Nothing missing here" would be wrong.
+		if (!list.length && all) return gap + `<p class="hp-empty">Nothing of the ticked types is missing here (${all} of other types hidden).</p>`;
 		if (!list.length) return gap + `<p class="hp-empty">Nothing missing here. 🎉</p>`;
 		const groups = groupByHeading(rows).map(g =>
 			`<details class="ms-group"${st.shut.has(g.heading) ? '' : ' open'} data-miss-head="${esc(g.heading)}"><summary>${esc(g.heading)} <span class="ms-n">${g.things.length}</span></summary><ul>` +
@@ -236,23 +266,27 @@
 		// WHAT: "≈" before an estimated progress, and a note with how many things were left out as collected since the save.
 		// WHY:  PRD-001 stories 2 and 9: an estimate must look like one, and the player sees why the list is shorter than
 		//       the character's own saved list. Rows without an estimate read exactly as before.
-		const est = view.gain > 0 ? '≈' : '';
+		const est = view.sum && view.sum.gain > 0 ? '≈' : '';
 		const left = view.hidden > 0
 			? ` ${view.hidden} ${view.hidden === 1 ? 'thing' : 'things'} collected by other characters since its last save ${view.hidden === 1 ? 'is' : 'are'} left out.`
 			: '';
-		el.querySelector('.hp-sum').textContent = `${listed} missing, as ATT lists them${cur.rec ? ` (${est}${view.progress} / ${cur.rec.total} collected)` : ''}. ` +
-			`Updated when this character logs out.${left}`;
+		// WHAT: "12 of 40 missing shown" while the type filter hides something, else "40 missing".
+		// WHY:  A shorter list must say it is filtered; without counts per type the collected numbers say they are of all types.
+		const count = listed < view.all ? `${listed} of ${view.all} missing shown (type filter)` : `${listed} missing`;
+		el.querySelector('.hp-sum').textContent = `${count}, as ATT lists them${cur.rec ? ` (${est}${view.sum.progress} / ${view.sum.total} collected${cur.ch.noTypes ? ', all types' : ''})` : ''}. ` +
+			`${cur.ch.account ? "Updated at each logout in ATT's Account Mode." : 'Updated when this character logs out.'}${left}`;
 		el.querySelector('.ms-find').value = st.find;
 		el.querySelector('.ms-body').innerHTML = bodyHtml(cur);
 	}
 
-	// WHAT: Opens the panel for one box (closing the hunting panel, which uses the same space).
+	// WHAT: Opens the panel for one box, `ci` = its column in `model` (closing the hunting panel, which uses the same space).
 	function open(ci, kind, id, label, model) {
 		const el = panel();
 		if (!el) return;
 		if (root.AttHuntView) root.AttHuntView.close();
-		const same = st.open && st.ci === ci && st.kind === kind && st.id === String(id);
-		Object.assign(st, { open: true, ci, kind, id: String(id), label: label || '', model });
+		const key = (model.chars[ci] || {}).key;
+		const same = st.open && st.key === key && st.kind === kind && st.id === String(id);
+		Object.assign(st, { open: true, key, kind, id: String(id), label: label || '', model });
 		if (!same) { st.find = ''; st.shut = new Set(); el.innerHTML = ''; }
 		el.hidden = false;
 		document.body.classList.add('hunt-open');
@@ -276,13 +310,19 @@
 	function sync(model, onTable) {
 		if (!st.open) return;
 		if (!onTable || !model) { close(); return; }
+		// WHAT: Close when the Filter bar now hides the open box's row (filter.js model.rowShown).
+		// WHY:  PRD-003 story 4: the panel never shows a row the Table and its numbers leave out.
+		if (model.rowShown && !model.rowShown(st.kind, st.id)) { close(); return; }
 		st.model = model;
 		const cur = current();
+		// WHAT: Close when the character is no longer shown (forgotten, ignored, another game tab, Solo / Account).
+		if (!cur) { close(); return; }
 		// WHAT: The redraw signature also holds the row's estimated gain and the collected keys.
-		// WHY:  A new account-wide log entry changes what's hidden without a new save of this character.
-		const est = cur && cur.ch.estimate;
-		const sig = cur ? JSON.stringify([(cur.ch.raw.missing || {})[st.kind] && cur.ch.raw.missing[st.kind][st.id], cur.rec && cur.rec.progress, cur.ch.raw.lastUpdated,
-			rowGain(est, st.kind, st.id), est && est.estimable ? est.collectedKeys : null]) : null;
+		// WHY:  A new account-wide log entry changes what's hidden without a new save of this character; so does ticking a
+		//       Thing type on the Filter bar.
+		const est = cur.ch.estimate;
+		const sig = JSON.stringify([(cur.ch.raw.missing || {})[st.kind] && cur.ch.raw.missing[st.kind][st.id], cur.rec && cur.rec.progress, cur.ch.raw.lastUpdated,
+			rowGain(est, st.kind, st.id), est && est.estimable ? est.collectedKeys : null, offTypes()]);
 		if (sig === st.sig) return;
 		st.sig = sig;
 		draw();
@@ -319,7 +359,7 @@
 	if (typeof window !== 'undefined') window.addEventListener('resize', place);
 	// WHAT: decode / canonicalKey / LIST_KINDS are public, not test-only.
 	// WHY:  accuracy.js must treat old and new key spellings exactly as the panel does (one OLD_CODES table).
-	const api = { cellAttrs, open, close, isOpen, sync, handleClick, handleToggle, handleInput, decode, canonicalKey, LIST_KINDS, _t: { decode, zoneChildren, listFor, thingInfo, groupByHeading, canonicalKey, keySpellings, hideCollected, rowGain } };
+	const api = { cellAttrs, open, close, isOpen, sync, handleClick, handleToggle, handleInput, decode, canonicalKey, LIST_KINDS, _t: { decode, zoneChildren, listFor, thingInfo, groupByHeading, canonicalKey, keySpellings, hideCollected, hideTypes, rowGain } };
 	root.AttMissView = api;
 	if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

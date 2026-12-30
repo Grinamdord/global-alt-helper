@@ -831,5 +831,7 @@ frame:SetScript("OnEvent", function(_, event, id, success)
 		-- WHAT: The game's shared-look answers during this logout refresh (see listStats) and how many items the item
 		--       database marked instead. WHY: Issue #8: shows in /gah timings whether the lists come back empty at logout.
 		if db and ok and type(stats) == "table" then db.perf = db.perf or {}; db.perf.sharedLooks = stats end
+		-- WHAT: The item refresh is done: the size check may pack the items now (SaveGuard.lua, issue #22).
+		if ns.SaveGuardDone then ns.SaveGuardDone("items") end
 	end
 end)

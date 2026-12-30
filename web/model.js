@@ -29,6 +29,15 @@
 	};
 	const FACTION_ORDER = ['Alliance', 'Horde'];
 
+	// WHAT: Shorter display names for some races, keyed by the name the game saves.
+	// WHY:  User request: "High Order Skyborne" is just "Skyborne" in the dashboard. Renamed here, not in the addon,
+	//       so characters saved earlier get the short name too.
+	const RACE_LABELS = { 'High Order Skyborne': 'Skyborne' };
+
+	// WHAT: The race name to show for a saved or model character.
+	// WHY:  One place for the fallbacks and renames; the Crafting page reads saved characters, not model ones.
+	const raceLabel = c => RACE_LABELS[c.raceName] || c.raceName || c.race || 'Unknown';
+
 	// WHAT: Fallback class colours (RRGGBB) for exports made before the addon saved classColor.
 	// WHY:  New exports carry the in-game colour; these are WoW's standard RAID_CLASS_COLORS values.
 	const CLASS_COLORS = {
@@ -71,6 +80,21 @@
 		return Math.floor(Math.min(1, progress / total) * 10000 + 1e-7) / 100;
 	}
 
+	// WHAT: A save's date and time of day as text, in the computer's own format; `t` in ms.
+	// WHY:  The History chart, its cards and the deleted-saves list must show one save the same way.
+	const whenText = t => new Date(t).toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+
+	// WHAT: The saved record's section for each row kind ('z:1' = zone 1...).
+	const ROW_FIELDS = { z: 'zones', i: 'instances', p: 'professions' };
+
+	// WHAT: From [id, zone record] pairs, a test (id, record) => is this a top-level zone with no zones under it?
+	// WHY:  ATT files some zones where continents go (Zephras Isle, Nazjatar, Arcantina). The Table and the Filter bar
+	//       (filter.js) must agree on which these are, or a filtered total stops matching the shown rows.
+	function loneZones(pairs) {
+		const withZones = new Set([...pairs].filter(([, z]) => z.level === 'zone').map(([, z]) => String(z.continentID)));
+		return (id, z) => z.level === 'continent' && !withZones.has(String(id));
+	}
+
 	// WHAT: A cell value { progress, total, percent } or null when there's nothing collectible.
 	// WHY:  null renders as "—" (not applicable), which is different from 0%.
 	function cell(progress, total) {
@@ -82,16 +106,25 @@
 	//       the summed saved progress and gain) when any part is.
 	// WHY:  Group subtotals and "all characters" totals are weighted by size, not averages of percentages. A sum that
 	//       includes an estimate is itself an estimate and must look like one (PRD-001 story 2).
+	//       Cells without counts per type (noTypesCell) add nothing; `skipped` says how many there were, and a sum of
+	//       nothing else is itself one. WHY: PRD-003 story 24: a sum must not pass for complete, nor "unknown" for "nothing".
 	function sumCells(cells) {
-		let p = 0, t = 0, gain = 0, est = false;
+		let p = 0, t = 0, gain = 0, est = false, skipped = 0;
 		for (const c of cells) if (c) {
+			if (c.noTypes) { skipped++; continue; }
 			p += c.progress; t += c.total;
 			if (c.est) { est = true; gain += c.est.gain; }
 		}
 		const out = cell(p, t);
-		if (out && est) out.est = { saved: p - gain, gain };
+		if (!out) return skipped ? noTypesCell() : null;
+		if (est) out.est = { saved: p - gain, gain };
+		if (skipped) out.skipped = skipped;
 		return out;
 	}
+
+	// WHAT: The cell of a character whose save has no counts per type, while a type filter is on (filter.js).
+	// WHY:  Not null: null means "nothing to collect" and is drawn as done. This one is unknown until its next login.
+	const noTypesCell = () => ({ noTypes: true, progress: 0, total: 0, percent: null });
 
 	// WHAT: A cell with this character's estimated gain for the row added (rowKey 'z:<mapID>', 'i:<instanceID>',
 	//       'p:<skillID>'); marked `est = { saved, gain, kinds }` when there is a gain. Totals are never changed.
@@ -107,6 +140,31 @@
 	// Characters / columns
 	// ------------------------------------------------------------------------------------------------
 
+	// WHAT: ATT's expansion filters by the names the addon saves (`x`, GlobalAltHelper.lua EXPANSION_FILTERS), oldest first.
+	// WHY:  The Last Titan is left out: ATT itself skips it when it checks whether a filter is on, and it has no content yet.
+	const EXPANSION_FILTERS = {
+		Classic: 'Classic', TBC: 'The Burning Crusade', Wrath: 'Wrath of the Lich King', Cata: 'Cataclysm', MoP: 'Mists of Pandaria',
+		WoD: 'Warlords of Draenor', Legion: 'Legion', BfA: 'Battle for Azeroth', SL: 'Shadowlands', DF: 'Dragonflight', TWW: 'The War Within', MID: 'Midnight',
+	};
+
+	// WHAT: The ATT settings a save was made with: { mode, exp, key } or null when the save doesn't say. mode = ATT's
+	//       mode label without colour codes, exp = "Midnight only", "all but Legion", "all expansions"..., key = equal for
+	//       saves that may share a line.
+	// WHY:  Issue #18: numbers counted with other settings must never be joined. The key leaves digits out: with ATT's
+	//       level filter on, the label starts with the character's level, and every level-up would start a new line.
+	function settingsOf(save) {
+		if (typeof save.m !== 'string' && typeof save.x !== 'string') return null;
+		const mode = (save.m || '').replace(/\|c[0-9a-f]{8}|\|r/gi, '').trim();
+		const all = Object.keys(EXPANSION_FILTERS);
+		const on = typeof save.x !== 'string' ? null : save.x === 'all' ? all : all.filter(k => save.x.split(',').includes(k));
+		const off = on && all.filter(k => !on.includes(k));
+		const names = list => list.map(k => EXPANSION_FILTERS[k]).join(', ');
+		// WHAT: Up to three names in full, on or off; in between the short names. WHY: Always says exactly which set it is.
+		const exp = !on ? 'unknown expansions' : !off.length ? 'all expansions' : !on.length ? 'no expansions'
+			: on.length <= 3 ? names(on) + ' only' : off.length <= 3 ? 'all but ' + names(off) : on.join(', ');
+		return { mode, exp, key: mode.replace(/\d+/g, '') + '|' + (on ? on.join(',') : '?') };
+	}
+
 	// WHAT: Turns the addon's snapshot list into [{ t: ms timestamp, progress, total, percent }], oldest first.
 	// WHY:  The addon appends a snapshot at every save (GlobalAltHelper.lua RecordHistory).
 	//       `ts` is the save time; very early test files had only `d` (a local date), read as local midnight. A parse of
@@ -117,21 +175,44 @@
 			.filter(s => s && typeof s.t === 'number' && (typeof s.ts === 'number' || typeof s.d === 'string'))
 			.map(s => {
 				const t = typeof s.ts === 'number' ? s.ts * 1000 : new Date(s.d + 'T00:00:00').getTime();
-				const point = { t, progress: s.p || 0, total: s.t, percent: percent(s.p || 0, s.t) };
+				// WHAT: `id` = the save's own key: its `ts`, or `d` on very early saves (the key merge.js uses).
+				// WHY:  PRD-003 issue #20: a save clicked on the History chart is deleted by this id (deleted-saves.js).
+				const point = { t, id: typeof s.ts === 'number' ? String(s.ts) : s.d, progress: s.p || 0, total: s.t, percent: percent(s.p || 0, s.t) };
 				// WHAT: The ATT version the addon recorded on this snapshot (`v`), only on snapshots where it changed.
 				// WHY:  PRD-002: measuring an ATT update's size needs the snapshots on each side of a version change.
 				//       Named attVersion here because the History chart already uses `v` for its plotted values.
 				if (typeof s.v === 'string') point.attVersion = s.v;
+				// WHAT: The rows saved with this snapshot (z/i/p: every row on the first save, the changed ones after).
+				// WHY:  PRD-003: the Filter bar (filter.js) rebuilds each save's rows to filter History's overall lines.
+				if (s.rows) point.rows = s.rows;
+				// WHAT: The counts per type saved with it (`k`: all of them on the first such save, the changed ones after),
+				//       and the ATT settings it was made with. WHY: Issue #18: the type filter and the separate lines.
+				if (s.k) point.counts = s.k;
+				const settings = settingsOf(s);
+				if (settings) point.settings = settings;
 				return point;
 			})
 			.sort((a, b) => a.t - b.t);
 	}
 
+	// WHAT: A save's settings key, null when it recorded none (saved before issue #18).
+	const settingsKey = pt => (pt.settings ? pt.settings.key : null);
+
+	// WHAT: The saves the hover card compares: those with the newest save's settings, plus those that recorded none.
+	// WHY:  User, 2026-12-29: progress keeps counting across the older saves, but two saves known to have different
+	//       settings are never mixed (14,700 against 81,000 things is no progress).
+	const comparable = hist => {
+		const key = hist.length ? settingsKey(hist[hist.length - 1]) : null;
+		return hist.filter(pt => settingsKey(pt) === key || settingsKey(pt) === null);
+	};
+
 	// WHAT: Collected-item gains: last session (since the previous snapshot), last 7 / 30 days, since tracking began.
 	// WHY:  Counts (not % points) are the honest measure: ATT adding content raises the total and lowers the %, even on a
 	//       day the character collected things. The baseline for "last N days" is the newest snapshot at least N days
 	//       older than the latest one; if none is that old, `partial` is set (the window isn't covered yet).
-	function trendOf(hist) {
+	//       `hist` in the result = the saves compared, for the card's small chart.
+	function trendOf(history) {
+		const hist = comparable(history);
 		if (!hist.length) return null;
 		const last = hist[hist.length - 1];
 		const since = days => {
@@ -144,7 +225,7 @@
 		};
 		const prev = hist.length > 1 ? hist[hist.length - 2] : null;
 		return {
-			first: hist[0], last, points: hist.length,
+			hist, first: hist[0], last, points: hist.length,
 			session: prev ? { gain: last.progress - prev.progress, from: prev } : null,
 			week: since(7), month: since(30), all: since(Infinity),
 		};
@@ -313,7 +394,7 @@
 			classFile: c.classFile || '',
 			color: '#' + (c.classColor || CLASS_COLORS[c.classFile] || 'cccccc'),
 			race: c.race || 'Unknown',
-			raceName: c.raceName || c.race || 'Unknown',
+			raceName: raceLabel(c),
 			faction: c.faction || 'Neutral',
 			level: c.level,
 			lastUpdated: c.lastUpdated,
@@ -328,6 +409,32 @@
 		};
 	}
 
+	// WHAT: The Account column's key, name and colour (ATT's own colour for Account Mode).
+	// WHY:  Issue #19. The key can't be a character's: those are always "Name-Realm".
+	const ACCOUNT = { key: '*account*', name: 'Account', color: '#00ccff' };
+
+	// WHAT: The export data as the Account view reads it: `accountView` = the account's record (GlobalAltHelper.lua
+	//       WriteAccount) and its History under ACCOUNT.key; null when no Account Mode logout has been saved.
+	// WHY:  buildModel, the deleted saves and the Filter bar then work on the account exactly as on a character. The
+	//       characters stay in the data for the pages that aren't about collection numbers.
+	function accountData(data) {
+		const a = data && data.account;
+		if (!a || !a.record || !a.record.global) return null;
+		return Object.assign({}, data, { accountView: a.record, history: { [ACCOUNT.key]: a.history || [] } });
+	}
+
+	// WHAT: The Account view's one column. No estimate, "needs a login" mark or race: `account` tells the page to leave
+	//       a character's details out.
+	// WHY:  PRD-003 story 31: an account count is one number. An estimate adds what *other* characters collected since an
+	//       alt's save, which means nothing for the whole account.
+	function accountColumn(data) {
+		const ch = Object.assign(makeCharacter(ACCOUNT.key, data.accountView),
+			{ account: true, name: ACCOUNT.name, color: ACCOUNT.color, className: '', race: ACCOUNT.name, raceName: ACCOUNT.name, attRanks: null, stale: null, estimate: null });
+		ch.history = historyOf((data.history || {})[ch.key]);
+		ch.trend = trendOf(ch.history);
+		return { chars: [ch], groups: [{ faction: ch.faction, race: ch.race, raceName: ch.raceName, chars: [ch] }] };
+	}
+
 	// WHAT: Sort key for a race within its faction.
 	function raceRank(faction, race) {
 		const list = RACE_ORDER[faction] || [];
@@ -339,6 +446,7 @@
 	// WHY:  Order = faction (Alliance, Horde, others) → race → class name → character name, so each class sits in the
 	//       same relative position across race groups (user request).
 	function buildColumns(data) {
+		if (data.accountView) return accountColumn(data);
 		// WHAT: Skip characters on the addon's ignore list (/gah ignore).
 		// WHY:  The addon keeps their entry (un-ignoring restores it; their gold still counts, see hiddenGold) but hides it.
 		const ignored = data.ignored || {};
@@ -451,12 +559,15 @@
 
 	// WHAT: Zones grouped by the expansion they were added in; group header = sum of the group's zones.
 	// WHY:  Retail users think in expansions. Continent rows are left out here (their zones are listed instead) so the
-	//       sum isn't double counted; sub-zones are left out of the sum because their zone already includes them.
+	//       sum isn't double counted, except a top-level zone with no zones under it (Nazjatar, Arcantina): nothing else
+	//       stands for it, so leaving it out dropped it from the table and from its expansion's sum. Sub-zones are
+	//       left out of the sum because their zone already includes them.
 	function buildZonesByExpansion(chars, meta, sorter) {
 		const byId = id => ch => { const z = (ch.raw.zones || {})[id]; return z ? estCell(ch, 'z:' + id, z.progress, z.total) : null; };
 		const buckets = new Map();
+		const isLone = loneZones(meta);
 		for (const [id, z] of meta.entries()) {
-			if (z.level !== 'zone') continue;
+			if (z.level !== 'zone' && !isLone(id, z)) continue;
 			const key = z.expansionID != null ? String(z.expansionID) : '?';
 			if (!buckets.has(key)) buckets.set(key, { name: z.expansion || 'Unknown expansion', ids: [] });
 			buckets.get(key).ids.push(id);
@@ -509,14 +620,20 @@
 			});
 	}
 
-	// WHAT: Profession rows: Primary, Secondary (the two primary-profession slots), then one row per secondary
-	//       profession (Cooking, Fishing, ...) any character has.
-	// WHY:  User layout. Slot cells carry the profession (icon/name/rank) since it differs per character.
 	// WHAT: Gathering professions' skill line IDs: Herbalism, Mining, Skinning.
 	// WHY:  User rule: a character's crafting profession goes in the "Primary" row and gathering in "Secondary".
 	const GATHERING = new Set([182, 186, 393]);
 
+	// WHAT: Profession rows: Primary, Secondary (the two primary-profession slots), then one row per secondary
+	//       profession (Cooking, Fishing, ...) any character has.
+	// WHY:  User layout. Slot cells carry the profession (icon/name/rank) since it differs per character.
 	function buildProfessions(chars) {
+		// WHAT: The account: one row per profession, by name. WHY: It has all of them, not one character's two slots.
+		if (chars.length === 1 && chars[0].account) {
+			return Object.entries(chars[0].raw.professions || {}).sort((a, b) => a[1].name.localeCompare(b[1].name)).map(([id, p]) =>
+				makeRow('prof:' + id, p.name, chars, ch => Object.assign(estCell(ch, 'p:' + id, p.progress, p.total) || { progress: 0, total: 0, percent: null },
+					{ skillID: Number(id), name: p.name }), { profession: true, skillID: Number(id), indent: 0 }));
+		}
 		// WHAT: Per character: primaries ordered crafting before gathering, then by name; secondaries by skill ID.
 		// WHY:  Crafting-first is the user's chosen rule (e.g. Blacksmithing over Mining). The name tie-break keeps two
 		//       crafting (or two gathering) professions in a stable order from save to save.
@@ -632,6 +749,8 @@
 		const newest = newestAttVersion(chars);
 		return {
 			canGroupByExpansion: zoneExpansions.size > 1,
+			// WHAT: True for the Account view (accountData). WHY: The page then draws one column without character details.
+			account: !!data.accountView,
 			chars,
 			// WHAT: Gold held by ignored (hidden) characters: [{ name, gold }], gold null when none is saved yet.
 			// WHY:  User: a bank alt is hidden from the table but its money still belongs in the gold total.
@@ -674,7 +793,6 @@
 		};
 	}
 
-	// NOTE: raceRank / FACTION_ORDER are shared so the Crafting view groups races in the same order as the table.
 	// WHAT: What the update banner should say. release = serve.py's /api/latest-release answer ({latest, url, dashboard});
 	//       addon = the newest addon version in the saved files (config.lastVersion); seen = the newest version other
 	//       players' copies announced in game (config.newestSeen, VersionCheck.lua). Returns null when all is current,
@@ -693,7 +811,10 @@
 			url: latest === r.latest ? (r.url || null) : null };
 	}
 
-	const api = { buildModel, percent, restedOf, CLASS_COLORS, raceRank, FACTION_ORDER, updateNotice, compareVersions };
+	// WHAT: trendOf / sumCells / cell / estCell / noTypesCell / derivedStats are exported too. WHY: The Filter bar
+	//       (filter.js) rebuilds trends, cells, sums and the hover card's stats from filtered numbers with the same rules.
+	// NOTE: raceRank / FACTION_ORDER are shared so the Crafting view groups races in the same order as the table.
+	const api = { buildModel, accountData, percent, whenText, ROW_FIELDS, loneZones, restedOf, CLASS_COLORS, raceRank, raceLabel, FACTION_ORDER, updateNotice, compareVersions, trendOf, settingsKey, sumCells, cell, estCell, noTypesCell, derivedStats };
 	if (typeof module !== 'undefined' && module.exports) module.exports = api;
 	else root.AttModel = api;
 })(typeof window !== 'undefined' ? window : globalThis);

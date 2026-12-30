@@ -40,3 +40,4 @@ Kills.lua
 MissingList.lua
 VersionCheck.lua
 AltMap.lua
+SaveGuard.lua

@@ -34,6 +34,12 @@ eq('note sentence', U.noteText(s), `ATT 5.5.9 changed Humaan-Paladin's total by 
 s = U.updateSize([ch('Big', [pt(1, 10000, '5.5.8'), pt(2, 11500, '5.5.9')])], '5.5.9');
 eq('thousands separators', U.noteText(s), `ATT 5.5.9 changed Big's total by +${(1500).toLocaleString()} (+15.0%)`);
 
+// WHAT: Issue #18: only saves with the same ATT settings are compared; a save with other settings in between is skipped.
+const st = (key, p) => Object.assign(p, { settings: { key } });
+eq('other settings: no size', U.updateSize([ch('A', [st('all', pt(1, 80000, '5.5.8')), st('MID', pt(2, 14700, '5.5.9'))])], '5.5.9'), null);
+eq('older save without settings: no size', U.updateSize([ch('A', [pt(1, 80000, '5.5.8'), st('all', pt(2, 80010, '5.5.9'))])], '5.5.9'), null);
+eq('same settings across another save', U.updateSize([ch('A', [st('all', pt(1, 80000, '5.5.8')), st('MID', pt(2, 14700, '5.5.9')), st('all', pt(3, 80010)), st('all', pt(4, 80500))])], '5.5.9').delta, 10);
+
 // WHAT: Negative and zero deltas read sensibly.
 s = U.updateSize([ch('Neg', [pt(1, 5000, '5.5.8'), pt(2, 4995, '5.5.9')])], '5.5.9');
 eq('negative delta', U.noteText(s), `ATT 5.5.9 changed Neg's total by -5 (-0.1%)`);
