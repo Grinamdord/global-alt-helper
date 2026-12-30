@@ -21,6 +21,15 @@ fold by continent or expansion and can be sorted by level. Hovering a character 
 XP and rested XP, last scan, location, best and worst zones, profession levels, recent gains and a small trend chart.
 Clicking a box opens "What's still missing" there, under ATT's own headings, with a search box.
 
+**The Filter bar.** Each game tab has one set of choices for what to count: which expansions, professions, things
+outside any expansion, and which of ATT's thing types (quests, mounts, appearances and so on). The Table, hover cards,
+missing lists and History all follow it, the tab remembers it, and one click clears it. It can only narrow what ATT
+counted at logout. A character saved before counts per type existed shows "—" under a type filter until its next login.
+
+**Solo or Account.** A switch on the Filter bar shows either every character's own numbers or one column for the whole
+WoW account, with the account's missing lists and history. The account's numbers come from the last logout made with ATT
+in its Account Mode, which leaves the characters' own numbers alone.
+
 **Keeping numbers current.** A character's saved numbers are as fresh as its last logout. When another character
 collects something account-wide (an appearance, pet, mount, toy, recipe, title), the dashboard now estimates each alt
 that can use it: the affected rows and the overall % go up, the numbers are marked as estimates, and the hover card
@@ -33,7 +42,8 @@ in, the dashboard checks the estimate against the real numbers and shows the tra
 noting when ATT was updated in between.
 
 **More views.**
-- **History:** a chart of every character's progress over time.
+- **History:** a chart of every character's progress over time. Saves made with different ATT settings get separate, named
+  lines. Clicking a save shows its numbers and can delete it from the dashboard, with Undo; the game's file isn't touched.
 - **Talents (Forever):** a levelling planner with draft builds per spec, the next talent to take and a build editor.
 - **Sets and Weapons:** every item set and weapon look with how much of it the account has, counted the way ATT is
   set up (per look or per item), with a 3D preview.

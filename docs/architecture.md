@@ -33,7 +33,7 @@ flowchart LR
     end
     SV -- "GET /api/files, /api/file/&lt;flavor&gt;" --> Serve
     Serve --> Page
-    Page -- "PUT /api/plans, crafts, storage,<br/>forgotten, reported, accuracy" --> Serve
+    Page -- "PUT /api/plans, crafts, storage,<br/>forgotten, reported, accuracy,<br/>deleted-saves" --> Serve
     Serve <--> Data
     Ref -- "GET /api/item-display, npc-map, item-source" --> Serve
     Serve -- "latest release, character renders" --> Ext["GitHub / Battle.net API"]
@@ -58,14 +58,18 @@ full shape; the parts the dashboard depends on most:
 |-----|-------|---------|
 | `characters["Name-Realm"]` | ATT overall, zones, instances, professions (progress/total/percent), stats, talents, class/race/faction IDs, ATT filters, `attVersion`, `lastUpdated` | Each logout of that character |
 | `characters[…].missing` | Missing lists: `z[uiMapID]`, `i[instanceID]`, `p[skillLineID]` and `o` (outside any exported row). Each list is `"h,k;h,k"`: `h` indexes `attHeads`, `k` is a thing key such as `q:123`, `v:<sourceID>`, `pet:`, `m:`, `r:`, `toy:`, `t:`, `f:` (older saves: `flightpathID:`) | Each logout |
+| `characters[…].types` | Collected / total per kind of thing, as text: `all` (overall), `o` (outside any row), and `z`, `i`, `p` per row, e.g. `z = "mapID:q=5/12,v=3/80;mapID:…"`. Codes are the missing lists' short ones; `?` is a share that isn't a thing of its own ([ADR-005](adr/ADR-005-count-thing-types-from-atts-own-totals.md)) | Each logout |
+| `account` | `{ record, history }`: what ATT counted for the whole WoW account. `record` has a character's shape (rows, missing lists, `types`) without the character details ([ADR-008](adr/ADR-008-one-account-record-for-atts-account-mode.md)) | Logout with ATT in Account Mode |
+| `heirlooms` | `{ [itemID] = true }`: heirlooms the account owns. The list only grows ([ADR-006](adr/ADR-006-remember-owned-heirlooms-for-the-logout-scan.md)) | During play; logout |
 | `attThings`, `attHeads`, `attPending` | Shared names for thing keys, shared headings, names still to fetch | Logout; background name fetch |
 | `awLog` | Account-wide collections per session: `{ ts, k, id, f, c, races, r, sk }`, or `{ ts, bulk = n }` when too many to list. Trimmed once every character has saved past an entry | Each logout (every character, ignored ones too) |
 | `itemDB.items[itemID]` | Wearable items ATT knows: name, quality, slot, type (`c`/`sc`), levels, set, icon, appearance `ap`, source `src`, collected state `k` (2 own look, 1 through another item, 0 not), ATT source path | `/gah scanitems`; `k` and `src` refreshed at logout |
 | `itemDB.packed`, `itemDB.packedCount` | The same items as long strings of 200 each, only when the plain form would make the file too big for the game (format: top of `SaveGuard.lua`). The dashboard reads both forms (`item-pack.js`) | Logout; unpacked at login |
-| `history["Name-Realm"]` | One snapshot per save `{ ts, d, p, t, rows, v? }`; first holds every row, later ones only changed rows. `v` is ATT's version, stored only when it differs from the newest earlier snapshot that has one | Each save |
-| `perf` | Load and logout timings, including the missing-list reset/collect times and outside-list size | Logout |
+| `history["Name-Realm"]` | One snapshot per save `{ ts, d, p, t, rows, v?, m, x, k }`; first holds every row, later ones only changed rows (a row that disappeared is saved as 0 / 0). `v` is ATT's version, stored only when it differs from the newest earlier snapshot that has one. `m` is ATT's mode, `x` its expansion filters ("all" or the names that are on), `k` the changed counts per type ([ADR-007](adr/ADR-007-record-att-settings-on-every-history-save.md)). Older saves lack `m`, `x` and `k` | Each Solo save; Account Mode saves go to `account.history` |
+| `perf` | Load and logout timings, including the missing-list and per-type count times, the outside-list size and the file size check (`guard`) | Logout |
 | Other | `ignored`, `inventory`, `kills`, `altMap`, `upgrades`, crafters, mail tasks, `config`, `meta` | By their own modules |
 
+`web/app.js` merges saved files field by field, so a new field must be added there too or the dashboard drops it.
 The dashboard's own files live in `data/` (see Helper and Stored Files).
 <!-- ARCH:saved-data:END -->
 
@@ -78,26 +82,36 @@ WoW writes SavedVariables only at logout, exit, character switch or `/reload`, s
 `PLAYER_LOGOUT` (and **Save now** / `/gah save` reloads the UI to trigger it). `GlobalAltHelper.lua` `ScanOnLogout`:
 
 1. **Account-wide log** (`LogAccountWide`): appends this session's account-wide collections to `awLog`, for every
-   character, ignored ones included.
+   character, ignored ones included. In Account Mode ATT marks everything as shared, so the log then follows the
+   player's own sharing settings.
 2. **Ignored character:** refreshes only gold and location; no scan.
 3. **ATT pass** (`ScanDatabase`): one read-only `TopLevelUpdateGroup` pass over ATT's Main List gives every zone,
    instance and profession row and the overall number, checked against ATT's own `PrimeData`.
 4. **Missing lists** (`MissingList.lua`): in the same pass, `MissingReset` and `MissingCollect` save what ATT still
    counts as missing under each row, following ATT's rules (skip `sourceIgnored` / `skipParentTotal`, read lazy copies'
    sources, stop at containers). Everything under no exported row goes to the outside list `o`, so rows plus `o`
-   cover the overall missing count.
-5. **Write the character** (`WriteCharacter`), its history snapshot and the timings.
-6. **Fallback** if the scan can't run: refresh stats, level and talents only.
+   cover the overall missing count. Before ATT's pass, `MissingReset` also marks owned heirlooms as collected when the
+   game denies them, which it does while quitting (ADR-006).
+5. **Counts per type** (`TypeCounts` in `MissingList.lua`): one more walk over the Main List, complete branches
+   included, splits ATT's own totals by kind of thing for every row, the outside list and the overall number (ADR-005).
+6. **Write the result** (`WriteScan`), with a history snapshot that records ATT's mode and expansion filters (only
+   read, never changed):
+   - Solo (and Debug Mode): `WriteCharacter` replaces the character's record.
+   - Account Mode (`app.MODE_ACCOUNT`): `WriteAccount` replaces the account record, with every profession that has
+     something to collect. The character's own numbers, missing lists and history stay as they were; only its stats,
+     level and talents are refreshed (ADR-008).
+7. **Fallback** if the scan can't run: refresh stats, level and talents only.
 
 Other modules hook the same event: `ItemScan.lua` refreshes each saved item's `k` and fills missing `src` (then marks
 `k = 1` for looks collected through another item, per
 [ADR-002](adr/ADR-002-known-through-another-item-from-the-item-database.md)), and `AltMap.lua` saves the position.
 When the character save and the item refresh are both done, `SaveGuard.lua` counts the file's different numbers and
-strings (Lua 5.1 loads at most 262,144) and, near the limit, packs the item database. If that isn't enough it leaves out
+strings (Lua 5.1 loads at most 262,144) and, near the limit, packs the item database
+([ADR-004](adr/ADR-004-pack-a-big-item-database-into-strings-at-logout.md)). If that isn't enough it leaves out
 the item database, then the missing lists' names, never characters or history, and says so at the next login.
 Work that can't run at logout happens during play: the item scan (`/gah scanitems`, throttled server requests),
 GearQuest upgrades, crafting recipes, inventory, kill counts, the in-game version check. `/gah timings` shows the
-addon's share of load and logout time.
+addon's share of load and logout time, including the per-type count, heirlooms put back and the file size check.
 <!-- ARCH:addon-logout:END -->
 
 ---
@@ -112,13 +126,16 @@ files render HTML strings, and `app.js` wires them up.
 |--------|------|
 | `lua-parse.js` | Parses the SavedVariables file into plain objects |
 | `item-pack.js` | Turns a packed item database (`itemDB.packed`) back into `itemDB.items` |
-| `model.js` | Builds the Table's columns (characters by faction and race) and rows (zones, instances, professions), totals, staleness, and applies estimates (`applyEstimates`); flags older-ATT characters (`model.olderAtt`) and attaches the ATT update's size (`model.attUpdate`) |
+| `model.js` | Builds the Table's columns (characters by faction and race) and rows (zones, instances, professions), totals, staleness, and applies estimates (`applyEstimates`); flags older-ATT characters (`model.olderAtt`) and attaches the ATT update's size (`model.attUpdate`). For the Account view it builds one "Account" column from the newest account record with the same code |
+| `filter.js` | The Filter bar's logic: narrows a built model to the ticked expansions, Outside any expansion, Professions and Thing types. With everything ticked the model is left as it was |
+| `thing-types.js` | Maps saved codes to ATT's Thing types and reads the saved counts per type |
+| `deleted-saves.js` | History saves hidden on the dashboard, with Undo; takes them out before the model is built |
 | `estimate.js` | Estimates a stale alt's numbers from the account-wide log and its missing lists (see Estimates) |
 | `att-update.js` | Measures the newest ATT update's size from characters' histories (`updateSize`) and words the note (`noteText`) |
 | `accuracy.js` | Keeps each estimate as a pending check and compares it with the alt's next real scan |
-| `app.js` | Loading, tabs per flavour, Table rendering, hover cards, toolbar, polling |
-| `missing-view.js` | "What's still missing" side panel; hides things collected since the save for estimated rows |
-| `history.js` | History chart and the hover card's trend line (real snapshots only) |
+| `app.js` | Loading and merging saved files, tabs per flavour, Filter bar with the Solo \| Account switch, Table rendering, hover cards, toolbar, polling |
+| `missing-view.js` | "What's still missing" side panel; hides things collected since the save for estimated rows, and unticked Thing types |
+| `history.js` | History chart (real snapshots only), with a line per character for each ATT mode and set of expansion filters, a card per save with **Delete this save**, and the hover card's trend line |
 | `talents.js`, `talents-view.js` | Talent plans, next talent, build editor |
 | `sets.js`, `sets-view.js`, `weapons.js`, `weapons-view.js`, `viewer3d.js` | Sets and Weapons pages from the item database, with Unique/Completionist counting and a 3D preview |
 | `hunting.js`, `hunt-view.js` | Hunting lists per zone (zone drops, rare mobs, drop rates) |
@@ -155,6 +172,8 @@ gains, the overall gain, `collectedKeys`, `keyLists` and a breakdown by kind.
   shown, never applied. History saved before versions were recorded can't give a size.
 - **Display:** estimated cells are marked, the hover card shows saved → estimated and the breakdown, and History stays
   on real scans.
+- **Filter bar:** estimated rows are filtered like scanned ones. Under a type filter, `narrow` keeps only the gains of
+  ticked types. The Account view has no estimates.
 - **Accuracy check** (`accuracy.js`): each estimate's counted keys are kept per tab and character. When the alt's
   save timestamp moves on, each key is checked against the new real missing lists (still missing = wrong); the last
   10 checks per character show on its hover card. A pending check stores its base save's `attVersion`; a check whose
@@ -175,7 +194,7 @@ gains, the overall gain, `collectedKeys`, `keyLists` and a breakdown by kind.
 | `GET /api/item-display`, `/api/npc-map`, `/api/item-source` | Read-only Forever reference data from `data/*-forever.json` |
 | `GET /api/latest-release` | GitHub's latest release, for the update banner (cached, at most every 6 hours) |
 | `GET /api/character-media` | Blizzard character renders through the player's own API client (`data/blizzard-api.json`, cached in `data/media-cache.json`) |
-| `GET`/`PUT` `/api/plans`, `/api/crafts`, `/api/storage`, `/api/forgotten`, `/api/reported`, `/api/accuracy` | The dashboard's own stores: `talent-plans.json`, `craft-picks.json`, `storage-rules.json`, `forgotten-characters.json`, `reported-items.json`, `estimate-accuracy.json` in `data/` |
+| `GET`/`PUT` `/api/plans`, `/api/crafts`, `/api/storage`, `/api/forgotten`, `/api/reported`, `/api/accuracy`, `/api/deleted-saves` | The dashboard's own stores: `talent-plans.json`, `craft-picks.json`, `storage-rules.json`, `forgotten-characters.json`, `reported-items.json`, `estimate-accuracy.json`, `deleted-saves.json` in `data/` |
 | `POST /api/shutdown` | The toolbar's **Stop** button |
 
 Every store has the same pattern: the page keeps a copy in browser storage and PUTs the whole file to the helper, so
@@ -193,14 +212,18 @@ The helper ignores command-line flags it doesn't know and starts on its default 
 `GAH_SAVED` or the default WoW folder).
 
 - **JS** (`tests/js/test-*.js`): load the dashboard's pure modules in Node and check their outputs on small hand-built
-  data, e.g. `test-estimate.js`, `test-accuracy.js`, `test-missing.js`, `test-sets.js`. `tests/js/real-data.js`
+  data, e.g. `test-estimate.js`, `test-accuracy.js`, `test-missing.js`, `test-filter.js`, `test-account.js`. `tests/js/real-data.js`
   loads the real file for the `--real` passes.
 - **Python** (`tests/py/test-*.py`): check the dashboard server (`web/serve.py`) with faked downloads and a temporary
   cache folder; `run-all.js` needs Python for these.
 - **Lua** (`tests/lua/test-*.lua`): run addon files under Fengari (Lua in JS, installed with `npm install` in
   `tests/`) with stubs for the WoW and ATT APIs: `node tests/lua/run.js test-X.lua addon/GlobalAltHelper/X.lua`.
+- **Real Lua 5.1** (`tests/lua51.js`, used by `test-saveguard.js`): loads a written saved file the way the game does,
+  because Fengari is Lua 5.3 and accepts files that are too big for the game.
 - Behaviour that needs the game (what ATT and the client really return) is checked in game, with `/gah` debugging
   commands such as `/gah timings` and `/gah lookcheck`.
+- Not yet seen in game (2026-12-29): the Account view's History line from two real saves (tested with made-up data), and
+  the history settings and account record on Forever.
 <!-- ARCH:testing:END -->
 
 ---
@@ -216,8 +239,14 @@ The helper ignores command-line flags it doesn't know and starts on its default 
 | Older-ATT note and ATT update size | `GlobalAltHelper.lua` (history `v`); `estimate.js`, `att-update.js`, `model.js`, `app.js` | ADR-001 |
 | Estimates for stale alts | `MissingList.lua` (outside list), `ItemScan.lua` (`src`); `estimate.js`, `model.js`, `app.js`, `missing-view.js` | ADR-001 |
 | Estimate accuracy log | `accuracy.js`, `app.js`, `serve.py` | ADR-001 |
-| History chart and trend line | `GlobalAltHelper.lua` (`history`); `history.js` | — |
-| Item database, Sets and Weapons pages | `ItemScan.lua`; `sets.js`, `sets-view.js`, `weapons.js`, `weapons-view.js`, `viewer3d.js` | ADR-002 |
+| Filter bar (expansions, Outside any expansion, Professions, Thing types) | `filter.js`, `thing-types.js`, `app.js`, `missing-view.js` | ADR-005 |
+| Counts per Thing type | `MissingList.lua` (`TypeCounts`); `thing-types.js`, `filter.js` | ADR-005 |
+| Account record and Solo \| Account switch | `GlobalAltHelper.lua` (`WriteAccount`); `model.js`, `app.js` | ADR-008 |
+| Owned heirlooms kept in quit saves | `GlobalAltHelper.lua` (`heirlooms`), `MissingList.lua` (`MissingReset`) | ADR-006 |
+| History chart (a line per ATT setting) and trend line | `GlobalAltHelper.lua` (`history`); `history.js`, `model.js` | ADR-007 |
+| Delete History saves, with Undo | `deleted-saves.js`, `history.js`, `serve.py` | — |
+| Item database, Sets and Weapons pages | `ItemScan.lua`; `sets.js`, `sets-view.js`, `weapons.js`, `weapons-view.js`, `viewer3d.js` | ADR-002, ADR-003 |
+| Saved file kept small enough for the game | `SaveGuard.lua`; `item-pack.js` | ADR-004 |
 | Hunting lists | `Kills.lua`, `ItemScan.lua`; `hunting.js`, `hunt-view.js` | — |
 | Talents planner | `GlobalAltHelper.lua` (talents); `talents.js`, `talents-view.js` | — |
 | Crafting and alt upgrades | `Crafting.lua`, `Upgrades.lua`; `craft-looks.js`, `crafting-view.js` | — |
@@ -236,4 +265,10 @@ The helper ignores command-line flags it doesn't know and starts on its default 
 |-----|----------|
 | [ADR-001](adr/ADR-001-estimate-alts-from-account-wide-log.md) | Estimate stale alts from the account-wide log and missing lists, not by logging in or swapping ATT state. Amended 2026-12-23: an ATT update no longer stops an estimate; the alt is marked Older ATT |
 | [ADR-002](adr/ADR-002-known-through-another-item-from-the-item-database.md) | Mark "known through another item" (`k = 1`) from the item database, and never lower a saved `k` |
+| [ADR-003](adr/ADR-003-ship-a-prebuilt-item-catalog-inside-the-addon.md) | Ship a prebuilt item catalog inside the addon and seed the item database from it in game |
+| [ADR-004](adr/ADR-004-pack-a-big-item-database-into-strings-at-logout.md) | Pack a big item database into strings at logout, so the game can still load the saved file |
+| [ADR-005](adr/ADR-005-count-thing-types-from-atts-own-totals.md) | Count Thing types from ATT's own totals, saved as text |
+| [ADR-006](adr/ADR-006-remember-owned-heirlooms-for-the-logout-scan.md) | Remember owned heirlooms and put them back in ATT's list at logout |
+| [ADR-007](adr/ADR-007-record-att-settings-on-every-history-save.md) | Record ATT's settings and the changed type counts on every History save |
+| [ADR-008](adr/ADR-008-one-account-record-for-atts-account-mode.md) | Save Account Mode logouts to one account record, apart from the characters |
 <!-- ARCH:adr-index:END -->

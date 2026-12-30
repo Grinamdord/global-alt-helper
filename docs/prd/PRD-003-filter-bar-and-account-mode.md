@@ -1,7 +1,7 @@
 # PRD-003: Filter bar, thing types and Account Mode on the dashboard
 
 **Status:** In Progress
-**Docs Updated:** false
+**Docs Updated:** 2026-12-29
 **Date:** 2026-12-28
 **Author:** Synthesized from design session with Grinamdord
 
@@ -297,8 +297,9 @@ None.
 
 ## Further Notes
 
-- All 26 Retail characters last saved in Solo Unique Mode, so the Account view stays empty until the player logs out
-  once with ATT in Account Mode.
-- Grinamdord's 14,370/14,699 save (24 December) and the ~14,700 saves of 27 December are real ATT counts with ATT set to
-  the current expansion only (confirmed by the player, 2026-12-28), not broken saves. Deleting any of them is the
-  player's call.
+- The Account view stays empty until the player logs out once with ATT in Account Mode. (Corrected 2026-12-29: this note
+  said all 26 Retail characters last saved in Solo. Four of them held Account Mode numbers, saved in their own records
+  before the account record existed.)
+- Grinamdord's 14,370/14,699 save (24 December) and the ~14,700 saves of 27 December are real ATT counts with only
+  ATT's Wrath filter on, not broken saves. Deleting any of them is the player's call. (Corrected 2026-12-29: this note said
+  "the current expansion only". In game, Wrath only gives 14,372/14,699 and Midnight only 4,142/12,135.)
