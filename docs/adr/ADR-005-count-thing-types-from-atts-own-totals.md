@@ -39,6 +39,6 @@ different values (ADR-004), of which Retail already uses about 170,000.
 - Every row and the overall added up to ATT's numbers on the two characters saved so far, one per game, and what is missing
   per code equals the missing lists exactly.
 - A character has no counts until its next logout with this version.
-- The counts are only as good as ATT's totals at that moment. A Retail save made by quitting the game holds fewer
-  collected things than a `/reload` save; that is a separate bug, older than this change.
+- The counts are only as good as ATT's totals at that moment. Retail saves made by quitting the game held fewer
+  collected things than a `/reload` save, a separate and older bug fixed in issue #25 (ADR-006).
 - The text format is written in `MissingList.lua` and read on the dashboard, so both must change together.

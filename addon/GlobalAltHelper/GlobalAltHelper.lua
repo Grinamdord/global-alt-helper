@@ -152,6 +152,9 @@ local function InitDB()
 	-- WHAT: GearQuest's crafted-gear upgrades per character (see Upgrades.lua).
 	-- WHY:  Feeds the dashboard's "Upgrades for alts" list; kept outside `characters` for the same reason as crafters.
 	db.upgrades = db.upgrades or {}
+	-- WHAT: Heirlooms the account has: { [itemID] = true }, only ever added to (RefreshHeirlooms, MissingList.lua).
+	-- WHY:  Issue #25: the game denies them while it is quitting. Saved, so a short session still knows them.
+	db.heirlooms = db.heirlooms or {}
 	return db
 end
 
@@ -416,7 +419,9 @@ local function ScanDatabase(app)
 	local missingPerf = {}
 	if ns.MissingReset then
 		local t0 = Clock()
-		ns.MissingReset({ root })
+		-- WHAT: Also puts back heirlooms the game denies while quitting; how many is kept for `/gah timings`.
+		-- WHY:  Issue #25; see ResetTree in MissingList.lua.
+		missingPerf.heirloomsKept = ns.MissingReset({ root }, InitDB().heirlooms)
 		missingPerf.resetMs = Clock() - t0
 	end
 
@@ -653,6 +658,20 @@ local function RefreshSessionStats()
 	if next(gear) then sessionStats.equipped = gear end
 	RefreshXP()
 end
+
+-- WHAT: Adds every heirloom the game says the account has to db.heirlooms.
+-- WHY:  Issue #25: the logout scan needs them, and during a quit the game no longer answers. Never removes one: an
+--       heirloom can't be lost, and a "no" may only mean the game's list hasn't loaded yet.
+--       C_Heirloom doesn't exist on every client, so both functions are checked first.
+local function RefreshHeirlooms()
+	if not (C_Heirloom and C_Heirloom.GetHeirloomItemIDs and C_Heirloom.PlayerHasHeirloom) then return end
+	local known = InitDB().heirlooms
+	for _, itemID in ipairs(C_Heirloom.GetHeirloomItemIDs() or {}) do
+		if C_Heirloom.PlayerHasHeirloom(itemID) then known[itemID] = true end
+	end
+end
+-- WHAT: Whether a reading is already due (see HEIRLOOMS_UPDATED). WHY: Several events in a row need only one.
+local heirloomRefreshPending = false
 
 -- WHAT: Cheap per-character stats shown when hovering a character in the dashboard.
 -- WHY:  Requested "hover stuff": gold, where they are, guild, deaths, item level. All are plain API reads (no ATT
@@ -2012,6 +2031,9 @@ local TALENT_EVENTS = { "CHARACTER_POINTS_CHANGED", "PLAYER_TALENT_UPDATE", "ACT
 for _, ev in ipairs(TALENT_EVENTS) do
 	pcall(frame.RegisterEvent, frame, ev)
 end
+-- WHAT: An heirloom was learned or the game's list loaded. WHY: Keeps db.heirlooms current (issue #25); guarded like
+--       the talent events, because not every client has it.
+pcall(frame.RegisterEvent, frame, "HEIRLOOMS_UPDATED")
 
 -- WHAT: Wraps the event handler below to note how long the startup events (ADDON_LOADED, PLAYER_LOGIN, the first
 --       PLAYER_ENTERING_WORLD) and PLAYER_LOGOUT took, in ns.perf (this session) and db.perf (logout, saved).
@@ -2074,6 +2096,8 @@ OnEvent = function(_, event, arg1)
 		NoteLevel(UnitLevel("player"))
 		-- WHAT: Capture profession ranks, gold and guild a few seconds after entering the world (data may not be
 		--       ready instantly).
+		-- WHAT: Heirlooms on their own timer. WHY: An error in another reading must not leave the logout save without them.
+		C_Timer.After(5, RefreshHeirlooms)
 		C_Timer.After(5, function()
 			RefreshProfessionRankCache()
 			RefreshSessionStats()
@@ -2106,6 +2130,13 @@ OnEvent = function(_, event, arg1)
 		if not talentRefreshPending then
 			talentRefreshPending = true
 			C_Timer.After(1, function() talentRefreshPending = false; RefreshTalents() end)
+		end
+
+	elseif event == "HEIRLOOMS_UPDATED" then
+		-- WHAT: At most one reading per second. WHY: The event can come in bursts, and each reading asks for every heirloom.
+		if not heirloomRefreshPending then
+			heirloomRefreshPending = true
+			C_Timer.After(1, function() heirloomRefreshPending = false; RefreshHeirlooms() end)
 		end
 
 	elseif event == "PLAYER_LOGOUT" then
@@ -2172,6 +2203,11 @@ local function ShowTimings()
 			-- WHAT: ATT's own update pass at that logout (the percentages come from it), when measured.
 			-- WHY:  Usually the biggest part of the logout; it is ATT's work, which this addon asks for once.
 			if mp.updateMs then Print("  ATT's update pass: " .. ms(mp.updateMs) .. ".") end
+			-- WHAT: Heirlooms the game denied at that logout and the addon put back; no line when there were none.
+			-- WHY:  Issue #25: expected after quitting, not after /reload, so this shows where the numbers came from.
+			if (mp.heirloomsKept or 0) > 0 then
+				Print("  Heirlooms the game no longer reported at that logout: " .. mp.heirloomsKept .. ", counted as collected.")
+			end
 			-- WHAT: The counts per kind of thing (TypeCounts): their time, and a failure or things without a kind if any.
 			-- WHY:  PRD-003 story 46: the player sees what the type filter's data costs at logout.
 			if mp.typesMs then

@@ -108,17 +108,37 @@ ns.MissingThingKey = ThingKey
 -- WHY:  ATT only writes the numbers on groups that pass this character's filters; a skipped group (e.g. another
 --       faction's quest) keeps numbers from an earlier pass and would show up as missing. After zeroing, a group with
 --       total > progress was counted in this pass. Same reason the scan already zeroes the zone rows themselves.
-local function ResetTree(group)
+--       Also puts back heirlooms the game denies while it is quitting. `heirlooms` = item IDs the account is known to
+--       have ({[itemID] = true}, db.heirlooms); returns `kept` plus the number of entries put back below `group`.
+-- WHY:  Issue #25: ATT asks the game each time whether an heirloom is unlocked (src/Classes/Heirloom.lua
+--       HeirloomUnlock) and keeps no copy, and a save made by quitting had 203 of them as not collected. Setting the
+--       field on the entry itself wins over ATT's own answer. An heirloom can't be lost, so a known one stays true.
+--       Done here because this walk already visits every entry, right before ATT counts them.
+local function ResetTree(group, heirlooms, kept)
 	local g = group.g
-	if type(g) ~= "table" then return end
+	if type(g) ~= "table" then return kept end
 	for i = 1, #g do
 		local c = g[i]
 		c.progress, c.total = 0, 0
-		ResetTree(c)
+		local heirloom = heirlooms and c.heirloomUnlockID
+		if heirloom then
+			-- WHAT: The game says yes: remember it. WHY: Covers heirlooms the login reading didn't list.
+			if c.collected then heirlooms[heirloom] = true
+			elseif heirlooms[heirloom] then c.collected = true; kept = kept + 1 end
+		end
+		kept = ResetTree(c, heirlooms, kept)
 	end
+	return kept
 end
-function ns.MissingReset(groups)
-	for _, group in ipairs(groups) do pcall(ResetTree, group) end
+-- WHAT: Resets every group in the list; returns how many heirloom entries were put back (0 without `heirlooms`).
+function ns.MissingReset(groups, heirlooms)
+	local kept = 0
+	for _, group in ipairs(groups) do
+		-- WHAT: pcall per group. WHY: One odd ATT group must not stop the logout save.
+		local ok, n = pcall(ResetTree, group, heirlooms, 0)
+		if ok then kept = kept + n end
+	end
+	return kept
 end
 
 -- WHAT: A group's children for the walk. For ATT's dynamic categories (key "suffix", e.g. a profession's "All Recipes")

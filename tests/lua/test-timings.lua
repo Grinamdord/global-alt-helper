@@ -7,6 +7,9 @@ end
 local stub
 stub = setmetatable({}, { __index = function() return stub end, __call = function() return stub end })
 local handlers = {}
+-- WHAT: Delayed calls, run by hand with runTimers(). WHY: The heirloom reading waits a few seconds after login.
+local timers = {}
+local function runTimers() local due = timers; timers = {}; for _, fn in ipairs(due) do pcall(fn) end end
 local function frame()
 	local o = {}
 	return setmetatable(o, { __index = function(t, k)
@@ -20,7 +23,7 @@ end
 function CreateFrame() return frame() end
 UISpecialFrames, SlashCmdList, StaticPopupDialogs = {}, {}, {}
 date, time = os.date, os.time
-C_Timer = { After = function() end, NewTicker = function() return stub end }
+C_Timer = { After = function(_, fn) timers[#timers + 1] = fn end, NewTicker = function() return stub end }
 -- WHAT: A clock that moves 5 ms per reading, so every measured span is positive.
 local now = 1000
 function debugprofilestop() now = now + 5; return now end
@@ -147,6 +150,87 @@ do
 	fire("PLAYER_LOGOUT")
 	rec = GlobalAltHelper.characters["Tester-Realm"]
 	check("logout: failed count keeps the save", rec and rec.types == nil and rec.missing.i[76] ~= nil and GlobalAltHelper.perf.missing.typesFailed == "boom")
+end
+
+-- WHAT: Issue #25: heirlooms through whole logouts. The entries answer like ATT's: `collected` asks the game each time.
+-- WHY:  While quitting, the game denies every heirloom, and the save had 203 fewer collected things than a /reload save.
+do
+	local quitting, owned = false, { [101] = true, [102] = true }
+	C_Heirloom = {
+		GetHeirloomItemIDs = function() return { 101, 102, 103 } end,
+		PlayerHasHeirloom = function(id) return not quitting and owned[id] or false end,
+	}
+	local function unlock(id)
+		return setmetatable({ key = "heirloomUnlockID", heirloomUnlockID = id, name = "Unlocked Heirloom", collectible = true },
+			{ __index = function(_, k) if k == "collected" then return C_Heirloom.PlayerHasHeirloom(id) end end })
+	end
+	-- WHAT: A fresh ATT database per session, as after every login. WHY: A field set at one logout must not help the next.
+	--       The zone sells 101 (twice, like two vendors) and 103 (not owned); 102 is outside any row.
+	local function session()
+		local zone = { key = "mapID", mapID = 87, name = "Ironforge", g = {
+			{ key = "itemID", itemID = 101, name = "Helm", g = { unlock(101) } }, { key = "itemID", itemID = 101, name = "Helm", g = { unlock(101) } },
+			{ key = "itemID", itemID = 103, name = "Cloak", g = { unlock(103) } } } }
+		local root = { g = { { RootCategory = "Zones", g = { zone } }, { key = "itemID", itemID = 102, name = "Ring", g = { unlock(102) } } } }
+		AllTheThings.GetDatabaseRoot, AllTheThings.CurrentMapID = function() return root end, 87
+	end
+	local function logout(quit)
+		session()
+		quitting = quit
+		fire("PLAYER_LOGOUT")
+		quitting = false
+		local r = GlobalAltHelper.characters["Tester-Realm"]
+		return r.global.progress .. "/" .. r.global.total .. " zone " .. r.zones[87].progress .. " list " .. tostring(r.missing.z[87])
+			.. " out " .. tostring(r.missing.o), GlobalAltHelper.perf.missing.heirloomsKept
+	end
+	local function headless(s) return (s:gsub("%d+,", "")) end
+	-- WHAT: The heirloom event goes to the addon's main frame only (the first one made). WHY: As in the game, where a frame
+	--       gets only the events it registered; the name-fill frame would start timers of its own here.
+	local function heirloomEvent() handlers[1].fn(handlers[1].f, "HEIRLOOMS_UPDATED") end
+	GlobalAltHelper.heirlooms, timers = nil, {}
+	local text, kept = logout(true)
+	check("quit with nothing known yet: nothing put back", text:find("^0/4") ~= nil and kept == 0, text)
+
+	fire("PLAYER_ENTERING_WORLD")
+	runTimers()
+	local h = GlobalAltHelper.heirlooms
+	check("owned heirlooms read after login", h[101] and h[102] and h[103] == nil)
+
+	local reload, reloadKept = logout(false)
+	local quit, quitKept = logout(true)
+	check("reload: game's own answers", headless(reload) == "3/4 zone 2 list heirloomUnlockID:103 out nil" and reloadKept == 0, reload)
+	check("quit: same numbers and lists as reload", quit == reload, quit)
+	check("quit: put-back entries counted", quitKept == 3, quitKept)
+	printed = {}
+	SlashCmdList.GLOBALALTHELPER("timings")
+	check("put-back count printed", table.concat(printed, "\n"):find("Heirlooms the game no longer reported at that logout: 3, counted as collected.", 1, true) ~= nil)
+	logout(false)
+	printed = {}
+	SlashCmdList.GLOBALALTHELPER("timings")
+	check("no line after a reload", table.concat(printed, "\n"):find("Heirlooms the game", 1, true) == nil)
+
+	-- WHAT: A new heirloom: a burst of events gives one reading, and it survives the next quit.
+	owned[103], timers = true, {}
+	heirloomEvent(); heirloomEvent()
+	check("event burst: one reading", #timers == 1, #timers)
+	runTimers()
+	text = logout(true)
+	check("new heirloom kept on quit", text:find("^4/4") ~= nil, text)
+
+	-- WHAT: The game answering no during play removes nothing. WHY: Its list may simply not have loaded yet.
+	quitting = true; heirloomEvent(); runTimers(); quitting = false
+	check("a no never removes one", GlobalAltHelper.heirlooms[101] and GlobalAltHelper.heirlooms[103])
+
+	-- WHAT: The scan itself learns from a /reload. WHY: The game's list might leave out one ATT has.
+	GlobalAltHelper.heirlooms = {}
+	logout(false)
+	text = logout(true)
+	check("learned during a reload save", text:find("^4/4") ~= nil, text)
+
+	-- WHAT: A client without heirlooms (no C_Heirloom): the login reading does nothing and raises no error.
+	C_Heirloom, GlobalAltHelper.heirlooms, timers = false, {}, {}
+	heirloomEvent()
+	local okRead = #timers == 1 and pcall(timers[1])
+	check("client without heirlooms", okRead and next(GlobalAltHelper.heirlooms) == nil)
 end
 
 print(string.format("%d passed, %d failed", passes, fails))
