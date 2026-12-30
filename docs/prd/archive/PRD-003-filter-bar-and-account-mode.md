@@ -22,8 +22,8 @@ Today none of that is possible on the dashboard:
 - **Account Mode can't be compared with Solo.** Every Retail character last saved in ATT's Solo Unique Mode. If the
   player logs out once in Account Mode, that logout overwrites the character's solo numbers and missing lists, and its
   Table column then holds account numbers next to 25 solo ones.
-- **History mixes ATT settings and can't be corrected.** On 24 and 27 December the player switched ATT to the current
-  expansion only, so some Retail saves count about 14,700 things and others about 81,000. A save made with settings the
+- **History mixes ATT settings and can't be corrected.** On 24 and 27 December the player had only ATT's Wrath filter
+  on (corrected 2026-12-29), so some Retail saves count about 14,700 things and others about 81,000. A save made with settings the
   player no longer uses squashes the History chart's scale, and there is no way to remove one.
 
 The dashboard can't simply copy ATT's options. Most of them change what ATT counts in the first place, and the

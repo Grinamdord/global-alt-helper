@@ -17,7 +17,7 @@ Each rule came from incident reports in `docs/incidents/archive/` (numbers in br
    ATT mode which ATT settings it was made with; a PRD's or note's description of the save isn't enough.
    [004, 017, 019, 021, 023, 032, 039, 041, 042]
 2. **New saved fields: check the dashboard's merge.** The served dashboard merges each saved file field by field
-   (`web/app.js`), so a new top-level field or record field can be dropped there. For any new saved field, check that
+   (`web/merge.js`), so a new top-level field or record field can be dropped there. For any new saved field, check that
    merge and test through the served page, not only `buildModel` on a parsed file. [011, 026]
 3. **Check against real data and the user's own reference.** Verify features on the user's real saved files, not only
    synthetic fixtures (gold for level-1 characters, every class and race). Match the number the user actually compares
