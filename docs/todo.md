@@ -31,11 +31,11 @@ Ideas picked for upcoming releases (2026-12-05). Each one: what it is, and what 
 - [x] Check in game: the options window's Dashboard section and `/gah dashboard` window (link box selects and copies)
       (user, 2026-12-29).
 
-## 0.6.0
+## 0.6.0 (2026-12-29)
 - [x] Version, in-game change notes, README and CurseForge description.
-- [ ] Check in game: the "what's new" window after the update, on Forever and Retail.
-- [ ] GitHub release `v0.6.0` (both zips).
-- [ ] Upload the 0.6.0 addon zip to CurseForge and paste the updated description.
+- [x] Check in game: the "what's new" window after the update, on Forever and Retail (user, 2026-12-29).
+- [x] GitHub release `v0.6.0` (both zips).
+- [x] Upload the 0.6.0 addon zip to CurseForge and paste the updated description.
 
 ## 0.5.3 (2026-12-24)
 - [x] Item-scan hint on the hunting panel and Sets page; cheaper missing-list walk; `/gah timings` shows ATT's update pass
