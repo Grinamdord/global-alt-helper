@@ -99,6 +99,17 @@
 		return out;
 	}
 
+	// WHAT: A saved row list "id:counts;id:counts" -> [[id, counts]]; a row without counts ("id:") gives {}.
+	// WHY:  Shared by a character's record (countsOf) and its History saves (filter.js), which use the same text.
+	function parseRows(text) {
+		const out = [];
+		for (const row of String(text || '').split(';')) {
+			const at = row.indexOf(':');
+			if (at > 0) out.push([row.slice(0, at), parseCounts(row.slice(at + 1))]);
+		}
+		return out;
+	}
+
 	// WHAT: A character's counts per code: { all: counts, z / i / p: Map of row id -> counts }, or null when its save has
 	//       none (saved before the addon counted them). Remembered per `types` table, like codesOf.
 	// WHY:  null, not zeros: a character without counts must show "no counts", never 0 (stories 24, 25).
@@ -108,13 +119,7 @@
 		let counts = knownCounts.get(types);
 		if (counts) return counts;
 		counts = { all: parseCounts(types.all) };
-		for (const kind of ['z', 'i', 'p']) {
-			counts[kind] = new Map();
-			for (const row of String(types[kind] || '').split(';')) {
-				const at = row.indexOf(':');
-				if (at > 0) counts[kind].set(row.slice(0, at), parseCounts(row.slice(at + 1)));
-			}
-		}
+		for (const kind of ['z', 'i', 'p']) counts[kind] = new Map(parseRows(types[kind]));
 		knownCounts.set(types, counts);
 		return counts;
 	}
@@ -140,7 +145,7 @@
 		return ORDER.filter(t => types.has(t));
 	}
 
-	const api = { typeOf, typesIn, countsOf, sumTicked, ORDER, OTHER, _t: { TYPE_OF, addCodes, codesOf, parseCounts } };
+	const api = { typeOf, typesIn, countsOf, parseCounts, parseRows, sumTicked, ORDER, OTHER, _t: { TYPE_OF, addCodes, codesOf } };
 	if (typeof module !== 'undefined' && module.exports) module.exports = api;
 	else root.AttThingTypes = api;
 })(typeof window !== 'undefined' ? window : globalThis);

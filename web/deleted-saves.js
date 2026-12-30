@@ -83,6 +83,18 @@
 		return out;
 	}
 
+	// WHAT: The same for counts per type (`k` = { all, z, i, p } as text, GlobalAltHelper.lua ChangedCounts): the later
+	//       overall wins, and row lists are joined with the later ones last.
+	// WHY:  Issue #18. A reader takes the last entry of a row id (filter.js), so joining the text is enough.
+	function mergeCounts(earlier, later) {
+		const out = Object.assign({}, earlier, later);
+		for (const kind of ['z', 'i', 'p']) {
+			const parts = [earlier && earlier[kind], later && later[kind]].filter(Boolean);
+			if (parts.length) out[kind] = parts.join(';');
+		}
+		return out;
+	}
+
 	function filter(data, tabId, list) {
 		list = list || tabs[tabId] || {};
 		if (!data || !data.history || typeof data.history !== 'object') return data;
@@ -106,17 +118,23 @@
 			//       (filter.js) rebuilds each save's rows from that chain. Dropping a deleted save's rows (above all the
 			//       first one's) would lose rows from every later save, and a filtered History line would be wrong.
 			let carryRows = null;
+			// WHAT: The same for the counts per type on deleted saves.
+			let carryCounts = null;
 			for (const s of saves) {
 				if (gone[saveId(s)]) {
 					if (typeof s.v === 'string') carry = s.v;
 					if (s.rows) carryRows = mergeRows(carryRows, s.rows);
+					if (s.k) carryCounts = mergeCounts(carryCounts, s.k);
 					continue;
 				}
 				let kept = carry !== undefined && typeof s.v !== 'string' ? Object.assign({}, s, { v: carry }) : s;
 				if (carryRows) kept = Object.assign({}, kept, { rows: mergeRows(carryRows, kept.rows) });
+				// WHAT: Only onto a save that has counts. WHY: One without any failed to count; the next holds every count again.
+				if (carryCounts && kept.k) kept = Object.assign({}, kept, { k: mergeCounts(carryCounts, kept.k) });
 				out.push(kept);
 				carry = undefined;
 				carryRows = null;
+				carryCounts = null;
 			}
 			history[k] = out;
 		}

@@ -733,9 +733,11 @@ local function AllRows(result)
 	return rows
 end
 
--- WHAT: Rows whose progress or total differ between the previous character entry and the new result.
+-- WHAT: Rows whose progress or total differ between the previous character entry and the new result. A row that is gone
+--       from the new result is stored as {0, 0}.
 -- WHY:  Most days only a handful of rows change; storing only those keeps years of history small (WoW loads the
---       whole file at every login).
+--       whole file at every login). Gone rows: ATT's expansion filters drop whole zones and dungeons (Retail: 425 rows
+--       become 250), and without a note the dashboard would keep counting their old numbers (issue #18).
 local function ChangedRows(previous, result, into)
 	for section, letter in pairs(HISTORY_SECTIONS) do
 		local old = previous[section] or {}
@@ -745,19 +747,71 @@ local function ChangedRows(previous, result, into)
 			local p, t = rec.progress or 0, rec.total or 0
 			if not o or (o.progress or 0) ~= p or (o.total or 0) ~= t then out[id] = { p, t } end
 		end
+		-- WHAT: Rows only the old entry has, unless they were empty already. WHY: See "Gone rows" above.
+		for id, o in pairs(old) do
+			if not (result[section] or {})[id] and (o.total or 0) ~= 0 then out[id] = { 0, 0 } end
+		end
 		into[letter] = out
 	end
 	return into
 end
 
+-- WHAT: One section of saved counts per type ("id:counts;id:counts", MissingList.lua TypeCounts) as { [id] = counts }.
+local function CountRows(text)
+	local rows = {}
+	for id, counts in (text or ""):gmatch("([^:;]+):([^;]*)") do rows[id] = counts end
+	return rows
+end
+
+-- WHAT: The counts per type for a snapshot: everything when `old` is nil, else only what differs from `old` (both are
+--       TypeCounts results): `all` when the overall changed, and per section the changed rows, a gone row as "id:".
+--       An empty table means nothing changed. The outside counts (`o`) are left out: they are the overall minus the rows.
+-- WHY:  Issue #18: History can follow the Thing type filter. Same rule as the rows above, and in the same text form as
+--       the character's record, so the dashboard reads both with one function.
+local function ChangedCounts(old, new)
+	local out = {}
+	if not old or old.all ~= new.all then out.all = new.all or "" end
+	for _, letter in pairs(HISTORY_SECTIONS) do
+		local was, now = CountRows(old and old[letter]), CountRows(new[letter])
+		local parts = {}
+		for id, counts in pairs(now) do if was[id] ~= counts then parts[#parts + 1] = id .. ":" .. counts end end
+		for id in pairs(was) do if not now[id] then parts[#parts + 1] = id .. ":" end end
+		-- WHAT: Sorted. WHY: The same changes always save as the same text, as in TypeCounts.
+		table.sort(parts)
+		if #parts > 0 then out[letter] = table.concat(parts, ";") end
+	end
+	return out
+end
+
+-- WHAT: ATT's expansion filter settings ("ExpansionFilter:<name>"), oldest expansion first, and how many of them ATT
+--       looks at to decide whether the filter is on (ATT src/Modules/Filter.lua: the first 12, not The Last Titan).
+local EXPANSION_FILTERS = { "Classic", "TBC", "Wrath", "Cata", "MoP", "WoD", "Legion", "BfA", "SL", "DF", "TWW", "MID", "TLT" }
+local EXPANSION_FILTERS_CHECKED = 12
+
+-- WHAT: Which of ATT's expansion filters are on: "all" when ATT filters nothing, else their names ("Classic,MID"; "" for
+--       none). nil when ATT's settings can't be read. Only reads; nothing is ever set.
+-- WHY:  Issue #18: saves made with different filters count different things, so the dashboard keeps them on separate
+--       lines. Outside Retail the settings exist but ATT never uses them (its filter is Retail only), so that is "all".
+local function GetExpansionFilters(app)
+	if not app.IsRetail then return "all" end
+	local on, off = {}, false
+	for i, name in ipairs(EXPANSION_FILTERS) do
+		if app.Settings:Get("ExpansionFilter:" .. name) then on[#on + 1] = name
+		elseif i <= EXPANSION_FILTERS_CHECKED then off = true end
+	end
+	return off and table.concat(on, ",") or "all"
+end
+
 -- WHAT: Appends a snapshot for the character at every save: time, overall collected/total, and the rows that changed
 --       since the previous save (empty when nothing changed).
 -- WHY:  Progress over time (hover card, trend line, History chart). The user asked for a point for every save, even
---       when the numbers didn't change. An unchanged save stores only ts/d/p/t (an empty `rows`), so it stays small.
+--       when the numbers didn't change. An unchanged save stores only ts/d/p/t, the settings and an empty `rows` and `k`,
+--       so it stays small.
 --       Counts (not just %) are stored so ATT adding content (total grows, % drops) isn't mistaken for lost progress.
 --       Must run before the character entry is replaced, because the diff is taken against that old entry.
 --       `attVersion` = ATT's version at this save (GetATTVersion, passed in because it is defined further down), or nil.
-local function RecordHistory(db, key, result, attVersion)
+--       `mode`, `expansions` = ATT's mode label and expansion filters (GetExpansionFilters) at this save, or nil.
+local function RecordHistory(db, key, result, attVersion, mode, expansions)
 	local list = db.history[key] or {}
 	db.history[key] = list
 	local previous = db.characters[key]
@@ -774,6 +828,17 @@ local function RecordHistory(db, key, result, attVersion)
 	end
 	-- WHAT: `d` (local date) is kept alongside `ts` for readability of the file; the dashboard uses `ts`.
 	local snap = { ts = time(), d = date("%Y-%m-%d"), p = p, t = t, rows = rows }
+	-- WHAT: ATT's settings on every save: `m` = its mode label, `x` = its expansion filters.
+	-- WHY:  Issue #18: the dashboard draws a separate line per combination. On every save, not only on a change, so
+	--       deleting a save on the dashboard can't lose them; the same text over and over adds next to nothing.
+	snap.m, snap.x = mode, expansions
+	-- WHAT: `k` = counts per type (ChangedCounts): all of them unless both the newest snapshot and the character's last
+	--       record have some; nil when this logout's count failed.
+	-- WHY:  A changed-rows save only makes sense on top of a full one. Records had counts before History did (issue #16).
+	if result.types then
+		local last = list[#list]
+		snap.k = ChangedCounts(last and last.k and previous and previous.types or nil, result.types)
+	end
 	-- WHAT: Record ATT's version as `v` only when it differs from the newest earlier snapshot that records one (or
 	--       none does yet). A snapshot without `v` is on the same version as the last one that has it.
 	-- WHY:  PRD-002: the dashboard measures an ATT update's size by comparing a character's last snapshot on the old
@@ -1153,7 +1218,14 @@ local function WriteCharacter(app, result, reason)
 	local db = InitDB()
 	-- WHAT: History first, behind pcall. WHY: It diffs against the old entry; a history bug must never block the save.
 	--       GetATTVersion is called inside the pcall'd function too, so a failure there can't block the save either.
-	pcall(function() RecordHistory(db, GetCharacterKey(), result, GetATTVersion()) end)
+	-- WHAT: ATT's mode label (e.g. "Unique Mode", "Account Mode") and expansion filters, each read on its own.
+	-- WHY:  In Account/Debug mode numbers are not character-specific; the dashboard can flag it. pcall: a change in ATT's
+	--       settings may cost these labels, never the save.
+	local okMode, mode = pcall(function() return app.Settings.GetModeString and app.Settings:GetModeString() end)
+	if not okMode or type(mode) ~= "string" then mode = nil end
+	local okExp, expansions = pcall(GetExpansionFilters, app)
+	if not okExp then expansions = nil end
+	pcall(function() RecordHistory(db, GetCharacterKey(), result, GetATTVersion(), mode, expansions) end)
 	local className, classFile = UnitClass("player")
 	local raceName, raceFile = UnitRace("player")
 	local currentMapID = ResolveCurrentZone(app, result.zones)
@@ -1178,9 +1250,7 @@ local function WriteCharacter(app, result, reason)
 		--       collections from this session are never counted as "made since its last save".
 		lastUpdated = logoutTime or time(),
 		stats = CollectStats(app),
-		-- WHAT: ATT's mode label (e.g. "Unique Mode", "Account Mode").
-		-- WHY:  In Account/Debug mode numbers are not character-specific; the dashboard can flag it.
-		mode = (app.Settings and app.Settings.GetModeString) and app.Settings:GetModeString() or nil,
+		mode = mode,
 		global = result.global,
 		-- WHAT: Pointer to the zone row the character was in at scan time.
 		-- WHY:  Its numbers already live in `zones`; storing only the ID avoids duplicating data.

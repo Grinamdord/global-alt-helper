@@ -9,8 +9,8 @@
 //       Outside any expansion and Professions when ticked.
 //       With a type filter on (issue #17), every cell and overall first becomes the sum of its ticked types, from the
 //       counts per type each save holds (typedView); the expansion filter then works on those numbers. A character
-//       without such counts gets Model.noTypesCell everywhere. History doesn't follow types until its saves hold counts
-//       per type (issue #18).
+//       without such counts gets Model.noTypesCell everywhere. History follows both, from the rows and the counts per
+//       type its saves hold (issue #18); a save without counts per type is left out under a type filter.
 // WHY:  PRD-003 stories 1-14. The dashboard can only narrow what ATT counted at logout, so the filtered overall is
 //       built from the rows ATT saved. Counting units never overlap: zone rows (they already include their sub-zones,
 //       as ATT's own numbers do), dungeon / raid rows and profession rows. Everything else in ATT's overall (world
@@ -142,8 +142,8 @@
 	}
 
 	// WHAT: Whether the filter leaves out any of these Thing types (the types the tab's data has, thing-types.js).
-	// WHY:  Apart from isActive: History follows only the expansions for now, and the overall's label depends on which of
-	//       the two is on. A type the tab doesn't have is no filter.
+	// WHY:  Apart from isActive: the overall's label depends on which of the two is on. A type the tab doesn't have is no
+	//       filter.
 	function typesActive(filter, types) {
 		const f = normalize(filter);
 		return (types || []).some(t => f.offTypes.includes(t));
@@ -305,11 +305,14 @@
 	//       `raw` = the character's saved record: when the newest save has the record's overall, that save's rows are
 	//       the record's own. WHY: the addon saves changed rows but never removed ones, so a row that vanished from the
 	//       record (Retail: five characters' dungeons after a 24 December save) would otherwise stay in the rebuilt
-	//       rows and the newest History point would disagree with the Table (story 4).
-	function filterHistory(points, idx, f, raw) {
+	//       rows and the newest History point would disagree with the Table (story 4). Newer saves record gone rows as 0.
+	//       `offTypes` (issue #18) = the unticked Thing types when some are: every number then comes from the saves' counts
+	//       per type, rebuilt from save to save in the same way (typedHistory). A save without counts is left out, so a
+	//       line never mixes filtered and unfiltered points (story 26); the next one holds every count again.
+	function filterHistory(points, idx, f, raw, offTypes) {
+		if (offTypes) return typedHistory(points, idx, f, raw, offTypes);
 		const state = { z: new Map(), i: new Map(), p: new Map() };
 		const list = points || [];
-		const g = raw && raw.global;
 		return list.map((pt, n) => {
 			for (const kind of ['z', 'i', 'p']) {
 				for (const [id, v] of Object.entries((pt.rows && pt.rows[kind]) || {})) {
@@ -317,14 +320,37 @@
 					state[kind].set(String(id), { kind, id: String(id), progress: Number(a[0]) || 0, total: Number(a[1]) || 0 });
 				}
 			}
-			const isRecord = n === list.length - 1 && g && (g.progress || 0) === pt.progress && g.total === pt.total;
-			const rows = isRecord ? savedRows(raw) : [...state.z.values(), ...state.i.values(), ...state.p.values()];
-			const c = combine(idx, f, { progress: pt.progress, total: pt.total }, rows);
-			// WHAT: `att` = the save's own (unfiltered) overall. WHY: The History chart's save card (issue #20) shows it
-			//       next to the filtered number and lists a deleted save by ATT's numbers, not by a passing filter's.
-			return Object.assign({}, pt, { progress: c.progress, total: c.total, percent: c.total > 0 ? Model.percent(c.progress, c.total) : 0,
-				att: { progress: pt.progress, total: pt.total } });
+			const rows = n === list.length - 1 && isRecordOf(pt, raw && raw.global) ? savedRows(raw) : stateRows(state);
+			return filteredPoint(pt, combine(idx, f, { progress: pt.progress, total: pt.total }, rows));
 		});
+	}
+
+	// WHAT: Whether a save has the same overall as the character's record. All rows of a rebuilt state. A save with its
+	//       filtered overall `c`; `att` = the save's own (unfiltered) overall.
+	// WHY:  Shared by filterHistory and typedHistory. `att`: the History chart's save card (issue #20) shows it next to
+	//       the filtered number and lists a deleted save by ATT's numbers, not by a passing filter's.
+	const isRecordOf = (pt, g) => !!g && (g.progress || 0) === pt.progress && g.total === pt.total;
+	const stateRows = state => [...state.z.values(), ...state.i.values(), ...state.p.values()];
+	const filteredPoint = (pt, c) => Object.assign({}, pt, { progress: c.progress, total: c.total, percent: c.total > 0 ? Model.percent(c.progress, c.total) : 0,
+		att: { progress: pt.progress, total: pt.total } });
+
+	// WHAT: filterHistory under a type filter: each save's ticked types, then the expansion filter on those numbers.
+	//       `raw` = the character's record with `typed` = its numbers for the ticked types (typedView), if it has any.
+	// WHY:  Each row's sum is worked out once, when a save changes it, not again for every later save.
+	function typedHistory(points, idx, f, raw, offTypes) {
+		let state = null;
+		const out = [], list = points || [];
+		list.forEach((pt, n) => {
+			if (!pt.counts) { state = null; return; }
+			if (!state) state = { all: { progress: 0, total: 0 }, z: new Map(), i: new Map(), p: new Map() };
+			if (typeof pt.counts.all === 'string') state.all = Types.sumTicked(Types.parseCounts(pt.counts.all), offTypes);
+			for (const kind of ['z', 'i', 'p']) {
+				for (const [id, counts] of Types.parseRows(pt.counts[kind])) state[kind].set(id, Object.assign({ kind, id }, Types.sumTicked(counts, offTypes)));
+			}
+			const typed = n === list.length - 1 && raw && isRecordOf(pt, raw.global) ? raw.typed : null;
+			out.push(filteredPoint(pt, combine(idx, f, state.all, typed ? savedRows(typed) : stateRows(state))));
+		});
+		return out;
 	}
 
 	// WHAT: The kind and id a Table row stands for ('z' + mapID, 'i' + instanceID), or null (profession rows and
@@ -360,9 +386,8 @@
 	//       Outside / Professions is unticked, byTypes = a Thing type is, active = either. When active: model.sections
 	//       filtered (the unfiltered ones kept as model.allSections), model.totalRow rebuilt, and per character: global /
 	//       savedGlobal filtered, attGlobal = ATT's own overall, filtered = the overall's label (overallLabel).
-	//       byRows also sets model.rowShown(kind, id) and filters history / trend. byTypes sets ch.typed (typedView) or
-	//       ch.noTypes, takes the hover card's stats from the ticked types and drops ch.trend: its saves have no counts
-	//       per type yet (issue #18), and unfiltered gains beside filtered numbers would mislead (user, 2026-12-29).
+	//       history and trend are filtered too (filterHistory). byRows also sets model.rowShown(kind, id). byTypes sets
+	//       ch.typed (typedView) or ch.noTypes and takes the hover card's stats from the ticked types.
 	// WHY:  One step after the model is built, so every page of the tab (Table, hover cards, missing panel, History)
 	//       reads the same filtered numbers (story 4). When inactive nothing else is touched (story 13).
 	function apply(model, rawFilter, tabId) {
@@ -382,15 +407,14 @@
 			ch.global = o.cell;
 			ch.savedGlobal = o.saved;
 			ch.filtered = label;
-			if (byRows) {
-				ch.history = filterHistory(ch.history, idx, f, ch.raw);
-				ch.trend = Model.trendOf(ch.history);
-			}
+			ch.history = byTypes
+				? filterHistory(ch.history, idx, f, { global: ch.raw && ch.raw.global, typed: view && view.raw }, f.offTypes)
+				: filterHistory(ch.history, idx, f, ch.raw);
+			ch.trend = Model.trendOf(ch.history);
 			if (byTypes) {
 				ch.typed = view;
 				ch.noTypes = !view;
 				ch.derived = view ? Model.derivedStats(view) : null;
-				ch.trend = null;
 			}
 		});
 		const cells = model.chars.map(ch => (ch.noTypes && ch.attGlobal ? Model.noTypesCell() : ch.global));

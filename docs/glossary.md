@@ -122,3 +122,13 @@ size, but the game's saved file is never changed, the Table is unchanged, and Un
 its own list.
 
 See also: Filter bar.
+
+---
+
+## History line
+
+One character's saves made with the same ATT settings (its mode and its expansion filters), joined on the History chart.
+A character whose settings changed has several, each named by its setting ("Grinamdord · Midnight only"). Saves from before
+the settings were recorded share one line, "older saves".
+
+See also: Deleted save, Filter bar.

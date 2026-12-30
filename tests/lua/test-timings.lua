@@ -233,4 +233,74 @@ do
 	check("client without heirlooms", okRead and next(GlobalAltHelper.heirlooms) == nil)
 end
 
+-- WHAT: Issue #18: History saves through whole logouts: ATT's settings, counts per type, changed rows only, gone rows.
+do
+	assert(loadfile(ADDON_DIR .. "MissingList.lua"))("GlobalAltHelper", ns)
+	local got = { [1] = true }
+	local function thing(id, key) return { key = key, [key] = id, name = "T" .. id, collectible = true, collected = got[id] or false } end
+	local zoneTwo = true
+	local function session()
+		local zones = { { key = "mapID", mapID = 5, name = "One", g = { thing(1, "questID"), thing(2, "sourceID") } } }
+		if zoneTwo then zones[2] = { key = "mapID", mapID = 6, name = "Two", g = { thing(3, "questID") } } end
+		local root = { g = { { RootCategory = "Zones", g = zones } } }
+		AllTheThings.GetDatabaseRoot, AllTheThings.CurrentMapID = function() return root end, 5
+	end
+	-- WHAT: ATT's settings; every write is noted. WHY: The addon may only read them.
+	local values, writes = {}, 0
+	for _, n in ipairs({ "Classic", "TBC", "Wrath", "Cata", "MoP", "WoD", "Legion", "BfA", "SL", "DF", "TWW", "MID" }) do values["ExpansionFilter:" .. n] = true end
+	AllTheThings.IsRetail = true
+	AllTheThings.Settings = {
+		Get = function(_, k) return values[k] or false end, Set = function() writes = writes + 1 end,
+		GetModeString = function() return "Solo Mage Unique Mode" end,
+	}
+	local function logout()
+		session()
+		fire("PLAYER_LOGOUT")
+		local h = GlobalAltHelper.history["Tester-Realm"]
+		return h[#h], #h
+	end
+	local function count(t) local n = 0; for _ in pairs(t) do n = n + 1 end return n end
+	GlobalAltHelper.characters, GlobalAltHelper.history = {}, {}
+
+	local a = logout()
+	check("history: mode and all expansions", a.m == "Solo Mage Unique Mode" and a.x == "all", tostring(a.m) .. " / " .. tostring(a.x))
+	check("history: first save has every count", a.k and a.k.all == "q=1/2,v=0/1" and a.k.z == "5:q=1/1,v=0/1;6:q=0/1", a.k and a.k.z)
+	local b = logout()
+	check("history: unchanged save adds no counts or rows", b.k and count(b.k) == 0 and count(b.rows) == 0 and b.m == a.m and b.x == "all")
+	got[3] = true
+	local c = logout()
+	check("history: only the changed row", c.k.all == "q=2/2,v=0/1" and c.k.z == "6:q=1/1" and c.rows.z[5] == nil and c.rows.z[6][1] == 1, c.k.z)
+
+	-- WHAT: ATT's "current expansion only" button turns off all but one; zone 6 then vanishes from the record.
+	for k in pairs(values) do values[k] = k == "ExpansionFilter:MID" end
+	zoneTwo = false
+	local d = logout()
+	check("history: expansion filters named", d.x == "MID", d.x)
+	check("history: gone row saved as nothing", d.k.z == "6:" and d.rows.z[6][1] == 0 and d.rows.z[6][2] == 0 and d.rows.z[5] == nil, d.k.z)
+	values["ExpansionFilter:Classic"], values["ExpansionFilter:TLT"] = true, true
+	check("history: several filters", logout().x == "Classic,MID,TLT")
+	for k in pairs(values) do values[k] = false end
+	check("history: every filter off", logout().x == "")
+	AllTheThings.IsRetail = false
+	check("history: ATT ignores the filters outside Retail", logout().x == "all")
+	check("ATT's settings never written", writes == 0)
+
+	-- WHAT: A failed count, then a good one: no counts, then all of them again.
+	local real = ns.TypeCounts
+	ns.TypeCounts = function() error("boom", 0) end
+	check("history: failed count leaves none", logout().k == nil)
+	ns.TypeCounts = real
+	check("history: every count after a failed one", logout().k.z == "5:q=1/1,v=0/1")
+	-- WHAT: A record with counts from before History saved any (issue #16's version).
+	local h = GlobalAltHelper.history["Tester-Realm"]
+	h[#h].k = nil
+	check("history: every count when the save before has none", logout().k.z == "5:q=1/1,v=0/1")
+	-- WHAT: Settings that raise errors lose only the labels.
+	AllTheThings.Settings.Get, AllTheThings.Settings.GetModeString = function() error("x") end, function() error("x") end
+	AllTheThings.IsRetail = true
+	local _, before = logout()
+	local e, after = logout()
+	check("history: unreadable settings still save", after == before + 1 and e.m == nil and e.x == nil and e.k ~= nil)
+end
+
 print(string.format("%d passed, %d failed", passes, fails))

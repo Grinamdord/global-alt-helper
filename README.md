@@ -239,7 +239,7 @@ GlobalAltHelper = {
   },
   -- One snapshot per save, even when nothing changed. rows holds every row in the first snapshot, then only rows that changed (empty when none did).
   history = {
-    ["Name-Realm"] = { { ts = saveTime, d = "2026-11-25", p = collected, t = total, rows = { z = { [uiMapID] = { p, t } }, i = {...}, p = {...} } }, ... },
+    ["Name-Realm"] = { { ts = saveTime, d = "2026-11-25", p = collected, t = total, rows = { z = { [uiMapID] = { p, t } }, i = {...}, p = {...} }, m = "ATT mode", x = "all" or "Classic,MID" (ATT's expansion filters), k = { counts per type, same text as types } }, ... },
   },
 }
 ```

@@ -125,6 +125,31 @@
 	// Characters / columns
 	// ------------------------------------------------------------------------------------------------
 
+	// WHAT: ATT's expansion filters by the names the addon saves (`x`, GlobalAltHelper.lua EXPANSION_FILTERS), oldest first.
+	// WHY:  The Last Titan is left out: ATT itself skips it when it checks whether a filter is on, and it has no content yet.
+	const EXPANSION_FILTERS = {
+		Classic: 'Classic', TBC: 'The Burning Crusade', Wrath: 'Wrath of the Lich King', Cata: 'Cataclysm', MoP: 'Mists of Pandaria',
+		WoD: 'Warlords of Draenor', Legion: 'Legion', BfA: 'Battle for Azeroth', SL: 'Shadowlands', DF: 'Dragonflight', TWW: 'The War Within', MID: 'Midnight',
+	};
+
+	// WHAT: The ATT settings a save was made with: { mode, exp, key } or null when the save doesn't say. mode = ATT's
+	//       mode label without colour codes, exp = "Midnight only", "all but Legion", "all expansions"..., key = equal for
+	//       saves that may share a line.
+	// WHY:  Issue #18: numbers counted with other settings must never be joined. The key leaves digits out: with ATT's
+	//       level filter on, the label starts with the character's level, and every level-up would start a new line.
+	function settingsOf(save) {
+		if (typeof save.m !== 'string' && typeof save.x !== 'string') return null;
+		const mode = (save.m || '').replace(/\|c[0-9a-f]{8}|\|r/gi, '').trim();
+		const all = Object.keys(EXPANSION_FILTERS);
+		const on = typeof save.x !== 'string' ? null : save.x === 'all' ? all : all.filter(k => save.x.split(',').includes(k));
+		const off = on && all.filter(k => !on.includes(k));
+		const names = list => list.map(k => EXPANSION_FILTERS[k]).join(', ');
+		// WHAT: Up to three names in full, on or off; in between the short names. WHY: Always says exactly which set it is.
+		const exp = !on ? 'unknown expansions' : !off.length ? 'all expansions' : !on.length ? 'no expansions'
+			: on.length <= 3 ? names(on) + ' only' : off.length <= 3 ? 'all but ' + names(off) : on.join(', ');
+		return { mode, exp, key: mode.replace(/\d+/g, '') + '|' + (on ? on.join(',') : '?') };
+	}
+
 	// WHAT: Turns the addon's snapshot list into [{ t: ms timestamp, progress, total, percent }], oldest first.
 	// WHY:  The addon appends a snapshot at every save (GlobalAltHelper.lua RecordHistory).
 	//       `ts` is the save time; very early test files had only `d` (a local date), read as local midnight. A parse of
@@ -145,16 +170,34 @@
 				// WHAT: The rows saved with this snapshot (z/i/p: every row on the first save, the changed ones after).
 				// WHY:  PRD-003: the Filter bar (filter.js) rebuilds each save's rows to filter History's overall lines.
 				if (s.rows) point.rows = s.rows;
+				// WHAT: The counts per type saved with it (`k`: all of them on the first such save, the changed ones after),
+				//       and the ATT settings it was made with. WHY: Issue #18: the type filter and the separate lines.
+				if (s.k) point.counts = s.k;
+				const settings = settingsOf(s);
+				if (settings) point.settings = settings;
 				return point;
 			})
 			.sort((a, b) => a.t - b.t);
 	}
 
+	// WHAT: A save's settings key, null when it recorded none (saved before issue #18).
+	const settingsKey = pt => (pt.settings ? pt.settings.key : null);
+
+	// WHAT: The saves the hover card compares: those with the newest save's settings, plus those that recorded none.
+	// WHY:  User, 2026-12-29: progress keeps counting across the older saves, but two saves known to have different
+	//       settings are never mixed (14,700 against 81,000 things is no progress).
+	const comparable = hist => {
+		const key = hist.length ? settingsKey(hist[hist.length - 1]) : null;
+		return hist.filter(pt => settingsKey(pt) === key || settingsKey(pt) === null);
+	};
+
 	// WHAT: Collected-item gains: last session (since the previous snapshot), last 7 / 30 days, since tracking began.
 	// WHY:  Counts (not % points) are the honest measure: ATT adding content raises the total and lowers the %, even on a
 	//       day the character collected things. The baseline for "last N days" is the newest snapshot at least N days
 	//       older than the latest one; if none is that old, `partial` is set (the window isn't covered yet).
-	function trendOf(hist) {
+	//       `hist` in the result = the saves compared, for the card's small chart.
+	function trendOf(history) {
+		const hist = comparable(history);
 		if (!hist.length) return null;
 		const last = hist[hist.length - 1];
 		const since = days => {
@@ -167,7 +210,7 @@
 		};
 		const prev = hist.length > 1 ? hist[hist.length - 2] : null;
 		return {
-			first: hist[0], last, points: hist.length,
+			hist, first: hist[0], last, points: hist.length,
 			session: prev ? { gain: last.progress - prev.progress, from: prev } : null,
 			week: since(7), month: since(30), all: since(Infinity),
 		};
@@ -723,7 +766,7 @@
 
 	// WHAT: trendOf / sumCells / cell / estCell / noTypesCell / derivedStats are exported too. WHY: The Filter bar
 	//       (filter.js) rebuilds trends, cells, sums and the hover card's stats from filtered numbers with the same rules.
-	const api = { buildModel, percent, restedOf, CLASS_COLORS, raceRank, raceLabel, FACTION_ORDER, updateNotice, compareVersions, trendOf, sumCells, cell, estCell, noTypesCell, derivedStats };
+	const api = { buildModel, percent, restedOf, CLASS_COLORS, raceRank, raceLabel, FACTION_ORDER, updateNotice, compareVersions, trendOf, settingsKey, sumCells, cell, estCell, noTypesCell, derivedStats };
 	if (typeof module !== 'undefined' && module.exports) module.exports = api;
 	else root.AttModel = api;
 })(typeof window !== 'undefined' ? window : globalThis);

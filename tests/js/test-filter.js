@@ -326,10 +326,28 @@ eq('Professions off alone: overall minus the profession', overall(F.apply(model(
 	eq('estimate: by the thing\'s own type, not the logged kind', est({ offTypes: ['Character Unlocks'] }).chars[0].global.est.gain, 2);
 	eq('estimate: the character\'s own estimate is untouched', noV.chars[0].estimate.overall, 3);
 
-	// WHAT: History doesn't follow types yet, and the card's gains are dropped (issue #18).
-	const h = { 'Alt-Realm': [{ ts: 100, p: 380, t: 2000 }, { ts: 200, p: 400, t: 2000 }] };
-	const hm = run({ offTypes: ['Quests'] }, { characters: { 'Alt-Realm': withTypes() }, history: h });
-	eq('History under a type filter: ATT\'s numbers, no trend', [hm.chars[0].history.map(p => p.progress), hm.chars[0].trend], [[380, 400], null]);
+	// WHAT: History under a type filter (issue #18). Saves: 100 without counts, 200 with all of them, 300 where the
+	//       Cataclysm zone gained 3 quests, 400 where it vanished, 500 equal to the record again (all 5 of its rows back).
+	const k0 = { all: 'q=197/1000,a=20/150,c=10/50,v=160/700,m=7/70,r=3/30', z: types.z.replace('4:q=2/20', '4:q=0/20'), i: types.i, p: types.p };
+	const h = [{ ts: 100, p: 380, t: 2000 }, { ts: 200, p: 397, t: 2000, k: k0 }, { ts: 300, p: 400, t: 2000, k: { all: types.all, z: '4:q=3/20,v=8/80' } },
+		{ ts: 400, p: 389, t: 1900, k: { all: 'q=197/980,a=20/150,c=10/50,v=152/620,m=7/70,r=3/30', z: '4:' } }, { ts: 500, p: 400, t: 2000, k: { all: types.all, z: '4:q=2/20,v=8/80' } }];
+	const hist = (f, saves) => run(f, { characters: { 'Alt-Realm': withTypes() }, history: { 'Alt-Realm': saves || h } }).chars[0];
+	const nums = ch => ch.history.map(p => [p.progress, p.total]);
+	const qs = hist({ offTypes: only('Quests') });
+	eq('History: quests only, from the first save with counts', nums(qs), [[197, 1000], [200, 1000], [197, 980], [200, 1000]]);
+	eq('History: trend and save card follow', [qs.trend.points, qs.trend.all.gain, qs.history[0].att], [4, 3, { progress: 397, total: 2000 }]);
+	const cataQ = { offExp: ['1', '?'], outside: false, prof: false, offTypes: only('Quests') };
+	eq('History: Cataclysm quests, a gone row counts nothing', nums(hist(cataQ)), [[0, 20], [3, 20], [0, 0], [2, 20]]);
+	eq('History ends on the Table\'s number', [nums(hist(cataQ)).pop(), nums(qs).pop()], [[2, 20], [200, 1000]]);
+	eq('History: ticking everything keeps every save', nums(hist({})).map(p => p[0]), [380, 397, 400, 389, 400]);
+	eq('History: no counts, no points, no trend', [nums(hist({ offTypes: ['Quests'] }, h.slice(0, 1))), hist({ offTypes: ['Quests'] }, h.slice(0, 1)).trend], [[], null]);
+	// WHAT: A save whose count failed is left out; the next holds every count and starts afresh.
+	const failed = [h[1], { ts: 300, p: 398, t: 2000 }, { ts: 400, p: 380, t: 1900, k: { all: 'q=195/980', z: '1:q=30/100' } }];
+	eq('History: a failed count is skipped, old rows forgotten', nums(hist(cataQ, failed)), [[0, 20], [0, 0]]);
+	// WHAT: Deleting the first save with counts (issue #20) hands its counts to the next kept one.
+	const D2 = require('../../web/deleted-saves.js');
+	const cut = D2.filter({ history: { 'Alt-Realm': h } }, 't', { 'Alt-Realm': { 200: {}, 400: {} } }).history['Alt-Realm'];
+	eq('History: deleted saves pass their counts on', [nums(hist(cataQ, cut)), nums(hist({ offTypes: only('Quests') }, cut))], [[[3, 20], [2, 20]], [[200, 1000], [200, 1000]]]);
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -406,6 +424,18 @@ if (real) {
 	const wrongTypes = withCounts.flatMap(i => cellsOf(base).filter((r, k) => (c => add[i][k][0] !== (c ? c.progress : 0) || add[i][k][1] !== (c ? c.total : 0))(r.cells[i])).map(r => base.chars[i].name + ' ' + r.label));
 	eq('real: types add up to every cell', wrongTypes.slice(0, 5), []);
 	eq('real: no unfiltered number without counts', unfiltered, 0);
+	// WHAT: History under a type filter on real counts (issue #18): the record's counts as its newest save's, with the record's
+	//       overall changed so they are rebuilt from the save itself, give the Table's number for every type and expansion.
+	const c0 = real.characters[base.chars[withCounts[0]].key], key0 = base.chars[withCounts[0]].key;
+	const mism = [];
+	for (const t of tabTypes) for (const k of keys) {
+		const f = { offTypes: tabTypes.filter(x => x !== t), offExp: keys.filter(x => x !== k), prof: false };
+		const one = saves => F.apply(M.buildModel({ characters: { [key0]: c0 }, history: { [key0]: saves } }, 'continent', 'name'), f, 'forever').chars[0];
+		const pt = one([{ ts: 1, p: 1, t: c0.global.total, k: { all: c0.types.all, z: c0.types.z, i: c0.types.i, p: c0.types.p } }]);
+		const table = pt.savedGlobal || { progress: 0, total: 0 };
+		if (pt.history[0].progress !== table.progress || pt.history[0].total !== table.total) mism.push(t + ' / ' + k);
+	}
+	eq('real: a save\'s counts give the Table\'s filtered number', mism, []);
 	console.log(`real: ${tabTypes.length} types checked on ${withCounts.length} of ${base.chars.length} characters`);
 	console.log(`real: ${keys.length} expansions, ${hist.length} histories checked`);
 } else {

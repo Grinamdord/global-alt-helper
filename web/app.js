@@ -834,15 +834,12 @@
 		// WHAT: Progress over time from the daily snapshots.
 		// WHY:  Gains in collected items (see trendOf); "since tracking began" also shows the % then and now.
 		const tr = ch.trend;
-		// WHAT: No progress lines or chart while a type filter is on (`byTypes`: filter.js set ch.typed or ch.noTypes).
-		// WHY:  History saves have no counts per type until issue #18; gains of every type beside filtered numbers would
-		//       mislead (user's choice, 2026-12-29).
+		// WHAT: Whether a type filter is on (filter.js set ch.typed or ch.noTypes).
+		// WHY:  Saves without counts per type are left out then, so having none doesn't mean there is no history.
 		const byTypes = !!(ch.typed || ch.noTypes);
 		const day = t => new Date(t).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
-		if (byTypes) {
-			// Nothing to add: see above.
-		} else if (!tr) {
-			rows.push(['Progress', '<span style="color:var(--muted)">No history yet — starts with the next save</span>']);
+		if (!tr) {
+			rows.push(['Progress', `<span style="color:var(--muted)">${byTypes ? 'No save with counts per type yet' : 'No history yet'} — starts with the next save</span>`]);
 		} else if (tr.points < 2) {
 			rows.push(['Progress', `<span style="color:var(--muted)">Tracking since ${esc(fmtDate(tr.first.t / 1000))}</span>`]);
 		} else {
@@ -859,7 +856,8 @@
 			`<div class="sub">${sub}${ch.realm ? ' · ' + esc(ch.realm) : ''} · ${esc(ch.faction)}</div>` +
 			`<table>${rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('')}</table>` +
 			// WHAT: Trend chart under the progress lines (see sparkline).
-			(byTypes ? '' : sparkline(ch.history, ch.color));
+			// WHY:  tr.hist, not ch.history: saves made with other ATT settings are never drawn on one line (issue #18).
+			(tr ? sparkline(tr.hist, ch.color) : '');
 	}
 
 	// WHAT: Small toolbar chip ("↻ 3 need a login") whose hover popover lists which characters need a login
@@ -928,8 +926,8 @@
 	//       expansion, Professions, and while a filter is on a "Filter on" note with Clear filters. '' without a model.
 	// WHY:  PRD-003 stories 1, 5-7, 10, 11: one bar per game tab that the Table, hover cards, missing panel and History
 	//       all follow. Boxes are inputs inside labels, so the whole name is clickable; app.js's change handler saves
-	//       the choice and redraws. `view` = the page it stands on: History says when it doesn't follow the types.
-	function filterBarHtml(model, view) {
+	//       the choice and redraws.
+	function filterBarHtml(model) {
 		const fm = model && model.filter;
 		if (!fm) return '';
 		const f = fm.filter;
@@ -945,10 +943,8 @@
 			box('data-filter-extra="outside"', f.outside, 'Outside any expansion', 'Things ATT counts in no zone, dungeon / raid or profession row: world drops, continent-wide things, ...') +
 			box('data-filter-extra="prof"', f.prof, 'Professions', 'Profession rows (they have no expansion)') +
 			typeToggleHtml(fm, typesOn) +
-			// WHAT: On History a type filter gets its own words. WHY: Its saves have no counts per type until issue #18, so
-			//       the lines count every type, and the page must say so.
 			(fm.active
-				? `<span class="fb-on">${esc(view === 'history' && typesOn ? 'Type filter on: History still counts every type' : filterText(fm))}</span><button data-filter-clear>Clear filters</button>`
+				? `<span class="fb-on">${esc(filterText(fm))}</span><button data-filter-clear>Clear filters</button>`
 				: `<span class="fb-hint">Everything ticked: ATT's own numbers</span>`) +
 			`</div>` + typeBarHtml(fm, box, typesOn);
 	}
@@ -1077,7 +1073,7 @@
 		if (linkbar) linkbar.innerHTML = linkBannerHtml() + updateBannerHtml();
 		// WHAT: The Filter bar on the Table and History views, the pages its numbers apply to; empty elsewhere.
 		const filterbar = document.getElementById('filterbar');
-		if (filterbar) filterbar.innerHTML = model && model.chars.length && (view === 'table' || view === 'history') ? filterBarHtml(model, view) : '';
+		if (filterbar) filterbar.innerHTML = model && model.chars.length && (view === 'table' || view === 'history') ? filterBarHtml(model) : '';
 
 		// WHAT: Content: table, or instructions / error.
 		const content = document.getElementById('content');
