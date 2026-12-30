@@ -394,6 +394,32 @@
 		};
 	}
 
+	// WHAT: The Account column's key, name and colour (ATT's own colour for Account Mode).
+	// WHY:  Issue #19. The key can't be a character's: those are always "Name-Realm".
+	const ACCOUNT = { key: '*account*', name: 'Account', color: '#00ccff' };
+
+	// WHAT: The export data as the Account view reads it: `accountView` = the account's record (GlobalAltHelper.lua
+	//       WriteAccount) and its History under ACCOUNT.key; null when no Account Mode logout has been saved.
+	// WHY:  buildModel, the deleted saves and the Filter bar then work on the account exactly as on a character. The
+	//       characters stay in the data for the pages that aren't about collection numbers.
+	function accountData(data) {
+		const a = data && data.account;
+		if (!a || !a.record || !a.record.global) return null;
+		return Object.assign({}, data, { accountView: a.record, history: { [ACCOUNT.key]: a.history || [] } });
+	}
+
+	// WHAT: The Account view's one column. No estimate, "needs a login" mark or race: `account` tells the page to leave
+	//       a character's details out.
+	// WHY:  PRD-003 story 31: an account count is one number. An estimate adds what *other* characters collected since an
+	//       alt's save, which means nothing for the whole account.
+	function accountColumn(data) {
+		const ch = Object.assign(makeCharacter(ACCOUNT.key, data.accountView),
+			{ account: true, name: ACCOUNT.name, color: ACCOUNT.color, className: '', race: ACCOUNT.name, raceName: ACCOUNT.name, attRanks: null, stale: null, estimate: null });
+		ch.history = historyOf((data.history || {})[ch.key]);
+		ch.trend = trendOf(ch.history);
+		return { chars: [ch], groups: [{ faction: ch.faction, race: ch.race, raceName: ch.raceName, chars: [ch] }] };
+	}
+
 	// WHAT: Sort key for a race within its faction.
 	function raceRank(faction, race) {
 		const list = RACE_ORDER[faction] || [];
@@ -405,6 +431,7 @@
 	// WHY:  Order = faction (Alliance, Horde, others) → race → class name → character name, so each class sits in the
 	//       same relative position across race groups (user request).
 	function buildColumns(data) {
+		if (data.accountView) return accountColumn(data);
 		// WHAT: Skip characters on the addon's ignore list (/gah ignore).
 		// WHY:  The addon keeps their entry (un-ignoring restores it; their gold still counts, see hiddenGold) but hides it.
 		const ignored = data.ignored || {};
@@ -588,6 +615,12 @@
 	const GATHERING = new Set([182, 186, 393]);
 
 	function buildProfessions(chars) {
+		// WHAT: The account: one row per profession, by name. WHY: It has all of them, not one character's two slots.
+		if (chars.length === 1 && chars[0].account) {
+			return Object.entries(chars[0].raw.professions || {}).sort((a, b) => a[1].name.localeCompare(b[1].name)).map(([id, p]) =>
+				makeRow('prof:' + id, p.name, chars, ch => Object.assign(estCell(ch, 'p:' + id, p.progress, p.total) || { progress: 0, total: 0, percent: null },
+					{ skillID: Number(id), name: p.name }), { profession: true, skillID: Number(id), indent: 0 }));
+		}
 		// WHAT: Per character: primaries ordered crafting before gathering, then by name; secondaries by skill ID.
 		// WHY:  Crafting-first is the user's chosen rule (e.g. Blacksmithing over Mining). The name tie-break keeps two
 		//       crafting (or two gathering) professions in a stable order from save to save.
@@ -703,6 +736,8 @@
 		const newest = newestAttVersion(chars);
 		return {
 			canGroupByExpansion: zoneExpansions.size > 1,
+			// WHAT: True for the Account view (accountData). WHY: The page then draws one column without character details.
+			account: !!data.accountView,
 			chars,
 			// WHAT: Gold held by ignored (hidden) characters: [{ name, gold }], gold null when none is saved yet.
 			// WHY:  User: a bank alt is hidden from the table but its money still belongs in the gold total.
@@ -766,7 +801,7 @@
 
 	// WHAT: trendOf / sumCells / cell / estCell / noTypesCell / derivedStats are exported too. WHY: The Filter bar
 	//       (filter.js) rebuilds trends, cells, sums and the hover card's stats from filtered numbers with the same rules.
-	const api = { buildModel, percent, restedOf, CLASS_COLORS, raceRank, raceLabel, FACTION_ORDER, updateNotice, compareVersions, trendOf, settingsKey, sumCells, cell, estCell, noTypesCell, derivedStats };
+	const api = { buildModel, accountData, percent, restedOf, CLASS_COLORS, raceRank, raceLabel, FACTION_ORDER, updateNotice, compareVersions, trendOf, settingsKey, sumCells, cell, estCell, noTypesCell, derivedStats };
 	if (typeof module !== 'undefined' && module.exports) module.exports = api;
 	else root.AttModel = api;
 })(typeof window !== 'undefined' ? window : globalThis);

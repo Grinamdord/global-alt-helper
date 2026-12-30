@@ -216,7 +216,7 @@
 			`<div class="hist-controls">` +
 			seg('range', opts.range, RANGES) +
 			seg('measure', opts.measure, [['pct', 'Overall %'], ['count', 'Items collected']]) +
-			`<span class="hint">Click a ${opts.group} or a name to hide or show it. Hover the chart for exact values; click a dot to see or delete that save.</span></div>`;
+			`<span class="hint">${model.account ? '' : `Click a ${opts.group} or a name to hide or show it. `}Hover the chart for exact values; click a dot to see or delete that save.</span></div>`;
 
 		// WHAT: Empty state until there are at least two points to draw a line between; with a type filter on it says that
 		//       only saves with counts per type can be shown.
@@ -294,7 +294,8 @@
 				` title="${s.hidden ? 'Show' : 'Hide'} ${esc(s.name)}">` +
 				swatch(s) + `${esc(s.name)} <span class="v">${esc(fmtVal(val, opts.measure))}</span></a>`;
 		};
-		const legend = `<div class="hist-legend">` +
+		// WHAT: The Account view's legend is its line(s) only. WHY: Issue #19: one account has nothing to group or select.
+		const legend = model.account ? `<div class="hist-legend"><div class="hist-race"><span class="chips">${series.map(chip).join('')}</span></div></div>` : `<div class="hist-legend">` +
 			`<div class="hist-all"><span class="seg"><a data-hist-show="${keysAttr(series, true)}">Select all</a>` +
 			`<a data-hist-hide="${keysAttr(series)}">Select none</a></span>` +
 			`<span class="by">Group by</span>${seg('group', opts.group, GROUPS)}</div>` +
@@ -318,7 +319,7 @@
 		return `<div class="hist">` + controls +
 			`<h2 class="hist-title">${title}</h2>` + legend +
 			`<div class="hist-plot" data-geo="${esc(JSON.stringify(geo))}">` +
-			`<svg class="hist-svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(title)} over time per character">` +
+			`<svg class="hist-svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(title)} over time${model.account ? '' : ' per character'}">` +
 			grid + lines +
 			`<line class="xhair" x1="0" x2="0" y1="${M.top}" y2="${M.top + ph}" style="display:none"/>` +
 			`<g class="hover-dots"></g>` +

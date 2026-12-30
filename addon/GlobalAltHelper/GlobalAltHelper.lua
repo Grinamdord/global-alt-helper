@@ -141,6 +141,9 @@ local function InitDB()
 	-- WHAT: Progress history per character key: a list of daily snapshots (see RecordHistory).
 	-- WHY:  Kept outside `characters` because each save replaces the character entry wholesale; history must survive.
 	db.history = db.history or {}
+	-- WHAT: `db.account` = { record, history } from logouts in ATT's Account Mode (WriteAccount); not created here.
+	-- WHY:  Issue #19: absent means "no Account Mode logout yet", which the dashboard tells the player. Kept outside
+	--       `characters` because the map, crafting, mail and upgrade code would all take it for a character.
 	-- WHAT: Known recipes per crafting character, keyed by character key (see Crafting.lua).
 	-- WHY:  Kept outside `characters` because each logout scan replaces the character entry wholesale, while recipes
 	--       are only re-read when a profession window opens.
@@ -380,6 +383,13 @@ local function ResolveCurrentZone(app, zones)
 	end
 end
 
+-- WHAT: Whether ATT is counting for the whole account (Account Mode, and not Debug Mode).
+-- WHY:  ATT's own flag, not its mode label: the label is translated, and says "Horde" or "Alliance" with the faction
+--       option on (ATT src/Settings/Settings.lua UpdateMode).
+local function IsAccountMode(app)
+	return app.MODE_ACCOUNT and not app.MODE_DEBUG and true or false
+end
+
 -- WHAT: One full-database pass producing overall %, every zone %, every dungeon/raid %, and known-profession %.
 -- WHY:  TopLevelUpdateGroup over the Main List root computes progress/total for every group in ATT at once,
 --       so all rows come from a single update and match ATT's Main List exactly.
@@ -395,10 +405,12 @@ local function ScanDatabase(app)
 	local instancesCat = FindCategory(root, "Instances")
 	if instancesCat then CollectInstances(instancesCat, instanceEntries) end
 	local professionsCat = FindCategory(root, "Professions")
+	local account = IsAccountMode(app)
 	for _, child in ipairs((professionsCat and professionsCat.g) or {}) do
 		-- WHAT: Keep only professions this character has learned.
 		-- WHY:  Per the requirement; unlearned professions would just be 0% noise.
-		if child.professionID and KnowsProfession(app, child.professionID) then
+		--       In Account Mode all of them: the account's rows must not depend on who logged out last (issue #19).
+		if child.professionID and (account or KnowsProfession(app, child.professionID)) then
 			professionGroups[#professionGroups + 1] = child
 		end
 	end
@@ -431,6 +443,12 @@ local function ScanDatabase(app)
 	local ok, err = pcall(app.TopLevelUpdateGroup, root)
 	missingPerf.updateMs = Clock() - tUpdate
 	if not ok then return nil, "Database update failed: " .. tostring(err) end
+	-- WHAT: In Account Mode, leave out professions with nothing to collect. WHY: Nobody asked for them; an empty row is noise.
+	if account then
+		local some = {}
+		for _, g in ipairs(professionGroups) do if (g.total or 0) > 0 then some[#some + 1] = g end end
+		professionGroups = some
+	end
 
 	-- WHAT: Zones keyed by UiMapID. Every zone is exported (even total 0) so all characters share identical rows.
 	-- WHY:  The user wants every zone listed for every character; the first occurrence wins if ATT lists a
@@ -487,9 +505,12 @@ local function ScanDatabase(app)
 		-- WHAT: Primary/secondary flag and skill level ("145/300") for the dashboard's profession rows.
 		-- WHY:  See SECONDARY_PROFESSIONS and GetProfessionRank.
 		record.kind = SECONDARY_PROFESSIONS[skillID] and "secondary" or "primary"
-		record.rank, record.maxRank = GetProfessionRank(app, skillID, retailRanks)
-		local old = previousProfs[skillID]
-		if record.rank == nil and old and old.rank ~= nil then record.rank, record.maxRank = old.rank, old.maxRank end
+		-- WHAT: No skill level in Account Mode. WHY: It belongs to one character, not to the account.
+		if not account then
+			record.rank, record.maxRank = GetProfessionRank(app, skillID, retailRanks)
+			local old = previousProfs[skillID]
+			if record.rank == nil and old and old.rank ~= nil then record.rank, record.maxRank = old.rank, old.maxRank end
+		end
 		professions[skillID] = record
 	end
 
@@ -802,19 +823,16 @@ local function GetExpansionFilters(app)
 	return off and table.concat(on, ",") or "all"
 end
 
--- WHAT: Appends a snapshot for the character at every save: time, overall collected/total, and the rows that changed
---       since the previous save (empty when nothing changed).
+-- WHAT: Appends a snapshot to `list` (a character's or the account's History) at every save: time, overall
+--       collected/total, and the rows that changed since the previous save (empty when nothing changed).
 -- WHY:  Progress over time (hover card, trend line, History chart). The user asked for a point for every save, even
 --       when the numbers didn't change. An unchanged save stores only ts/d/p/t, the settings and an empty `rows` and `k`,
 --       so it stays small.
 --       Counts (not just %) are stored so ATT adding content (total grows, % drops) isn't mistaken for lost progress.
---       Must run before the character entry is replaced, because the diff is taken against that old entry.
+--       Must run before the entry is replaced, because the diff is taken against that old entry (`previous`, or nil).
 --       `attVersion` = ATT's version at this save (GetATTVersion, passed in because it is defined further down), or nil.
 --       `mode`, `expansions` = ATT's mode label and expansion filters (GetExpansionFilters) at this save, or nil.
-local function RecordHistory(db, key, result, attVersion, mode, expansions)
-	local list = db.history[key] or {}
-	db.history[key] = list
-	local previous = db.characters[key]
+local function RecordHistory(list, previous, result, attVersion, mode, expansions)
 	local p, t = result.global.progress or 0, result.global.total or 0
 	local rows
 	if #list == 0 or not previous then
@@ -978,6 +996,19 @@ local function ThingRequirements(app, tableName, id)
 	return req
 end
 
+-- WHAT: ATT's account-wide flag per kind of thing, as it is in Solo: { [thing] = true/false }, or nil.
+-- WHY:  In Account Mode ATT marks every kind account-wide, quests too. The log is about the alts' solo numbers, which
+--       follow the player's own setting (what ATT itself reads outside Account Mode), so a quest done by one
+--       character must not be logged as shared (issue #19).
+local function SoloAccountWide(app)
+	local settings = app.Settings
+	local wide = settings and settings.AccountWide
+	if type(wide) ~= "table" or not IsAccountMode(app) then return wide end
+	local out = {}
+	for thing in pairs(ACCOUNT_WIDE_TABLES) do out[thing] = settings:Get("AccountWide:" .. thing) and true or false end
+	return out
+end
+
 -- WHAT: Appends what this session collected account-wide to db.awLog, then trims entries no character still needs.
 -- WHY:  The dashboard flags an alt only for new collections it can actually use. Runs at every logout, even for ignored
 --       characters (a bank alt can still learn a mount). `now` is shared with the character's lastUpdated so the
@@ -986,8 +1017,7 @@ local function LogAccountWide(db, app, now)
 	if not sessionBaseline or not (app and app.SearchForObject) then return end
 	local current = SnapshotAccountWide()
 	if not current then return end
-	local settings = app.Settings
-	local wide, tracked = settings and settings.AccountWide, settings and settings.Collectibles
+	local wide, tracked = SoloAccountWide(app), app.Settings and app.Settings.Collectibles
 	if type(wide) ~= "table" then return end
 
 	local log = db.awLog or { start = now, entries = {} }
@@ -1212,12 +1242,9 @@ local function RefreshTalents()
 	if ok and t then sessionTalents = t end
 end
 
--- WHAT: Writes the scanned character entry into the SavedVariable and prints a summary line.
--- WHY:  Called once at the end of a scan so a partial scan never overwrites good data.
-local function WriteCharacter(app, result, reason)
-	local db = InitDB()
-	-- WHAT: History first, behind pcall. WHY: It diffs against the old entry; a history bug must never block the save.
-	--       GetATTVersion is called inside the pcall'd function too, so a failure there can't block the save either.
+-- WHAT: ATT's mode label and expansion filters at this save; either is nil when it can't be read.
+-- WHY:  Shared by the character's and the account's save.
+local function ReadModeAndExpansions(app)
 	-- WHAT: ATT's mode label (e.g. "Unique Mode", "Account Mode") and expansion filters, each read on its own.
 	-- WHY:  In Account/Debug mode numbers are not character-specific; the dashboard can flag it. pcall: a change in ATT's
 	--       settings may cost these labels, never the save.
@@ -1225,12 +1252,93 @@ local function WriteCharacter(app, result, reason)
 	if not okMode or type(mode) ~= "string" then mode = nil end
 	local okExp, expansions = pcall(GetExpansionFilters, app)
 	if not okExp then expansions = nil end
-	pcall(function() RecordHistory(db, GetCharacterKey(), result, GetATTVersion(), mode, expansions) end)
+	return mode, expansions
+end
+
+-- WHAT: The versions the newest save was made with.
+local function WriteMeta(db)
+	db.meta = {
+		attVersion = GetATTVersion(),
+		gameVersion = (GetBuildInfo()),
+		projectID = WOW_PROJECT_ID,
+	}
+end
+
+-- WHAT: The chat line after a scan: whose numbers, the overall, and how many rows each section has. `here` = the zone row
+--       the character is in, or nil.
+-- WHY:  Immediate feedback that each section populated (0 zones would signal an ATT structure change).
+local function PrintSaved(who, result, here, reason)
+	local nZones, nInst, nProf = 0, 0, 0
+	for _ in pairs(result.zones) do nZones = nZones + 1 end
+	for _ in pairs(result.instances) do nInst = nInst + 1 end
+	for _ in pairs(result.professions) do nProf = nProf + 1 end
+	Print(string.format("%s: overall %.2f%%%s | %d zones, %d instances, %d professions%s. /reload or log out to save.",
+		who, result.global.percent,
+		here and string.format(" | %s %.2f%%", here.name, here.percent) or "",
+		nZones, nInst, nProf, reason and (" (" .. reason .. ")") or ""))
+end
+
+-- WHAT: Refreshes gold, location, XP, level and talents on the character's existing entry; nothing without an entry.
+-- WHY:  For saves that don't replace the entry (a failed scan, or an Account Mode logout), so the dashboard's gold total
+--       and rested XP stay current. ATT's numbers and lastUpdated are left alone: they belong to the last Solo scan.
+local function RefreshCharacterBasics(db, app)
+	local entry = db.characters[GetCharacterKey()]
+	if not entry then return end
+	local okStats, stats = pcall(CollectStats, app)
+	if okStats and stats then entry.stats = stats end
+	entry.level = PlayerLevel()
+	-- WHAT: Talents too. WHY: Cheap, and the dashboard's "next talent" should follow levelling even without a scan.
+	RefreshTalents()
+	if sessionTalents then entry.talents = sessionTalents end
+end
+
+-- WHAT: Saves a scan made in ATT's Account Mode as the account's record, with a History of its own:
+--       db.account = { record = { lastUpdated, mode, global, zones, instances, professions, missing, types, attVersion },
+--       history = { snapshots as in RecordHistory } }. The character keeps its record, lists and History.
+-- WHY:  PRD-003 stories 30-33 / issue #19: Account Mode counts the whole account, and used to overwrite the solo numbers
+--       of whoever logged out. One record for every character: the newest logout knows the most.
+local function WriteAccount(app, result, reason)
+	local db = InitDB()
+	local account = db.account or {}
+	account.history = account.history or {}
+	db.account = account
+	local mode, expansions = ReadModeAndExpansions(app)
+	-- WHAT: History first, behind pcall. WHY: As in WriteCharacter.
+	pcall(function() RecordHistory(account.history, account.record, result, GetATTVersion(), mode, expansions) end)
+	account.record = {
+		lastUpdated = logoutTime or time(),
+		mode = mode,
+		global = result.global,
+		zones = result.zones,
+		instances = result.instances,
+		professions = result.professions,
+		missing = result.missing,
+		types = result.types,
+		attVersion = GetATTVersion(),
+	}
+	-- WHAT: pcall. WHY: The account is saved by now; a failure here must not make the caller treat the save as failed.
+	pcall(RefreshCharacterBasics, db, app)
+	WriteMeta(db)
+	PrintSaved("Whole account (ATT's Account Mode)", result, nil, reason)
+end
+
+-- WHAT: Writes the scanned character entry into the SavedVariable and prints a summary line.
+-- WHY:  Called once at the end of a scan so a partial scan never overwrites good data.
+local function WriteCharacter(app, result, reason)
+	local db = InitDB()
+	local key = GetCharacterKey()
+	local mode, expansions = ReadModeAndExpansions(app)
+	-- WHAT: History first, behind pcall. WHY: It diffs against the old entry; a history bug must never block the save.
+	--       GetATTVersion is called inside the pcall'd function too, so a failure there can't block the save either.
+	pcall(function()
+		db.history[key] = db.history[key] or {}
+		RecordHistory(db.history[key], db.characters[key], result, GetATTVersion(), mode, expansions)
+	end)
 	local className, classFile = UnitClass("player")
 	local raceName, raceFile = UnitRace("player")
 	local currentMapID = ResolveCurrentZone(app, result.zones)
 
-	db.characters[GetCharacterKey()] = {
+	db.characters[key] = {
 		-- WHAT: Display name and realm exactly as the game reports them.
 		-- WHY:  The dashboard shows names; splitting the "Name-Realm" key back apart is unreliable (on _forever_ the
 		--       key came out as "Some-Name" while the game's own name is "Some Name").
@@ -1281,25 +1389,15 @@ local function WriteCharacter(app, result, reason)
 		-- WHAT: Read during play (see RefreshSessionStats); refreshed once more here for a manual scan mid-session.
 		equipped = (function() RefreshSessionStats(); return sessionStats.equipped end)(),
 	}
-	db.meta = {
-		attVersion = GetATTVersion(),
-		gameVersion = (GetBuildInfo()),
-		projectID = WOW_PROJECT_ID,
-	}
-
-	-- WHAT: Count rows for the confirmation message.
-	-- WHY:  Immediate feedback that each section populated (0 zones would signal an ATT structure change).
-	local nZones, nInst, nProf = 0, 0, 0
-	for _ in pairs(result.zones) do nZones = nZones + 1 end
-	for _ in pairs(result.instances) do nInst = nInst + 1 end
-	for _ in pairs(result.professions) do nProf = nProf + 1 end
-	local here = currentMapID and result.zones[currentMapID]
-	Print(string.format("%s: overall %.2f%%%s | %d zones, %d instances, %d professions%s. /reload or log out to save.",
-		GetCharacterKey(), result.global.percent,
-		here and string.format(" | %s %.2f%%", here.name, here.percent) or "",
-		nZones, nInst, nProf, reason and (" (" .. reason .. ")") or ""))
+	WriteMeta(db)
+	PrintSaved(key, result, currentMapID and result.zones[currentMapID], reason)
 end
 
+-- WHAT: Saves a finished scan where it belongs: the account's record in ATT's Account Mode, else the character's.
+-- WHY:  One place decides, so the logout save and /gah agree.
+local function WriteScan(app, result, reason)
+	if IsAccountMode(app) then WriteAccount(app, result, reason) else WriteCharacter(app, result, reason) end
+end
 
 -- WHAT: Scans the logged-in character and replaces its entry in the SavedVariable.
 -- WHY:  One read-only pass over ATT's Main List (see ScanDatabase). Zones use Main List numbers, not the Mini List:
@@ -1358,7 +1456,7 @@ local function RunScan(reason)
 		Print("Scan failed: " .. tostring(why))
 		return
 	end
-	WriteCharacter(app, result, reason)
+	WriteScan(app, result, reason)
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -1397,19 +1495,11 @@ local function ScanOnLogout()
 	if db.config.autoScan and ValidateATT(app) then
 		local ok, result = pcall(ScanDatabase, app)
 		if ok and result then
-			if pcall(WriteCharacter, app, result, "logout") then return end
+			if pcall(WriteScan, app, result, "logout") then return end
 		end
 	end
 	-- WHAT: Fallback: refresh only gold/location/level on an existing entry.
-	local entry = db.characters[GetCharacterKey()]
-	if entry then
-		local okStats, stats = pcall(CollectStats, app)
-		if okStats and stats then entry.stats = stats end
-		entry.level = PlayerLevel()
-		-- WHAT: Talents too. WHY: Cheap, and the dashboard's "next talent" should follow levelling even without a scan.
-		RefreshTalents()
-		if sessionTalents then entry.talents = sessionTalents end
-	end
+	RefreshCharacterBasics(db, app)
 end
 
 -- WHAT: Saves now: reloads the UI, which triggers ScanOnLogout and makes WoW write the file.

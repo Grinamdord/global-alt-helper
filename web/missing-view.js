@@ -270,7 +270,7 @@
 		// WHY:  A shorter list must say it is filtered; without counts per type the collected numbers say they are of all types.
 		const count = listed < view.all ? `${listed} of ${view.all} missing shown (type filter)` : `${listed} missing`;
 		el.querySelector('.hp-sum').textContent = `${count}, as ATT lists them${cur.rec ? ` (${est}${view.sum.progress} / ${view.sum.total} collected${cur.ch.noTypes ? ', all types' : ''})` : ''}. ` +
-			`Updated when this character logs out.${left}`;
+			`${cur.ch.account ? "Updated at each logout in ATT's Account Mode." : 'Updated when this character logs out.'}${left}`;
 		el.querySelector('.ms-find').value = st.find;
 		el.querySelector('.ms-body').innerHTML = bodyHtml(cur);
 	}

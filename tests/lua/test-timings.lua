@@ -303,4 +303,129 @@ do
 	check("history: unreadable settings still save", after == before + 1 and e.m == nil and e.x == nil and e.k ~= nil)
 end
 
+-- WHAT: Issue #19: a logout in ATT's Account Mode goes to one account record; the character's record, missing lists and
+--       History stay as the last Solo logout left them. Whole logouts through the real event handler.
+do
+	assert(loadfile(ADDON_DIR .. "MissingList.lua"))("GlobalAltHelper", ns)
+	-- WHAT: A value as text with sorted keys. WHY: "Unchanged" must cover every field, also ones added later.
+	local function dump(v)
+		if type(v) ~= "table" then return tostring(v) end
+		local parts = {}
+		for k, x in pairs(v) do parts[#parts + 1] = tostring(k) .. "=" .. dump(x) end
+		table.sort(parts)
+		return "{" .. table.concat(parts, ",") .. "}"
+	end
+	local got, gold, player = { [1] = true }, 100, "Tester"
+	local function thing(id, key) return { key = key, [key] = id, name = "T" .. id, collectible = true, collected = got[id] or false } end
+	-- WHAT: In Account Mode another class's thing (4) counts too. The character knows Mining (186), not Alchemy (171);
+	--       profession 999 has nothing to collect.
+	local function session(account)
+		local zone = { key = "mapID", mapID = 5, name = "One", g = { thing(1, "questID"), thing(2, "sourceID") } }
+		if account then zone.g[3] = thing(4, "sourceID") end
+		local profs = { { professionID = 186, name = "Mining", g = { thing(5, "spellID") } }, { professionID = 171, name = "Alchemy", g = { thing(6, "spellID") } },
+			{ professionID = 999, name = "Empty", g = {} } }
+		local root = { g = { { RootCategory = "Zones", g = { zone } }, { RootCategory = "Professions", g = profs } } }
+		AllTheThings.GetDatabaseRoot, AllTheThings.CurrentMapID = function() return root end, 5
+		AllTheThings.MODE_ACCOUNT = account or nil
+	end
+	-- WHAT: The label says "Horde", as ATT's does with its faction option on. WHY: The mode must come from ATT's flag.
+	AllTheThings.Settings = { Get = function(_, k) return k == "AccountWide:Transmog" end,
+		GetModeString = function() return AllTheThings.MODE_ACCOUNT and "|cffff0000Horde|r Unique Mode" or "Solo Mage Unique Mode" end }
+	AllTheThings.IsRetail = false
+	AllTheThings.CurrentCharacter = { Professions = { [186] = true } }
+	UnitFullName = function() return player, "Realm" end
+	UnitName, GetMoney = UnitFullName, function() return gold end
+	local db = GlobalAltHelper
+	db.characters, db.history, db.account = {}, {}, nil
+	local function logout(account) session(account); printed = {}; fire("PLAYER_LOGOUT") end
+
+	logout(false)
+	local rec = db.characters["Tester-Realm"]
+	check("solo: no account record", db.account == nil)
+	check("solo: known professions only", rec.professions[186] ~= nil and rec.professions[171] == nil)
+	local stats, level, talents = rec.stats, rec.level, rec.talents
+	local function solo()
+		local r = db.characters["Tester-Realm"]
+		local s, l, t = r.stats, r.level, r.talents
+		r.stats, r.level, r.talents = nil, nil, nil
+		local text = dump(r)
+		r.stats, r.level, r.talents = s, l, t
+		return text
+	end
+	local before, histBefore = solo(), dump(db.history)
+
+	gold, got[4], got[6] = 777, true, true
+	fire("PLAYER_MONEY")
+	logout(true)
+	local acc = db.account
+	check("account: record written", acc and acc.record and acc.record.global.progress == 3 and acc.record.global.total == 5, acc and acc.record and dump(acc.record.global))
+	check("account: solo record unchanged", solo() == before, solo())
+	check("account: solo History unchanged", dump(db.history) == histBefore)
+	check("account: no character added", dump(db.characters):find("Alchemy") == nil and next(db.characters, next(db.characters)) == nil)
+	check("account: gold still refreshed", db.characters["Tester-Realm"].stats.gold == 777, dump(db.characters["Tester-Realm"].stats))
+	if acc and acc.record then
+		local r = acc.record
+		check("account: every profession with something in it", r.professions[186] and r.professions[171] and r.professions[999] == nil)
+		check("account: no skill levels", r.professions[186].rank == nil and r.professions[186].maxRank == nil)
+		check("account: missing lists", r.missing and r.missing.z[5] ~= nil and r.missing.p[186] ~= nil)
+		check("account: counts per type", r.types and r.types.z == "5:q=1/1,v=1/2", r.types and r.types.z)
+		check("account: nothing about a character", r.name == nil and r.class == nil and r.stats == nil and r.level == nil and r.currentZone == nil)
+		check("account: when and with what", type(r.lastUpdated) == "number" and r.mode == "|cffff0000Horde|r Unique Mode")
+		check("account: own History, first save complete", #acc.history == 1 and acc.history[1].rows.z[5][2] == 3 and acc.history[1].x == "all" and acc.history[1].k.all ~= nil)
+	end
+	check("account: chat line says so", table.concat(printed, "\n"):find("Account Mode") ~= nil, table.concat(printed, "\n"))
+
+	-- WHAT: Another character adds to the same record; it has no solo record yet and gets none.
+	player, got[2] = "Second", true
+	logout(true)
+	check("account: one record for every character", db.account.record.global.progress == 4 and #db.account.history == 2)
+	check("account: later save has only the changed row", db.account.history[2].rows.z[5][1] == 3 and db.account.history[2].rows.p == nil, dump(db.account.history[2]))
+	check("account: first logout in Account Mode adds no character", db.characters["Second-Realm"] == nil and db.history["Second-Realm"] == nil)
+
+	-- WHAT: Back to Solo: the character's History goes on from its own last save, the account record stays.
+	player = "Tester"
+	local accBefore = dump(db.account)
+	logout(false)
+	local h = db.history["Tester-Realm"]
+	check("solo again: diff against the solo record", #h == 2 and h[2].rows.z[5][1] == 2 and h[2].rows.z[5][2] == 2, dump(h[2]))
+	check("solo again: account record unchanged", dump(db.account) == accBefore)
+
+	-- WHAT: Debug Mode saves as it always did, also when ATT leaves the account flag set.
+	session(true)
+	AllTheThings.MODE_DEBUG = true
+	fire("PLAYER_LOGOUT")
+	check("debug: not an account save", dump(db.account) == accBefore and #db.history["Tester-Realm"] == 3)
+	AllTheThings.MODE_DEBUG = nil
+
+	-- WHAT: An ignored character is not scanned in Account Mode either.
+	db.ignored["Tester-Realm"] = "Tester"
+	logout(true)
+	check("ignored: no account save", dump(db.account) == accBefore)
+	db.ignored["Tester-Realm"] = nil
+
+	-- WHAT: Account Mode marks every category account-wide. Only what the player's own settings share may reach the log.
+	-- WHY:  The dashboard adds logged things to every alt's solo numbers; a quest is not shared between them.
+	ATTAccountWideData = { Sources = {}, Quests = {} }
+	AllTheThings.SearchForObject = function() return nil end
+	AllTheThings.Settings.AccountWide = { Transmog = true, Quests = true }
+	db.awLog = nil
+	-- WHAT: An older last save. WHY: The log drops what every character has saved past, and this test runs within a second.
+	db.characters["Tester-Realm"].lastUpdated = 1
+	fire("ADDON_LOADED", "GlobalAltHelper")
+	ATTAccountWideData.Sources[7], ATTAccountWideData.Quests[8] = 1, 1
+	logout(true)
+	local kinds = {}
+	for _, e in ipairs(GlobalAltHelper.awLog and GlobalAltHelper.awLog.entries or {}) do kinds[#kinds + 1] = e.k end
+	check("account: log keeps the player's own account-wide settings", table.concat(kinds, ",") == "Transmog", table.concat(kinds, ","))
+	-- WHAT: The control: in Solo with quests really shared, both are logged.
+	AllTheThings.Settings.Get = function() return true end
+	db.characters["Tester-Realm"].lastUpdated = 1
+	fire("ADDON_LOADED", "GlobalAltHelper")
+	ATTAccountWideData.Quests[9] = 1
+	logout(false)
+	local n = 0
+	for _, e in ipairs(GlobalAltHelper.awLog.entries) do if e.k == "Quests" then n = n + 1 end end
+	check("solo: shared quests still logged", n == 1, n)
+end
+
 print(string.format("%d passed, %d failed", passes, fails))

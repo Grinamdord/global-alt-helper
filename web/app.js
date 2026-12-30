@@ -124,6 +124,10 @@
 		catch (e) { return AttFilter.normalize({}); }
 	};
 	const setFilter = (tab, f) => localStorage.setItem('attsum.filter.' + tab, JSON.stringify(AttFilter.normalize(f)));
+	// WHAT: The tab's Solo | Account choice: 'solo' (one column per character) or 'account' (the account's record).
+	// WHY:  PRD-003 story 29. Kept apart from the filter, so Clear filters doesn't change whose numbers are shown.
+	const getScope = tab => (localStorage.getItem('attsum.scope.' + tab) === 'account' ? 'account' : 'solo');
+	const setScope = (tab, s) => localStorage.setItem('attsum.scope.' + tab, s);
 
 	// ------------------------------------------------------------------------------------------------
 	// Loading files
@@ -205,6 +209,16 @@
 					if (sv.attHeads) ch._heads = sv.attHeads;
 					const prev = merged.characters[key];
 					if (!prev || (ch.lastUpdated || 0) > (prev.lastUpdated || 0)) merged.characters[key] = ch;
+				}
+				// WHAT: The account's record and History from ATT's Account Mode (GlobalAltHelper.lua WriteAccount): the newest
+				//       record wins and brings its own History; where it came from and its headings as for a character.
+				// WHY:  Issue #19 / incident-011: a section not copied here never reaches the dashboard. Two WoW accounts are
+				//       two different collections, so their Histories are never mixed.
+				const acc = sv.account;
+				if (acc && acc.record && (!merged.account || (acc.record.lastUpdated || 0) > (merged.account.record.lastUpdated || 0))) {
+					acc.record._src = f.path;
+					if (sv.attHeads) acc.record._heads = sv.attHeads;
+					merged.account = acc;
 				}
 				// WHAT: Crafting data (Crafting.lua / Inventory.lua): per character, the newest copy of each profession, of the
 				//       bags and of the bank wins; material names are pooled.
@@ -598,7 +612,8 @@
 		// WHAT: "🎯 N" when the zone still has looks to hunt (hunt-view.js); '' otherwise.
 		const hunt = window.AttHuntView ? AttHuntView.markerHtml(row, model) : '';
 		const indent = row.indent ? ' indent' + row.indent : '';
-		const total = row.noTotal ? '<td class="na all-col"></td>' : pctCell(row.total, 'all-col');
+		// WHAT: No all-characters total in the Account view. WHY: It has one column; the total would repeat it.
+		const total = model.account ? '' : row.noTotal ? '<td class="na all-col"></td>' : pctCell(row.total, 'all-col');
 		// WHAT: The all-characters total sits right after the label (before the character columns).
 		// WHY:  User wants it to stay pinned beside the zone names while scrolling sideways through characters.
 		return `<tr class="${opts.cls || ''}" data-sec="${esc(opts.sec || '')}" data-grp="${esc(opts.grp || '')}" ${opts.toggle ? `data-toggle="${esc(opts.toggle)}"` : ''}>` +
@@ -628,7 +643,7 @@
 				return `<th class="char racesum${rs}" title="${esc(col.group.chars.map(ch => ch.name).join(', '))}">${col.group.chars.length} character${col.group.chars.length === 1 ? '' : 's'}</th>`;
 			}
 			const ch = model.chars[col.idx];
-			const warn = /account|debug/i.test(stripCodes(ch.mode)) ? '<span class="warn" title="ATT is in Account/Debug mode: numbers are not per-character">⚠</span>' : '';
+			const warn = !ch.account && /account|debug/i.test(stripCodes(ch.mode)) ? '<span class="warn" title="ATT is in Account/Debug mode: numbers are not per-character">⚠</span>' : '';
 			// WHAT: "↻" before the name when the column probably needs a login (details in the hover card).
 			const stale = ch.stale ? '<span class="stale">↻</span>' : '';
 			// WHAT: "≈" before the name when its numbers include an estimate (model.js applyEstimates; details in the card).
@@ -679,18 +694,21 @@
 			['name', 'level'].map(s => `<a data-sort="${s}" class="${s === sortBy ? 'on' : ''}">${s === 'name' ? 'Name' : 'Level'}</a>`).join(' | ') + `</div>`;
 		const head =
 			`<thead>` +
-			`<tr class="races"><th class="label" rowspan="2">${sortSwitch}</th><th class="all-col" rowspan="2">All characters${goldTotal}</th>${races}</tr>` +
+			// WHAT: The Account view has one plain heading instead of races and the all-characters column.
+			`<tr class="races"><th class="label" rowspan="2">${sortSwitch}</th>` + (model.account
+				? `<th class="race race-start" title="ATT's Account Mode: everything any character can collect">Account Mode</th></tr>`
+				: `<th class="all-col" rowspan="2">All characters${goldTotal}</th>${races}</tr>`) +
 			`<tr class="names">${names}</tr>` +
 			// WHAT: "Total of shown rows" while the Filter bar filters (filter.js). WHY: PRD-003 story 12: a filtered
 			//       overall must never be taken for ATT's own number.
 			(fm.active
 				? `<tr class="totals"><th class="label" title="${esc(filterText(fm))}">${esc(AttFilter.overallLabel(fm))}</th>`
 				: `<tr class="totals"><th class="label">Total (ATT overall)</th>`) +
-			totalCell(allTotal, ' all-col') +
+			(model.account ? '' : totalCell(allTotal, ' all-col')) +
 			`${totals}</tr></thead>`;
 
 		// WHAT: Body: section header → (group header → rows)* or plain rows.
-		const span = model.columns.length + 2;
+		const span = model.columns.length + (model.account ? 1 : 2);
 		let body = '';
 		for (const sec of model.sections) {
 			const secOpen = !collapsed.has(sec.id);
@@ -802,9 +820,11 @@
 				`${ch.global.progress.toLocaleString()} estimated</span><br>+${ch.global.est.gain}: ${esc(AttEstimate.describeBreakdown(ch.global.est.kinds))}` +
 				`<br><span style="color:var(--muted)">Collected on other characters since its last save; logging in gives ATT's own count</span>`]] : []),
 			// WHAT: How past estimates of this character held up at its next scan (accuracy.js; issue #6, player's choice).
-			...(window.AttAccuracy ? AttAccuracy.cardRows(state.active, ch) : []),
-			['ATT mode', /account|debug/i.test(mode) ? `<span class="warn">${esc(mode)} — not per-character</span>` : esc(mode || '—')],
+			...(window.AttAccuracy && !ch.account ? AttAccuracy.cardRows(state.active, ch) : []),
+			['ATT mode', !ch.account && /account|debug/i.test(mode) ? `<span class="warn">${esc(mode)} — not per-character</span>` : esc(mode || '—')],
 			['Last scan', esc(fmtDate(ch.lastUpdated) || '—')],
+			// WHAT: What belongs to one character, left out for the account. WHY: Issue #19: it has no gold, guild or gear.
+			...(ch.account ? [] : [
 			// WHAT: Whether this column probably needs a login, and why (model.js markStale).
 			// WHAT: For a stale character that can't be estimated, also why not (stale.blocked); an estimated one says so.
 			// WHAT: Plus, for an older-ATT character, a dim line naming both ATT versions (dataRowHtml).
@@ -816,6 +836,7 @@
 			['Deaths', esc(s.deaths != null ? s.deaths : '—')],
 			// WHAT: One number when equipped = overall (always the case on _forever_, computed from equipped gear).
 			['Item level', esc(s.itemLevel != null ? (s.itemLevelEquipped != null && s.itemLevelEquipped !== s.itemLevel ? `${s.itemLevelEquipped} equipped (${s.itemLevel} overall)` : s.itemLevel) : '—')],
+			]),
 			// WHAT: "—" without counts per type (filter.js sets no stats then). WHY: "0 / 0" would read as a number.
 			['Zones at 100%', ch.noTypes ? '—' : `${d.zonesComplete || 0} / ${d.zonesTotal || 0}`],
 			['Instances at 100%', ch.noTypes ? '—' : `${d.instancesComplete || 0} / ${d.instancesTotal || 0}`],
@@ -830,7 +851,7 @@
 			const max = p.maxRank != null && rank != null && p.maxRank >= rank ? p.maxRank : '?';
 			return `${esc(p.name)}${rank != null ? ' ' + esc(rank + '/' + max) : ''}`;
 		}).join('<br>');
-		rows.push(['Professions', profs || '—']);
+		if (!ch.account) rows.push(['Professions', profs || '—']);
 		// WHAT: Progress over time from the daily snapshots.
 		// WHY:  Gains in collected items (see trendOf); "since tracking began" also shows the % then and now.
 		const tr = ch.trend;
@@ -853,7 +874,7 @@
 		}
 		const sub = [ch.level != null ? `Level ${ch.level}` : null, ch.raceName, ch.className].filter(Boolean).map(esc).join(' ');
 		return `<h3 style="color:${esc(ch.color)}">${esc(ch.name)}</h3>` +
-			`<div class="sub">${sub}${ch.realm ? ' · ' + esc(ch.realm) : ''} · ${esc(ch.faction)}</div>` +
+			`<div class="sub">${ch.account ? "The whole WoW account, from the newest logout in ATT's Account Mode" : `${sub}${ch.realm ? ' · ' + esc(ch.realm) : ''} · ${esc(ch.faction)}`}</div>` +
 			`<table>${rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('')}</table>` +
 			// WHAT: Trend chart under the progress lines (see sparkline).
 			// WHY:  tr.hist, not ch.history: saves made with other ATT settings are never drawn on one line (issue #18).
@@ -927,15 +948,20 @@
 	// WHY:  PRD-003 stories 1, 5-7, 10, 11: one bar per game tab that the Table, hover cards, missing panel and History
 	//       all follow. Boxes are inputs inside labels, so the whole name is clickable; app.js's change handler saves
 	//       the choice and redraws.
-	function filterBarHtml(model) {
-		const fm = model && model.filter;
-		if (!fm) return '';
+	//       `scope` = the tab's Solo | Account choice; without rows to filter (no Account Mode save, or no characters)
+	//       the bar holds only that switch, so there is always a way back.
+	function filterBarHtml(model, scope) {
+		const scopeSwitch = `<span class="seg fb-scope">` + [['solo', 'Solo', 'One column per character'],
+			['account', 'Account', "One column for the whole WoW account, from logouts in ATT's Account Mode"]].map(([v, label, title]) =>
+			`<a data-scope="${v}" class="${v === scope ? 'on' : ''}" title="${esc(title)}">${label}</a>`).join('') + `</span>`;
+		const fm = model && model.chars.length ? model.filter : null;
+		if (!fm) return `<div class="filterbar">${scopeSwitch}</div>`;
 		const f = fm.filter;
 		const box = (attr, on, label, title) => `<label class="fb-box"${title ? ` title="${esc(title)}"` : ''}>` +
 			`<input type="checkbox" ${attr}${on ? ' checked' : ''}>${esc(label)}</label>`;
 		const keys = esc(JSON.stringify(fm.expansions.map(e => e.key)));
 		const typesOn = fm.byTypes;
-		return `<div class="filterbar${fm.active ? ' on' : ''}"><span class="fb-title">Count</span>` +
+		return `<div class="filterbar${fm.active ? ' on' : ''}">${scopeSwitch}<span class="fb-sep"></span><span class="fb-title">Count</span>` +
 			fm.expansions.map(e => box(`data-filter-exp="${esc(e.key)}"`, !f.offExp.includes(e.key), e.name)).join('') +
 			// WHAT: All / None for the expansion boxes. WHY: Picking one expansion out of twelve shouldn't take eleven clicks.
 			`<span class="seg fb-all"><a data-filter-all="${keys}" title="Tick every expansion">All</a><a data-filter-none="${keys}" title="Untick every expansion">None</a></span>` +
@@ -982,7 +1008,9 @@
 	function tabFiltered(tabId) {
 		const d = state.tabs[tabId].data;
 		if (!d || !window.AttFilter) return false;
-		const f = getFilter(tabId), chars = Object.values(d.characters || {});
+		// WHAT: The records the tab shows: the account's under Account (none before the first Account Mode logout).
+		const acc = getScope(tabId) === 'account' ? AttModel.accountData(d) : null;
+		const f = getFilter(tabId), chars = getScope(tabId) === 'solo' ? Object.values(d.characters || {}) : acc ? [acc.accountView] : [];
 		if (AttFilter.isActive(f, AttFilter.expansionsOf(AttFilter.rowIndex(chars, tabId)))) return true;
 		// WHAT: Look for the tab's types only when one is unticked. WHY: Reading every Retail list takes a moment the first time.
 		return f.offTypes.length > 0 && AttFilter.typesActive(f, AttThingTypes.typesIn(chars));
@@ -1001,12 +1029,33 @@
 		const grouping = getGrouping(tabId);
 		const sortBy = getSort(tabId);
 		// WHAT: Characters forgotten on the dashboard (forget.js) are removed before anything is built from the data.
-		const model = t.data ? AttModel.buildModel(deletedSaves(window.AttForget ? AttForget.filter(t.data) : t.data, tabId), grouping, sortBy) : null;
+		const base = t.data ? (window.AttForget ? AttForget.filter(t.data) : t.data) : null;
+		// WHAT: Table | History view switch (per tab, remembered).
+		// WHY:  The history chart is a different view of the same characters, not another tab of data.
+		// WHAT: Talents view only exists for Forever (its trees/builds are Forever's; Retail's talent system differs).
+		// WHAT: Crafting view wherever the addon has saved recipes (it also works on Retail's profession window).
+		const hasCrafters = !!(base && Object.keys(base.crafters || {}).length);
+		// WHAT: Sets view wherever the addon has saved an item database (built by /gah scanitems), and always on
+		//       Forever so the page can explain how to make one.
+		const hasItems = !!(base && base.itemDB);
+		const views = [['table', 'Table'], ['history', 'History']].concat(tabId === 'forever' ? [['talents', 'Talents']] : [])
+			.concat(tabId === 'forever' || hasCrafters ? [['crafting', 'Crafting'], ['storage', 'Storage']] : [])
+			.concat(tabId === 'forever' || hasItems ? [['sets', 'Sets'], ['weapons', 'Weapons']] : []);
+		const savedView = localStorage.getItem('attsum.view.' + tabId);
+		const view = views.some(([v]) => v === savedView) ? savedView : 'table';
+		// WHAT: Solo or Account (Filter bar), for the Table and History only. `noAccount` = Account chosen before any Account
+		//       Mode logout: the page then says what to do instead of showing numbers.
+		// WHY:  Issue #19. Talents, Crafting, Sets... are about characters or items, so they always read the solo model.
+		const numbers = view === 'table' || view === 'history';
+		const scope = numbers ? getScope(tabId) : 'solo';
+		const accData = base && scope === 'account' ? AttModel.accountData(base) : null;
+		const noAccount = !!base && scope === 'account' && !accData;
+		const model = base ? AttModel.buildModel(deletedSaves(accData || base, tabId), grouping, sortBy) : null;
 		// WHAT: Collected counting (per item like ATT's Completionist, or per look) for every page. See sets.js useMode.
 		if (model && window.AttSets) AttSets.useMode(model.itemDB);
 		// WHAT: Checks estimates against new scans and records the current ones (accuracy.js, PRD-001 issue #6).
 		// WHY:  After every build, so an alt's new save is checked the moment it arrives; no extra step for the player.
-		if (model && window.AttAccuracy) AttAccuracy.update(tabId, model.chars);
+		if (model && !model.account && window.AttAccuracy) AttAccuracy.update(tabId, model.chars);
 		// WHAT: The tab's Filter bar choices (filter.js), applied after the accuracy check.
 		// WHY:  Every page of the tab then reads the same filtered numbers (PRD-003 story 4); the accuracy record keeps
 		//       comparing ATT's own numbers, which a view filter must not change.
@@ -1016,7 +1065,7 @@
 		// WHAT: A small "filtered" mark on a tab whose Filter bar leaves something out (PRD-003 story 5).
 		const tabs = TABS.map(x => {
 			// WHAT: The open tab reads its built model. WHY: That one leaves out forgotten characters, as the page does.
-			const mf = x.id === tabId && model ? model.filter : null;
+			const mf = x.id === tabId && model && !noAccount ? model.filter : null;
 			const filtered = mf ? mf.active : tabFiltered(x.id);
 			const mark = filtered ? `<span class="tab-filtered" title="A filter is on: the numbers are not ATT's own">filtered</span>` : '';
 			return `<button class="tab${x.id === tabId ? ' active' : ''}" data-tab="${x.id}">${esc(x.label)}${mark}</button>`;
@@ -1025,26 +1074,13 @@
 		const grpSwitch = model && model.canGroupByExpansion
 			? `<select id="grouping"><option value="continent"${grouping === 'continent' ? ' selected' : ''}>Zones by continent</option><option value="expansion"${grouping === 'expansion' ? ' selected' : ''}>Zones by expansion</option></select>`
 			: '';
-		// WHAT: Table | History view switch (per tab, remembered).
-		// WHY:  The history chart is a different view of the same characters, not another tab of data.
-		// WHAT: Talents view only exists for Forever (its trees/builds are Forever's; Retail's talent system differs).
-		// WHAT: Crafting view wherever the addon has saved recipes (it also works on Retail's profession window).
-		const hasCrafters = !!(model && model.crafting && Object.keys(model.crafting.crafters).length);
-		// WHAT: Sets view wherever the addon has saved an item database (built by /gah scanitems), and always on
-		//       Forever so the page can explain how to make one.
-		const hasItems = !!(model && model.itemDB);
-		const views = [['table', 'Table'], ['history', 'History']].concat(tabId === 'forever' ? [['talents', 'Talents']] : [])
-			.concat(tabId === 'forever' || hasCrafters ? [['crafting', 'Crafting'], ['storage', 'Storage']] : [])
-			.concat(tabId === 'forever' || hasItems ? [['sets', 'Sets'], ['weapons', 'Weapons']] : []);
-		const savedView = localStorage.getItem('attsum.view.' + tabId);
-		const view = views.some(([v]) => v === savedView) ? savedView : 'table';
 		const viewSwitch = model ? `<span class="seg view">` + views.map(([v, l]) =>
 			`<a data-view="${v}" class="${v === view ? 'on' : ''}">${l}</a>`).join('') + `</span>` : '';
 		document.getElementById('toolbar').innerHTML =
 			`<h1>Global Alt Helper</h1>${tabs}${viewSwitch}<span class="spacer"></span>` +
 			// WHAT: The Characters dialog (forget.js), on every view once a file is loaded.
 			(t.data && window.AttForget ? `<button id="fg-open" title="Forget deleted characters">Characters…</button>` : '') +
-			(model && view === 'table' ? `<button id="collapse-all">Collapse all</button><button id="expand-all">Expand all</button>${grpSwitch}` +
+			(model && view === 'table' && !noAccount ? `<button id="collapse-all">Collapse all</button><button id="expand-all">Expand all</button>${grpSwitch}` +
 				// WHAT: Row sort switch (within each group).
 				`<select id="sort"><option value="name"${sortBy === 'name' ? ' selected' : ''}>Sort: Name</option><option value="level"${sortBy === 'level' ? ' selected' : ''}>Sort: Level</option></select>` +
 				// WHAT: "Needs a login" chip (staleChipHtml), on the Table view where the ↻ column markers are.
@@ -1073,17 +1109,25 @@
 		if (linkbar) linkbar.innerHTML = linkBannerHtml() + updateBannerHtml();
 		// WHAT: The Filter bar on the Table and History views, the pages its numbers apply to; empty elsewhere.
 		const filterbar = document.getElementById('filterbar');
-		if (filterbar) filterbar.innerHTML = model && model.chars.length && (view === 'table' || view === 'history') ? filterBarHtml(model) : '';
+		// WHAT: Also without characters when there is an account to switch to, or Account is chosen (the way back).
+		if (filterbar) filterbar.innerHTML = model && numbers && (model.chars.length || base.account || scope === 'account') ? filterBarHtml(noAccount ? null : model, scope) : '';
 
 		// WHAT: Content: table, or instructions / error.
 		const content = document.getElementById('content');
 		// WHAT: The 3D preview panel belongs to the Sets and Weapons views; close it on any other view or tab without data.
 		if (window.AttViewer && !(model && (view === 'sets' || view === 'weapons'))) AttViewer.close();
 		// WHAT: The hunting panel belongs to the Table view; it follows new data there and closes elsewhere.
-		if (window.AttHuntView) AttHuntView.sync(model, !!(model && model.chars.length && view === 'table'));
+		if (window.AttHuntView) AttHuntView.sync(model, !!(model && model.chars.length && view === 'table' && !noAccount));
 		// WHAT: Same for the missing-things panel (missing-view.js).
-		if (window.AttMissView) AttMissView.sync(model, !!(model && model.chars.length && view === 'table'));
-		if (model && view === 'storage' && window.AttStorageView) {
+		if (window.AttMissView) AttMissView.sync(model, !!(model && model.chars.length && view === 'table' && !noAccount));
+		if (noAccount) {
+			// WHAT: PRD-003 story 36: how to get the first account numbers.
+			content.model = null;
+			content.innerHTML = `<div class="empty"><h2>No account numbers yet</h2>` +
+				`<p>Log out once with ATT in <b>Account Mode</b> (in game: tick it on the Start page of ATT's settings). Any character will do; ` +
+				`its own numbers stay as they are. Then switch ATT back.</p>` +
+				`<p>This needs the current version of the Global Alt Helper addon.</p></div>`;
+		} else if (model && view === 'storage' && window.AttStorageView) {
 			// WHAT: Storage view (storage-view.js): storage roles and rules, the organizing mail, "Copy for game".
 			content.innerHTML = AttStorageView.html(model, tabId);
 			content.model = null;
@@ -1197,6 +1241,15 @@
 			if (!confirm('Stop the dashboard server? Start it again with Start Dashboard.cmd.')) return;
 			fetch('/api/shutdown', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-AttSum': '1' }, body: '{}' })
 				.catch(() => {}).finally(() => { state.link = 'down'; render(); });
+			return;
+		}
+		// WHAT: Solo | Account. The missing panel closes first. WHY: It follows a column by its place in the table, and the
+		//       other view's first column is something else.
+		const scopeLink = ev.target.closest('[data-scope]');
+		if (scopeLink) {
+			if (window.AttMissView) AttMissView.close();
+			setScope(state.active, scopeLink.dataset.scope);
+			render();
 			return;
 		}
 		const tabBtn = ev.target.closest('[data-tab]');

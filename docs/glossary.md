@@ -129,6 +129,16 @@ See also: Filter bar.
 
 One character's saves made with the same ATT settings (its mode and its expansion filters), joined on the History chart.
 A character whose settings changed has several, each named by its setting ("Grinamdord · Midnight only"). Saves from before
-the settings were recorded share one line, "older saves".
+the settings were recorded share one line, "older saves". The Account record has History lines of its own.
 
-See also: Deleted save, Filter bar.
+See also: Deleted save, Filter bar, Account record.
+
+---
+
+## Account record
+
+What ATT counted for the whole WoW account at the newest logout in its Account Mode: overall, rows, Missing lists and a
+History of its own. There is one per WoW account, whichever character logged out, and it is never mixed with the
+characters' own (Solo) numbers. The Filter bar's Solo | Account switch chooses which of the two is shown.
+
+See also: History line, Filter bar.
