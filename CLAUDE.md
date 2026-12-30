@@ -13,7 +13,9 @@ Each rule came from incident reports in `docs/incidents/archive/` (numbers in br
    time: numbered parts, each marked "you" or "me", with what must be true before it starts (such as WoW fully closed),
    what to send back, and which part to do now. Before giving an expected number, check in the code that the line shown
    counts the same thing as the number's source; if that isn't certain, say what the number should roughly be and why it
-   may differ. [004, 017, 019, 021, 023, 032, 039, 041]
+   may differ. If the number comes from an older save, first work out from that save's own totals per expansion and
+   ATT mode which ATT settings it was made with; a PRD's or note's description of the save isn't enough.
+   [004, 017, 019, 021, 023, 032, 039, 041, 042]
 2. **New saved fields: check the dashboard's merge.** The served dashboard merges each saved file field by field
    (`web/app.js`), so a new top-level field or record field can be dropped there. For any new saved field, check that
    merge and test through the served page, not only `buildModel` on a parsed file. [011, 026]
