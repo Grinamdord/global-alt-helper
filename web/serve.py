@@ -428,8 +428,9 @@ ITEM_DISPLAYS = ItemDisplays()
 ITEM_SOURCE_PATH = os.path.join(DATA_DIR, "item-source-forever.json")
 # WHAT: How old a cached item source (and its drop chance) may get before Wowhead is asked again.
 # WHY:  User request: drop chances "periodically updated from Wowhead". Wowhead's figures move as more players report
-#       loot (most on a new server like Forever), so a month-old figure is refreshed the next time the zone is opened.
-ITEM_SOURCE_TTL = 30 * 86400
+#       loot (most on a new server like Forever), so a week-old figure is refreshed the next time the zone is opened
+#       (30 days until 2026-12-30; shortened to 7 at the user's request).
+ITEM_SOURCE_TTL = 7 * 86400
 
 
 class ItemSources:

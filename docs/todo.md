@@ -64,7 +64,7 @@ Ideas picked for upcoming releases (2026-12-05). Each one: what it is, and what 
 ## Next release
 - [x] Expected kills on the hunting panel (shipped in 0.5.0) (user request, 2026-12-18): Wowhead's drop chance for the item's main mob
       ("about 1 in 23 kills, 9 in 10 hunters have it by 52", plus how lucky your own kills have been); serve.py
-      reads it from the item XML it already fetches and refreshes it every 30 days. Check it on Dun Morogh's
+      reads it from the item XML it already fetches and refreshes it every 7 days (30 until 2026-12-30). Check it on Dun Morogh's
       Snowy Robe (4.35% from Starving Winter Wolf). World drops still aren't on the hunting lists.
 
 - [x] Slow-loading reports (2026-12-19): `/gah timings` shows the addon's share of loading (its code, reading its

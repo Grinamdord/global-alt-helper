@@ -584,7 +584,8 @@ table.matrix { border-collapse: separate; border-spacing: 0; }
          hard to read"). */
 .hp-rate { flex-basis: 100%; color: var(--muted); font-size: 12px; line-height: 1.4; margin: 0 0 2px 10px; }
 /* WHAT: Wowhead's expected-kills line, a little brighter than your own counts. WHY: It's the line to read first. */
-.hp-odds { color: var(--text, #ddd); opacity: .8; }
+/* WHAT: pre-line keeps the line breaks in the odds text. WHY: Three short lines read better than one that wraps mid-sentence (user request, 2026-12-30). */
+.hp-odds { color: var(--text, #ddd); opacity: .8; white-space: pre-line; }
 .st-slot { color: var(--muted); font-size: 12px; }
 .st-from { color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
 /* WHAT: A row for several versions of one piece: ◐ when only some versions are collected; "· 1 of 3 versions" muted. */

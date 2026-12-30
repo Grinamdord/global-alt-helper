@@ -92,7 +92,7 @@
 			? H().oddsText(s.chance, stats && stats.scope === 'mob' ? stats.k : 0, stats && stats.d[x.id]) : '';
 		return `<li><span style="color:${qColor(x.q)}">${esc(x.n)}</span>${known}<span class="hp-slot">${esc(slot)}</span>` +
 			(rate ? `<span class="hp-rate">${esc(rate)}</span>` : '') +
-			(odds ? `<span class="hp-rate hp-odds" title="Estimate from Wowhead's drop chance for ${esc(g.mob)} (refreshed monthly). Every kill is a fresh roll, so past kills don't bring the drop closer.">${esc(odds)}</span>` : '') + `</li>`;
+			(odds ? `<span class="hp-rate hp-odds" title="Estimate from Wowhead's drop chance for ${esc(g.mob)} (refreshed weekly). Every kill is a fresh roll, so past kills don't bring the drop closer.">${esc(odds)}</span>` : '') + `</li>`;
 	}
 
 	// WHAT: The spawn point nearest the middle of all of them (a real spawn, not an average in empty space).
