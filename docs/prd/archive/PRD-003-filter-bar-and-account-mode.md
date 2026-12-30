@@ -1,6 +1,7 @@
 # PRD-003: Filter bar, thing types and Account Mode on the dashboard
 
-**Status:** In Progress
+**Status:** Complete
+**Completed:** 2026-12-29
 **Docs Updated:** 2026-12-29
 **Date:** 2026-12-28
 **Author:** Synthesized from design session with Grinamdord
@@ -303,3 +304,15 @@ None.
 - Grinamdord's 14,370/14,699 save (24 December) and the ~14,700 saves of 27 December are real ATT counts with only
   ATT's Wrath filter on, not broken saves. Deleting any of them is the player's call. (Corrected 2026-12-29: this note said
   "the current expansion only". In game, Wrath only gives 14,372/14,699 and Midnight only 4,142/12,135.)
+
+## ADR References
+
+* [ADR-005](../../adr/ADR-005-count-thing-types-from-atts-own-totals.md): Count Thing types from ATT's own totals, saved
+  as text (issue #16).
+* [ADR-007](../../adr/ADR-007-record-att-settings-on-every-history-save.md): Record ATT's settings and changed type counts
+  on every History save (issue #18).
+* [ADR-008](../../adr/ADR-008-one-account-record-for-atts-account-mode.md): Save Account Mode logouts to one account
+  record, apart from the characters (issue #19; this PRD's ADR candidate).
+
+Related, from issues outside this PRD found during the work: ADR-004 (pack a big item database, #22) and ADR-006
+(remember owned heirlooms, #25).
