@@ -69,6 +69,10 @@ Ideas picked for upcoming releases (2026-12-05). Each one: what it is, and what 
       outside walk. Next: log out on Retail once, read `/gah timings`, and decide whether to trim the outside list.
 - [ ] Beta tester's crash (2026-12-19): AllTheThings was new to him. Ask him to log in with only ATT turned on.
       CurseForge description now warns players new to ATT (paste it at the next upload).
+- [ ] Check in game: the faction banks (merged 2026-12-28; no record of an in-game check).
+- [ ] Check in game on Forever: the per-type counts and ATT mode in History saves (#18) and the account record (#19).
+      Also check the Account view's History line once there are two real Account Mode saves.
+- [ ] Version text: some text says "GAH 0.6" but the addon is still 0.5.3. Release as 0.6, or change the text.
 
 ## After 0.3.0
 - [x] (Fixed by issue #8, shipped in 0.5.0) "Look known through another item" (k = 1) is never set on Forever (0 of 10,841 items). Investigated for
