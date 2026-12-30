@@ -1,6 +1,6 @@
 # Issue #16: Count collected/total per thing type at logout
 
-**Status:** open
+**Status:** closed
 **Type:** HITL
 **PRD:** [PRD-003](docs/prd/PRD-003-filter-bar-and-account-mode.md)
 **PRD Issue #:** 003
