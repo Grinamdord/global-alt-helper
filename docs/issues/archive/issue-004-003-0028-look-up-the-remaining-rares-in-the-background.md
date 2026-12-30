@@ -1,6 +1,6 @@
 # Issue #0028: Look up the remaining rares in the background
 
-**Status:** open
+**Status:** closed
 **Type:** AFK
 **PRD:** [PRD-004](docs/prd/PRD-004-camping-tab.md)
 **PRD Issue #:** 003
@@ -31,5 +31,5 @@ Decisions made: plan approved by the user ("go"). CORTEX delegation skipped: thi
 - Unknown level guessed as the drops' required level + 3. Drop chance rule in camping.js dropChance.
 - Den'dralass: the level line is found under a title; wrongly saved lines are asked again once.
 Self-review (by hand, code-review can't be called here): fixed a refused rare waiting an hour, a "Try again" note that stayed after everything was found, and a wrong count before the helper's first answer.
-Checks: 64 of 64 test files with --real; browser on test ports 8798 (faked Wowhead: refusal, pause, all 331 finished without a reload, 661 requests, none twice) and 8799 (real Wowhead, scratch data). Waiting for: the user's look at the page.
+Checks: 64 of 64 test files with --real; browser on test ports 8798 (faked Wowhead: refusal, pause, all 331 finished without a reload, 661 requests, none twice) and 8799 (real Wowhead, scratch data). The user closed the issue (2026-12-30).
 Blockers: none
