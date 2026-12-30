@@ -11,8 +11,12 @@ const eq = (name, got, want) => {
 // WHAT: The server: `gate` holds a lookup back, as a slow Wowhead would.
 let gate = null, asked = [], file = {}, down = false;
 const NPCS = { 1119: { name: 'Hammerspine', info: 'Level 12 Humanoid (Rare)', zone: 1, floor: 0, coords: [[40, 50]] }, 61: { name: 'Thuros', info: 'Level 11 Humanoid (Rare)', zone: null } };
+// WHAT: The background lookup's route: what the page sent, and the helper's next answer.
+const sent = [];
+let helper = () => ({ ok: true, status: 200, json: async () => ({ at: 1, npcs: {}, items: {}, left: 0, retry: 0 }) });
 globalThis.fetch = async (url, o) => {
 	if (url === '/api/camping') { if (o && o.method === 'PUT') file = JSON.parse(o.body); return { ok: true, status: 200, json: async () => file }; }
+	if (url === '/api/rare-lookup') { sent.push(JSON.parse(o.body)); return helper(); }
 	asked.push(url);
 	if (gate) await gate;
 	return { ok: true, json: async () => Object.fromEntries(url.split('ids=')[1].split(',').map(i => [i, down ? null : NPCS[i] || null])) };
@@ -149,6 +153,82 @@ const has = (h, ...parts) => parts.map(p => h.includes(p));
 	down = false;
 	click('retry'); page5(); await wait(10);
 	eq('try again: found', has(page5(), 'Try again', 'level 11'), [false, true]);
+
+	// --- Background lookup (issue #28) ---
+	// WHAT: Two rares, one with two drops; Bob (40, Dun Morogh) camps. The page element for the progress line is a stand-in.
+	const world = Object.assign({}, base, { kills: { npc: { 201: { k: 25, d: { 12: 1 } } } }, itemDB: { items: {
+		11: { n: 'Cape', q: 2, e: 'CLOAK', ap: 11, k: 0, rl: 30, hunt: hunt(1426, 201, 'Snowpaw') }, 12: { n: 'Belt', q: 2, e: 'WAIST', ap: 12, k: 0, rl: 30, hunt: hunt(1426, 201, 'Snowpaw') },
+		13: { n: 'Ring', q: 2, e: 'FINGER', k: 0, rl: 5, hunt: hunt(1429, 202, 'Oldtusk') }, 14: { n: 'Hood', q: 2, e: 'HEAD', ap: 14, k: 0, rl: 30, hunt: hunt(1426, 201, 'Snowpaw') } } } });
+	const m2 = M.buildModel(world, 'continent', 'name');
+	const answer = a => { helper = () => ({ ok: true, status: 200, json: async () => Object.assign({ npcs: {}, items: {}, left: 1, retry: 0 }, a) }); };
+	const line = { textContent: '' };
+	let redraws = 0;
+	await V.init(() => { redraws++; V.html(m2); V.afterRender(); }, true);
+	click('cancel');
+	const draw = () => { const t = V.html(m2); V.afterRender(); return t; };
+	eq('progress: no count before the helper\'s first answer', has(draw(), 'Checking which rares', 'Still looking up'), [true, false]);
+	globalThis.document.getElementById = id => (id === 'cp-progress' ? line : null);
+	answer({ at: 100, npcs: { 202: { name: 'Oldtusk', info: 'Level 7 Beast (Rare)', zone: null } }, items: { 13: { npc: 202, mob: 'Oldtusk', chance: 5 } } });
+	redraws = 0;
+	await V.fetchDetails(m2, true);
+	eq('sent: the character\'s own zone first, each rare followed by its drops; everything since the start', sent.pop(), { order: ['n201', 'i11', 'i12', 'i14', 'n202', 'i13'], since: 0 });
+	eq('a rare that isn\'t on screen: only the count changes', [redraws, line.textContent.includes('Still looking up 1 of 2 rares')], [0, true]);
+	V.handleChange({ id: 'cp-add', value: 'Ann-R' }); click('pick', 'Bob-R'); click('look', 'n:snowpaw');
+	eq('chances: unknown before the lookup, own rate from 20 kills', has(draw(), 'chance from your own kills: 4%', 'Wowhead: 1 in'), [true, false]);
+	await wait(10); draw();
+	// WHAT: 11 = this rare's; 12 = another mob's (own kills count); 14 = a mob that isn't known.
+	answer({ at: 200, npcs: { 201: { name: 'Snowpaw', info: 'Level 33 Beast (Rare)', zone: null } }, items: { 11: { npc: 201, mob: 'Snowpaw', chance: 10 }, 12: { npc: 999, mob: 'Other', chance: 50 }, 14: { npc: null, mob: null, chance: null } } });
+	redraws = 0;
+	await V.fetchDetails(m2, true);
+	eq('asks only for what is new since the last answer', sent.pop().since, 100);
+	h = draw();
+	eq('a rare on screen: redrawn by itself, with level and chances', [redraws, ...has(h, 'level 33', 'Wowhead: 1 in 10 kills (10%)', '1 in 2 kills', 'chance from your own kills: 4%', 'chance from your own kills: 0%')], [1, true, true, false, true, true]);
+	eq('all known: no progress line', has(h, 'id="cp-progress"></p>', 'looking up'), [true, false]);
+	redraws = 0;
+	await V.fetchDetails(m2, true);
+	eq('nothing new: no redraw', redraws, 0);
+
+	// WHAT: Typing a level limit while news arrives: the redraw waits, and comes with the next call.
+	globalThis.document.activeElement = { id: 'cp-margin-normal', dataset: { cpMargin: 'normal' } };
+	answer({ at: 300, npcs: { 201: { name: 'Snowpaw', info: 'Level 34 Beast (Rare)', zone: null } } });
+	await V.fetchDetails(m2, true);
+	const typing = redraws;
+	globalThis.document.activeElement = null;
+	answer({ at: 400 });
+	await V.fetchDetails(m2, true);
+	eq('no redraw while typing a limit; made up for afterwards', [typing, redraws], [0, 1]);
+
+	// WHAT: Paused, an older helper, a stopped one, another page open, and nobody camping.
+	const lacking = M.buildModel(Object.assign({}, world, { itemDB: { items: { 21: { n: 'New', q: 2, e: 'HEAD', ap: 21, k: 0, rl: 9, hunt: hunt(1426, 301, 'Unseen') } } } }), 'continent', 'name');
+	answer({ at: 500, retry: 900 });
+	await V.fetchDetails(lacking, true);
+	eq('paused: said, with a time', /Wowhead isn't answering, so looking up 1 of 1 rares is paused until about \d/.test(V.html(lacking)), true);
+	eq('paused: no "Try again" beside it; it comes back while the rare is still unknown, and goes once it is found', [
+		has(V.html(lacking), 'Try again'), (down = true, click('retry'), click('pick', 'Bob-R'), click('look', 'n:unseen'), V.html(lacking), await wait(10), answer({ at: 510 }), await V.fetchDetails(lacking, true), has(V.html(lacking), 'Try again')),
+		(down = false, answer({ at: 520, npcs: { 301: { name: 'Unseen', info: 'Level 12 Beast (Rare)', zone: null } } }), await V.fetchDetails(lacking, true), has(V.html(lacking), 'Try again'))], [[false], [true], [false]]);
+	eq('few kills, nothing known: chance unknown', (click('pick', 'Bob-R'), click('look', 'n:unseen'), has(V.html(lacking), 'chance unknown')), [true]);
+	helper = () => ({ ok: false, status: 404 });
+	await V.fetchDetails(lacking, true);
+	eq('older helper: told to restart it', has(V.html(lacking), 'older than this page'), [true]);
+	helper = () => { throw new Error('stopped'); };
+	await V.fetchDetails(lacking, true);
+	answer({ at: 600 });
+	redraws = 0; sent.length = 0;
+	await V.fetchDetails(lacking, false);
+	eq('after a stopped helper it carries on; on another page nothing is redrawn', [sent.length, redraws], [1, 0]);
+	// WHAT: A slow answer: the next call must not send a second request beside it.
+	let slow; sent.length = 0;
+	helper = async () => { await new Promise(r => { slow = r; }); return { ok: false, status: 500 }; };
+	const first = V.fetchDetails(lacking, false); V.fetchDetails(lacking, false);
+	eq('one request at a time', sent.length, 1);
+	slow(); await first;
+	click('stop', 'Ann-R'); click('stop', 'Bob-R'); sent.length = 0;
+	await V.fetchDetails(lacking, false);
+	eq('nobody camping: nothing asked, nothing said', [sent.length, has(V.html(lacking), 'id="cp-progress"></p>')], [0, [true]]);
+	await V.init(() => {}, false);
+	V.handleChange({ id: 'cp-add', value: 'Ann-R' });
+	await V.fetchDetails(lacking, false);
+	eq('opened without the helper: nothing asked, nothing said', [sent.length, has(V.html(lacking), 'id="cp-progress"></p>')], [0, [true]]);
 	console.log(`${pass} passed, ${fail} failed`);
 	process.exit(fail ? 1 : 0);
 })().catch(e => { console.log('ERROR', e && e.stack || e); process.exit(1); });

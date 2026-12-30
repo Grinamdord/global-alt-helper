@@ -12,6 +12,7 @@ Run:  python serve.py        (or double-click "Start Dashboard.cmd" in the proje
 """
 
 import glob
+import http.client
 import http.server
 import json
 import os
@@ -20,6 +21,7 @@ import socket
 import sys
 import threading
 import time
+import urllib.error
 import urllib.request
 import webbrowser
 
@@ -436,7 +438,106 @@ ITEM_SOURCE_PATH = os.path.join(DATA_DIR, "item-source-forever.json")
 ITEM_SOURCE_TTL = 7 * 86400
 
 
-class ItemSources:
+class WowheadGate:
+    """WHAT: The one way item sources and NPC details are asked from Wowhead: one request at a time, and none for a while
+          after Wowhead refuses or keeps failing. ask() returns the answer, or None when there is none.
+    WHY:  Issue #28 fetches hundreds of these in the background. A site that says no must be left alone, by the clicks
+          on the page too, and a short network fault must not stop the work for long."""
+    REFUSED = (401, 403, 429)   # "you may not": stop at once
+    FAILS_MAX = 3               # anything else (offline, server errors, a page that isn't the expected one)
+    WAIT_FIRST = 15 * 60
+    WAIT_MAX = 6 * 3600
+
+    def __init__(self):
+        # WHAT: Held during a request, and by callers that check their saved copy first (WowheadLookup.refresh).
+        # WHY:  Re-entrant, so the caller's check and the request count as one step and nothing is fetched twice.
+        self.lock = threading.RLock()
+        self.fails = 0
+        self.wait = self.WAIT_FIRST
+        self.until = 0
+
+    def paused(self):
+        """WHAT: Seconds until Wowhead may be asked again, 0 when it may be asked now."""
+        return max(0, self.until - time.time())
+
+    def ask(self, url, read, missing):
+        """WHAT: read(page text) for url, `missing` when Wowhead says 404, None on failure or during a pause.
+              read raises ValueError for a page it can't use, which counts as a failure."""
+        with self.lock:
+            if self.paused():
+                return None
+            try:
+                with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=20) as r:
+                    found = read(r.read().decode("utf-8", "replace"))
+            except urllib.error.HTTPError as e:
+                if e.code != 404:
+                    return self._failed(e.code in self.REFUSED)
+                found = missing
+            except (OSError, http.client.HTTPException, ValueError):
+                return self._failed(False)
+            self.fails, self.wait = 0, self.WAIT_FIRST
+            return found
+
+    def _failed(self, refused):
+        """WHAT: Counts a failure and starts a pause when it's time; returns None, the answer for a failed request.
+        WHY:  The count stays after a pause, so one more failure is enough to pause again, twice as long."""
+        self.fails += 1
+        if refused or self.fails >= self.FAILS_MAX:
+            self.until = time.time() + self.wait
+            print(f"Wowhead {'refused a lookup' if refused else 'lookups keep failing'}; trying again in {self.wait // 60} min.")
+            self.wait = min(self.wait * 2, self.WAIT_MAX)
+
+
+WOWHEAD = WowheadGate()
+
+
+class WowheadLookup:
+    """WHAT: Answers by number from Wowhead, kept in a JSON file: get() for the page's requests, refresh() for one number.
+          A subclass says where the file is, how to ask (_lookup), and how long an answer lasts (fresh).
+    WHY:  Item sources and NPC details had a copy of this each, and the background worker needs the same rules."""
+
+    def __init__(self, path):
+        self.path = path
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                self.cache = json.load(f)
+        except (OSError, ValueError):
+            self.cache = {}
+
+    def is_fresh(self, key):
+        """WHAT: Whether the saved answer for this number can be used without asking again."""
+        return self.fresh(self.cache.get(str(key)), time.time())
+
+    def saved(self, key):
+        """WHAT: The saved answer as the page gets it, None if there is none."""
+        hit = self.cache.get(str(key))
+        return self.public(hit) if hit else None
+
+    def refresh(self, key):
+        """WHAT: Asks Wowhead unless the saved answer is fresh; True when a usable answer is saved afterwards.
+        WHY:  The check comes after waiting for the lock: another request may just have fetched the same number."""
+        with WOWHEAD.lock:
+            if self.is_fresh(key):
+                return True
+            found = self._lookup(key)
+            if found is None:
+                return False
+            self.cache[str(key)] = dict(found, at=time.time())
+            save_cached(self.path, json.dumps(self.cache).encode("utf-8"))
+            return True
+
+    def get(self, ids):
+        """WHAT: {id: answer | None} for up to ITEM_DISPLAY_MAX_IDS ids; None = Wowhead unreachable and nothing saved.
+        WHY:  A stale answer is served when Wowhead can't be reached: the page must keep working offline."""
+        out = {}
+        for key in ids[:ITEM_DISPLAY_MAX_IDS]:
+            if not self.is_fresh(key):
+                self.refresh(key)
+            out[str(key)] = self.saved(key)
+        return out
+
+
+class ItemSources(WowheadLookup):
     """WHAT: Item number -> {"npc": NPC number, "mob": its name, "chance": drop chance in % from that mob} of the item's
           main drop source, from Wowhead's Forever item XML (the "sourcemore" list in its JSON part, and the tooltip's
           "Drop Chance: 4.35%" line), cached in data/item-source-forever.json. {"npc": None} when Wowhead names no
@@ -448,31 +549,23 @@ class ItemSources:
           mob's chance, which is the mob the panel groups the item under. Only item numbers are sent."""
 
     def __init__(self):
-        self.lock = threading.Lock()
-        try:
-            with open(ITEM_SOURCE_PATH, "r", encoding="utf-8") as f:
-                self.cache = json.load(f)
-        except (OSError, ValueError):
-            self.cache = {}
+        super().__init__(ITEM_SOURCE_PATH)
 
     @staticmethod
     def _lookup(item_id):
-        """WHAT: {"npc", "mob", "chance"} for one item ({"npc": None} when there's no single mob), None if Wowhead
-              unreachable."""
-        import urllib.error
-        import urllib.request
-        try:
-            url = f"https://www.wowhead.com/forever/item={item_id}&xml"
-            with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=20) as r:
-                xml = r.read().decode("utf-8", "replace")
-        except (urllib.error.URLError, OSError):
-            return None
-        return ItemSources.parse(xml)
+        """WHAT: {"npc", "mob", "chance"} for one item ({"npc": None} when there's no single mob or Wowhead doesn't know
+              the item), None if Wowhead can't be asked."""
+        return WOWHEAD.ask(f"https://www.wowhead.com/forever/item={item_id}&xml", ItemSources.parse,
+                           {"npc": None, "mob": None, "chance": None})
 
     @staticmethod
     def parse(xml):
         """WHAT: {"npc", "mob", "chance"} from one item XML.
         WHY:  Split from _lookup so the parsing can be tested without the network."""
+        # WHAT: Anything but Wowhead's item XML is an error. WHY: A block or error page would otherwise be saved for a
+        #       week as "no single mob". An unknown item is XML too ("Item not found!").
+        if "<wowhead" not in xml:
+            raise ValueError("not an item XML")
         # WHAT: The tooltip's 'Drop Chance: 4.35%' (the main mob's chance; absent when Wowhead has too few reports).
         c = re.search(r'Drop Chance:\s*([\d.]+)\s*%', xml)
         chance = float(c.group(1)) if c else None
@@ -499,35 +592,10 @@ class ItemSources:
             return age < ITEM_DISPLAY_TTL_MISS
         return "chance" in hit and age < ITEM_SOURCE_TTL
 
-    def get(self, ids):
-        """WHAT: {id: {"npc", "mob", "chance"} | None} for up to ITEM_DISPLAY_MAX_IDS ids; None = Wowhead unreachable
-              and nothing cached. A stale entry is served as it is when Wowhead can't be reached."""
-        import time
-        out, changed = {}, False
-        for item_id in ids[:ITEM_DISPLAY_MAX_IDS]:
-            key = str(item_id)
-            with self.lock:
-                hit = self.cache.get(key)
-            served = {"npc": hit.get("npc"), "mob": hit.get("mob"), "chance": hit.get("chance")} if hit else None
-            if self.fresh(hit, time.time()):
-                out[key] = served
-                continue
-            found = self._lookup(item_id)
-            if found is not None:
-                with self.lock:
-                    self.cache[key] = dict(found, at=time.time())
-                changed = True
-            # WHAT: Offline: keep serving the old answer rather than losing the mob. WHY: The panel worked offline
-            #       before the refresh existed; a refresh must not take that away.
-            out[key] = found if found is not None else served
-        if changed:
-            with self.lock:
-                os.makedirs(DATA_DIR, exist_ok=True)
-                tmp = ITEM_SOURCE_PATH + ".tmp"
-                with open(tmp, "w", encoding="utf-8") as f:
-                    json.dump(self.cache, f)
-                os.replace(tmp, ITEM_SOURCE_PATH)
-        return out
+    @staticmethod
+    def public(hit):
+        """WHAT: A saved entry as the page gets it. WHY: "at" is only for this file; older entries lack "chance"."""
+        return {"npc": hit.get("npc"), "mob": hit.get("mob"), "chance": hit.get("chance")}
 
 
 ITEM_SOURCES = ItemSources()
@@ -536,7 +604,7 @@ ITEM_SOURCES = ItemSources()
 NPC_MAP_PATH = os.path.join(DATA_DIR, "npc-map-forever.json")
 
 
-class NpcMaps:
+class NpcMaps(WowheadLookup):
     """WHAT: NPC number -> {"name", "info" (e.g. "Level 3 - 4 Humanoid (Normal)"), "zone" (Wowhead zone number),
           "floor", "coords" ([[x, y], ...] in % of the zone map)} from Wowhead's Forever NPC tooltip feed
           (nether.wowhead.com/forever/tooltip/npc/<id>, its "map" part), cached in data/npc-map-forever.json.
@@ -545,29 +613,25 @@ class NpcMaps:
           answers plain requests, unlike Wowhead's pages). Only the NPC number is sent."""
 
     def __init__(self):
-        self.lock = threading.Lock()
-        try:
-            with open(NPC_MAP_PATH, "r", encoding="utf-8") as f:
-                self.cache = json.load(f)
-        except (OSError, ValueError):
-            self.cache = {}
+        super().__init__(NPC_MAP_PATH)
 
     @staticmethod
     def _lookup(npc_id):
-        """WHAT: The entry for one NPC (zone None when it has no map), or None if Wowhead is unreachable."""
-        import urllib.error
-        import urllib.request
-        try:
-            url = f"https://nether.wowhead.com/forever/tooltip/npc/{npc_id}"
-            with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=20) as r:
-                data = json.loads(r.read().decode("utf-8", "replace"))
-        except urllib.error.HTTPError as e:
-            return {"zone": None} if e.code == 404 else None
-        except (urllib.error.URLError, OSError, ValueError):
-            return None
+        """WHAT: The entry for one NPC (zone None when it has no map or Wowhead doesn't know it), None if it can't be asked."""
+        return WOWHEAD.ask(f"https://nether.wowhead.com/forever/tooltip/npc/{npc_id}", NpcMaps.parse, {"zone": None})
+
+    @staticmethod
+    def parse(text):
+        """WHAT: The entry from one tooltip answer; ValueError when it isn't one."""
+        data = json.loads(text)
+        if not isinstance(data, dict):
+            raise ValueError("not a tooltip")
         info = re.sub(r"<[^>]+>", "\n", str(data.get("tooltip") or ""))
         lines = [s.strip() for s in info.split("\n") if s.strip()]
-        out = {"name": str(data.get("name") or ""), "info": lines[1] if len(lines) > 1 else "", "zone": None}
+        # WHAT: The line under the name that starts with "Level"; without one, the last line ("Giant (Elite)").
+        # WHY:  A mob with a title has it in between ("Den'dralass", "The Great Mother", "Level 12 - 13 Beast (Rare)").
+        level = next((s for s in lines[1:] if re.match(r"Level \d", s)), lines[-1] if len(lines) > 1 else "")
+        out = {"name": str(data.get("name") or ""), "info": level, "zone": None, "titled": True}
         m = data.get("map")
         if isinstance(m, dict) and m.get("zone") and isinstance(m.get("coords"), dict):
             # WHAT: Floors are keyed "0", "1", ...: take the first with points (most zones have only "0").
@@ -578,34 +642,116 @@ class NpcMaps:
                     break
         return out
 
-    def get(self, ids):
-        """WHAT: {id: entry | None} for up to ITEM_DISPLAY_MAX_IDS ids; None = Wowhead unreachable. Same cache rules."""
-        import time
-        out, changed = {}, False
-        for npc_id in ids[:ITEM_DISPLAY_MAX_IDS]:
-            key = str(npc_id)
-            with self.lock:
-                hit = self.cache.get(key)
-            if hit and (hit.get("zone") or time.time() - hit.get("at", 0) < ITEM_DISPLAY_TTL_MISS):
-                out[key] = {k: v for k, v in hit.items() if k != "at"}
-                continue
-            found = self._lookup(npc_id)
-            if found is not None:
-                with self.lock:
-                    self.cache[key] = dict(found, at=time.time())
-                changed = True
-            out[key] = found
-        if changed:
-            with self.lock:
-                os.makedirs(DATA_DIR, exist_ok=True)
-                tmp = NPC_MAP_PATH + ".tmp"
-                with open(tmp, "w", encoding="utf-8") as f:
-                    json.dump(self.cache, f)
-                os.replace(tmp, NPC_MAP_PATH)
-        return out
+    @staticmethod
+    def fresh(hit, now):
+        """WHAT: A mob with a spawn map is kept for good, one without is asked again after a week.
+        WHY:  Spawn points don't move. "titled" marks answers read since titles were understood: an older one whose
+              level line is something else may hold a title, so it is asked again once."""
+        if not hit:
+            return False
+        if hit.get("info") and not hit["info"].startswith("Level ") and not hit.get("titled"):
+            return False
+        return bool(hit.get("zone")) or now - hit.get("at", 0) < ITEM_DISPLAY_TTL_MISS
+
+    @staticmethod
+    def public(hit):
+        """WHAT: A saved entry as the page gets it. WHY: "at" and "titled" are only for this file."""
+        return {k: v for k, v in hit.items() if k not in ("at", "titled")}
 
 
 NPC_MAPS = NpcMaps()
+
+
+class RareLookups:
+    """WHAT: Fetches the Camping page's missing rare details and drop chances in the background. The page sends every
+          number it can use, most wanted first ("n808" = NPC, "i2054" = item), every 15 seconds; a thread looks up the
+          first one without a fresh saved copy, pauses, and goes on until the page stops asking.
+    WHY:  Issue #28: several hundred lookups, slowly, one at a time, and only while the dashboard is open. The page
+          sends the order because only it knows the characters; the helper does the asking so that two open tabs
+          don't ask twice as fast."""
+    PAUSE = 3               # seconds between lookups
+    IDLE = 5                # seconds between looks at an empty list
+    PAGE_GONE = 3 * 60      # no word from the page for this long: stop. Browsers slow hidden tabs to one call a minute.
+    RETRY_ONE = 10 * 60     # a number that failed is left alone this long, then tried again after all the others
+    KEY_RE = re.compile(r"[ni][1-9]\d{0,6}")
+    MAX_KEYS = 5000
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.wanted = []
+        self.heard = 0
+        self.failed = {}
+        self.running = False
+
+    @staticmethod
+    def _store(key):
+        """WHAT: (the lookup, the number) behind a key. WHY: Read at each use, so tests can swap the lookups."""
+        return (NPC_MAPS if key[0] == "n" else ITEM_SOURCES), int(key[1:])
+
+    def _is_fresh(self, key):
+        """WHAT: Whether the number behind a key needs no lookup."""
+        store, number = self._store(key)
+        return store.is_fresh(number)
+
+    def want(self, order, since):
+        """WHAT: Takes the page's list and answers {at, npcs, items, left, retry}: details saved from `since` on (the
+              previous answer's `at`, 0 for all), how many are still to come, and seconds until the next try when paused.
+              Starts the thread when it isn't running."""
+        at = time.time()
+        keys = list(dict.fromkeys(k for k in order[:self.MAX_KEYS] if isinstance(k, str) and self.KEY_RE.fullmatch(k)))
+        out = {"at": at, "npcs": {}, "items": {}, "left": 0, "retry": round(WOWHEAD.paused())}
+        for key in keys:
+            store, number = self._store(key)
+            hit = store.cache.get(str(number))
+            if hit and hit.get("at", 0) >= since:
+                out["npcs" if key[0] == "n" else "items"][str(number)] = store.public(hit)
+            out["left"] += not store.is_fresh(number)
+        with self.lock:
+            self.wanted, self.heard = keys, at
+            if out["left"] and not self.running:
+                self.running = True
+                threading.Thread(target=self._run, daemon=True).start()
+        return out
+
+    def step(self):
+        """WHAT: Does at most one lookup; returns the seconds to wait before the next step, None to stop.
+        WHY:  Split from the thread's loop so tests can go through it without waiting."""
+        now = time.time()
+        with self.lock:
+            if now - self.heard > self.PAGE_GONE:
+                self.running = False
+                return None
+            wanted = self.wanted
+        # WHAT: During a pause, look again at least every minute. WHY: To notice that the page has been closed.
+        if WOWHEAD.paused():
+            return min(WOWHEAD.paused(), 60)
+        # WHAT: The page's order, but numbers that failed before go last. WHY: One that always fails can't hold up the
+        #       rest, and one that only happened to be asked when Wowhead refused is soon tried again.
+        due = [k for k in wanted if now - self.failed.get(k, 0) >= self.RETRY_ONE and not self._is_fresh(k)]
+        key = min(due, key=lambda k: self.failed.get(k, 0), default=None)
+        if key is None:
+            return self.IDLE
+        store, number = self._store(key)
+        if store.refresh(number):
+            self.failed.pop(key, None)
+        else:
+            self.failed[key] = now
+        return self.PAUSE
+
+    def _run(self):
+        """WHAT: The thread: one step, then its wait, until a step says to stop."""
+        while True:
+            try:
+                wait = self.step()
+            except Exception as e:  # WHY: An unexpected answer must not end the thread with `running` still set.
+                print(f"Rare lookup failed: {e!r}")
+                wait = 60
+            if wait is None:
+                return
+            time.sleep(wait)
+
+
+RARE_LOOKUPS = RareLookups()
 
 
 # WHAT: This dashboard's version. Keep equal to the addon .toc's "## Version" (tools/build-release.ps1 checks).
@@ -780,19 +926,37 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         return super().do_GET()
 
     def do_POST(self):
-        """WHAT: POST /api/shutdown stops the server (the dashboard's "Stop" button).
+        """WHAT: POST /api/shutdown stops the server (the dashboard's "Stop" button); /api/rare-lookup takes the Camping
+              page's list of numbers to look up and answers what is known so far (see RareLookups).
         WHY:  The server runs without a window (pythonw, see Start Dashboard.cmd), so there's no window to close. Same
               guard as the save routes: the X-AttSum header and JSON content type can't be sent by another site without
-              a CORS preflight this server never approves, so only the dashboard page itself can stop it."""
+              a CORS preflight this server never approves, so only the dashboard page itself can stop it, or make it ask
+              Wowhead for hundreds of numbers."""
         path = self.path.split("?", 1)[0]
-        if path != "/api/shutdown":
+        if path not in ("/api/shutdown", "/api/rare-lookup"):
             return self.send_json({"error": "not found"}, 404)
         if self.headers.get("X-AttSum") != "1" or not (self.headers.get("Content-Type") or "").startswith("application/json"):
             return self.send_json({"error": "forbidden"}, 403)
+        if path == "/api/rare-lookup":
+            return self.rare_lookup()
         self.send_json({"ok": True})
         print("Stopped from the dashboard page.")
         # WHAT: shutdown() waits for serve_forever to return, so it must run on another thread than this request's.
         threading.Thread(target=self.server.shutdown, daemon=True).start()
+
+    def rare_lookup(self):
+        """WHAT: Body {"order": ["n808", "i2054", ...], "since": time of the last answer}; answers RareLookups.want()."""
+        length = int(self.headers.get("Content-Length") or 0)
+        if length <= 0 or length > PLANS_MAX_BYTES:
+            return self.send_json({"error": "bad size"}, 400)
+        try:
+            data = json.loads(self.rfile.read(length).decode("utf-8"))
+        except ValueError:
+            return self.send_json({"error": "not JSON"}, 400)
+        order, since = (data.get("order"), data.get("since", 0)) if isinstance(data, dict) else (None, 0)
+        if not isinstance(order, list) or not isinstance(since, (int, float)):
+            return self.send_json({"error": "expected order and since"}, 400)
+        return self.send_json(RARE_LOOKUPS.want(order, since))
 
     def do_PUT(self):
         """WHAT: Saves one of the dashboard's files (talent plans, crafting ticks): the only write routes (STORES).

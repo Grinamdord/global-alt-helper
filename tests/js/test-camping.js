@@ -139,6 +139,25 @@ eq('limits survive choices and a reload; nonsense is refused', [C.clean(JSON.par
 const byHand = (c, npc) => C.warnings(w2([c, newbie]), c, { npc }, '');
 eq('by hand: enemy home zone, unvisited zone, visited zone', [byHand(me, 7), byHand(me, 6), byHand(me, 3)], [['The Barrens is Horde territory.'], ['Me isn\'t known to have visited Ashenvale.'], []]);
 
+// --- Drop chances and the background lookup (issue #28) ---
+const chance = (source, stats) => C.dropChance({ npc: 61 }, 7, source, stats);
+eq('Wowhead\'s chance only when the rare is the item\'s main mob', [chance({ npc: 61, chance: 4.5 }), chance({ npc: 62, chance: 4.5 }), chance({ npc: null, chance: 4.5 }), chance(null)], [{ pct: 4.5, own: false }, null, null, null]);
+eq('otherwise the own rate, from exactly 20 kills on; none dropped is 0', [19, 20].map(k => chance({ npc: 62, chance: 9 }, { k, d: { 7: 1 } })).concat(chance(null, { k: 40, d: {} })), [null, { pct: 5, own: true }, { pct: 0, own: true }]);
+eq('main mob but Wowhead has no chance yet: own rate', chance({ npc: 61, chance: null }, { k: 20, d: { 7: 2 } }), { pct: 10, own: true });
+eq('Wowhead\'s chance goes before own kills', chance({ npc: 61, chance: 4.5 }, { k: 50, d: { 7: 9 } }), { pct: 4.5, own: false });
+
+// WHAT: Rares by what their drops need (rl), in a visited zone (1429) or not (1440), and enemy ground (1413).
+const queue = {};
+const q = (npc, name, m, rl) => { queue[npc] = { rl, hunt: [r(m, npc, name)] }; };
+q(1, 'High', 1429, 50); q(2, 'Near', 1429, 9); q(3, 'Low', 1429, 2); q(4, 'Elsewhere', 1440, 9); q(5, 'Enemy', 1413, 9); q(6, 'Spot', 1440, 40); q(7, 'Borderline', 1429, 10);
+const order = (data, info, chars) => C.lookupOrder({ data, chars: chars || [me], rares: C.rareList(queue, w), zones: w }, info || (() => '')).map(x => x.name);
+const camp = C.flag(empty, 'Me');
+eq('order: reachable ones before the same level elsewhere or on enemy ground', [order(camp).slice(0, 3).sort(), order(camp).slice(3, 5).sort(), order(camp).slice(5)], [['Borderline', 'Low', 'Near'], ['Elsewhere', 'Enemy'], ['Spot', 'High']]);
+eq('order: nearest to the character\'s level first', order(camp).slice(0, 3), ['Near', 'Borderline', 'Low']);
+eq('order: a camped rare first', order(C.assign(empty, 'Me', { npc: 6, name: 'Spot', maps: [1440] }))[0], 'Spot');
+eq('order: a known level replaces the guess: now after the easy ones', order(camp, n => (n === 7 ? 'Level 30 Beast (Rare)' : '')).indexOf('Borderline'), 4);
+eq('order: every rare is in it, also for a character without a level', order(camp, null, [who('Me', undefined, 1429)]).length, 7);
+
 // WHAT: Real data, when given (GAH_SAVED, see real-data.js): counted a second way, straight from the item database.
 const real = require('./real-data.js')();
 if (real && real.itemDB && real.itemDB.items) {

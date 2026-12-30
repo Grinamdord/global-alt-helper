@@ -251,6 +251,50 @@
 	}
 
 	// ---------------------------------------------------------------------------------------------
+	// Drop chances and the background lookup
+	// ---------------------------------------------------------------------------------------------
+
+	// WHAT: Own kills needed before the player's own drop rate is used. WHY: PRD-004: fewer say too little.
+	const OWN_KILLS = 20;
+	// WHAT: The chance (in %) that `rare` drops an item: { pct, own: false } from Wowhead, { pct, own: true } from the
+	//       player's own kills, or null when unknown. `source` = the item's { npc, chance } from Wowhead, `stats` = the
+	//       rare's kill counts (hunting.js killStats).
+	// WHY:  Wowhead's chance belongs to the item's main mob, so it says nothing about a rare that isn't that mob.
+	function dropChance(rare, itemID, source, stats) {
+		if (source && source.npc && source.npc === rare.npc && source.chance > 0) return { pct: source.chance, own: false };
+		if (stats && stats.k >= OWN_KILLS) return { pct: (100 * ((stats.d || {})[itemID] || 0)) / stats.k, own: true };
+		return null;
+	}
+
+	// WHAT: How far a rare's level usually is above the level its drops need.
+	// WHY:  Measured on the player's save (2026-12-30): 0 to 5 above for the 40 rares with a known level, mostly 3.
+	const ABOVE_DROPS = 3;
+
+	// WHAT: Every rare, the most useful to look up first: camped ones, then ones easy to kill for a Camping character in a
+	//       zone it can go to, then easy ones elsewhere, then the rest; within each, nearest to a character's level first.
+	//       `infoOf(npc)` gives Wowhead's level line; without one the level is guessed from what the drops need.
+	// WHY:  Issue #28: the whole list takes over half an hour, so what the page can recommend now must come first. A guess
+	//       counts as easy when it could be: too early costs nothing, too late leaves a recommendation out.
+	function lookupOrder(ctx, infoOf) {
+		const camping = ctx.chars.filter(c => ctx.data.chars[c.key]);
+		const who = camping.map(ch => ({ ch, level: ch.level || 0, visited: visitedZones(ch, ctx.chars, ctx.zones) }));
+		const spots = new Set(camping.map(c => findRare(ctx.rares, ctx.data.chars[c.key].spot)).filter(Boolean));
+		const rank = rare => {
+			const known = levelOf(infoOf(rare.npc)), drops = Math.max(0, ...rare.drops.map(d => d.rl || 0));
+			const l = known || { level: drops + ABOVE_DROPS, elite: false }, least = known || { level: drops, elite: false };
+			let tier = 3, gap = Infinity;
+			for (const w of who) {
+				const easy = levelNeeded(least, ctx.data.margins) <= w.level;
+				const t = !easy ? 3 : rare.maps.some(m => w.visited.has(m) && !enemyHome(w.ch, m)) ? 1 : 2;
+				const g = Math.abs(w.level - levelNeeded(l, ctx.data.margins));
+				if (t < tier || (t === tier && g < gap)) { tier = t; gap = g; }
+			}
+			return { rare, tier: spots.has(rare) ? 0 : tier, gap };
+		};
+		return ctx.rares.map(rank).sort((a, b) => a.tier - b.tier || (a.gap === b.gap ? 0 : a.gap - b.gap)).map(x => x.rare);
+	}
+
+	// ---------------------------------------------------------------------------------------------
 	// The player's choices
 	// ---------------------------------------------------------------------------------------------
 
@@ -325,7 +369,7 @@
 	}
 
 	const api = { zoneIndex, wholeZone, logoutText, rareList, rareName, rareZone, search, findRare, levelOf, clean, flag, unflag, assign, clearSpot, setMargin,
-		visitedZones, reachable, suggest, warnings, status };
+		visitedZones, reachable, suggest, dropChance, lookupOrder, warnings, status };
 	if (inNode) module.exports = api;
 	else root.AttCamping = api;
 })(typeof window !== 'undefined' ? window : globalThis);

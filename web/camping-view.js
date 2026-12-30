@@ -27,9 +27,11 @@
 	const ui = { unfolded: new Set(), picking: null, recommend: false, fetch: false, find: '', look: null };
 	let last = null;   // what the newest html() was built from: camping.js's ctx { data, chars, rares, zones } and the kills
 
+	let served = false;   // serve.py answers this page; without it nothing can be looked up
 	// WHAT: Loads the choices (project folder when served, else the browser's copy).
 	async function init(renderFn, server) {
 		rerender = renderFn || rerender;
+		served = !!server;
 		data = C.clean(await disk.load(server));
 	}
 	// WHAT: Keeps a changed set of choices, then redraws. WHY: The page shows whether saving failed.
@@ -46,7 +48,7 @@
 	let busy = 0, lookupError = null;
 
 	// WHAT: Looks up rares not known yet, each once, then redraws.
-	// WHY:  Only the rares on screen: fetching all 331 is issue #28. Each once, because every redraw comes through here
+	// WHY:  Only the rares on screen: the rest comes from fetchDetails below. Each once, because every redraw comes through here
 	//       and an unreachable site must not be asked again and again; "Try again" clears the list.
 	async function lookUp(npcs) {
 		const todo = [...new Set(npcs)].filter(n => n && !asked.has(n) && !HV().npcInfo(n));
@@ -61,8 +63,63 @@
 		busy--;
 		rerender();
 	}
+	// WHAT: Whether to offer "Try again": a rare asked for above is still unknown, and Wowhead may be asked now.
+	// WHY:  The background lookup often finds it later, and during a pause the progress line already says when it goes on.
+	const failedStill = () => !!lookupError && !back.retry && (!asked.size || [...asked].some(n => !HV().npcInfo(n)));
 	// WHAT: Wowhead's level line for a rare, '' while unknown. WHY: camping.js takes the text and does no lookups itself.
 	const infoOf = npc => { const m = npc && HV().npcInfo(npc); return (m && m.info) || ''; };
+
+	// WHAT: The background lookup: the helper's last answer ({ at, retry }), or why there is none.
+	const back = { at: 0, retry: 0, old: false, asking: false };
+
+	// WHAT: Tells serve.py which rare details and drop chances to fetch, most wanted first, and takes over the new ones.
+	//       app.js calls it every 15 seconds on every page; `shown` = the Camping page is on screen.
+	// WHY:  Issue #28. serve.py does the asking, slowly, and stops when these calls stop. Only with a Camping character:
+	//       a player who doesn't use the page shouldn't send Wowhead hundreds of questions.
+	async function fetchDetails(model, shown) {
+		if (!served || back.asking || !model) return;
+		const ctx = context(model);
+		if (!ctx.chars.some(c => data.chars[c.key]) || !ctx.rares.length) return;
+		const order = C.lookupOrder(ctx, infoOf).flatMap(r => (r.npc ? ['n' + r.npc] : []).concat(r.drops.map(d => 'i' + d.id)));
+		back.asking = true;
+		try {
+			const res = await fetch('/api/rare-lookup', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-AttSum': '1' }, body: JSON.stringify({ order, since: back.at }) });
+			// WHAT: 404 = the running server predates this page. Another failure: nothing changes, the next call tries again.
+			back.old = res.status === 404;
+			if (res.ok) {
+				const got = await res.json();
+				back.at = got.at; back.retry = got.retry;
+				HV().remember(got);
+			}
+		} catch (e) { /* WHY: The server stopped; the toolbar's light and banner already say so. */ }
+		back.asking = false;
+		if (shown) showNews(model);
+	}
+
+	// WHAT: Redraws the page only when something on it changed; otherwise just the progress line.
+	// WHY:  Details come in every few seconds for half an hour. Redrawing each time would zoom an opened map back in and
+	//       undo a text selection, mostly for rares that aren't on screen. While the player is typing a level limit or
+	//       has the character list open, a redraw would throw that away, so it waits for the next call.
+	function showNews(model) {
+		html(model);
+		const line = document.getElementById('cp-progress'), on = document.activeElement;
+		const choosing = !!on && (on.id === 'cp-add' || !!(on.dataset && on.dataset.cpMargin));
+		if (!line || (drawn !== onScreen && !choosing)) rerender();
+		else line.textContent = progressText();
+	}
+
+	// WHAT: "Looking up 214 of 331 rares…", when Wowhead is asked again after a pause, or '' when all is known.
+	function progressText() {
+		if (!served || !last || !last.chars.some(c => last.data.chars[c.key])) return '';
+		if (back.old) return 'The dashboard server is older than this page and can\'t look up the remaining rares: press Stop on the toolbar and start Start Dashboard.cmd again.';
+		// WHAT: Before the helper's first answer. WHY: What it already has saved would be counted as missing.
+		if (!back.at) return last.rares.length ? 'Checking which rares still need looking up…' : '';
+		const todo = last.rares.filter(r => (r.npc && !HV().npcInfo(r.npc)) || r.drops.some(d => !HV().itemSource(d.id))).length;
+		if (!todo) return '';
+		const n = `${todo} of ${last.rares.length} rares`;
+		if (back.retry > 0) return `Wowhead isn't answering, so looking up ${n} is paused until about ${new Date(Date.now() + back.retry * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`;
+		return `Still looking up ${n} (level, spawn points, drop chances), a few seconds apart. New details appear here by themselves while the dashboard is open.`;
+	}
 
 	// ---------------------------------------------------------------------------------------------
 	// HTML
@@ -78,8 +135,16 @@
 	// WHAT: One amber line per warning. WHY: The picker and the card must show the same warnings the same way.
 	const warningsHtml = list => list.map(w => `<p class="cp-warn">⚠ ${esc(w)}</p>`).join('');
 
-	// WHAT: A rare's drops with the player's own counts, then its spawn map and /way line.
-	// WHY:  Own kills only; Wowhead's drop chances come with their rules in issue #28.
+	// WHAT: A drop's chance as the page words it: Wowhead's expected kills, the player's own rate, or "chance unknown".
+	// WHY:  Issue #28's rule (camping.js dropChance); the reader sees which of the two it is.
+	function chanceText(rare, d, stats) {
+		const c = C.dropChance(rare, d.id, HV().itemSource(d.id), stats);
+		if (!c) return 'chance unknown';
+		if (!c.own) return H.oddsText(c.pct, stats ? stats.k : 0, stats && stats.d[d.id]);
+		return `chance from your own kills: ${c.pct >= 10 ? Math.round(c.pct) : Number(c.pct.toFixed(1))}%`;
+	}
+
+	// WHAT: A rare's drops with their chance and the player's own counts, then its spawn map and /way line.
 	function rareHtml(rare) {
 		const stats = H.killStats(last.kills, { npc: rare.npc, mob: rare.name || '' }, null);
 		const slots = root.AttSets && root.AttSets.SLOT_LABEL;
@@ -87,7 +152,7 @@
 			const rate = H.rateText(stats, d.id);
 			return `<li><span style="color:${HV().qColor(d.q)}">${esc(d.n || 'Item ' + d.id)}</span>` +
 				`<span class="hp-slot">${esc((slots && slots[d.e]) || d.e || '')}${d.rl ? ` · needs ${esc(d.rl)}` : ''}</span>` +
-				(rate ? `<span class="hp-rate">${esc(rate)}</span>` : '') + `</li>`;
+				(rate ? `<span class="hp-rate">${esc(rate)}</span>` : '') + `<span class="hp-rate hp-odds">${esc(chanceText(rare, d, stats))}</span></li>`;
 		}).join('');
 		const since = last.kills && last.kills.since ? ' since ' + new Date(last.kills.since * 1000).toLocaleDateString() : '';
 		return `<div class="hp-group cp-rare"><div><p class="hp-info">${stats ? `Killed ${stats.k}×, counted by the addon${esc(since)}` : 'No kills counted by the addon yet'}</p>` +
@@ -172,16 +237,29 @@
 			warn + (picking ? pickerHtml(ch) : rare ? rareHtml(rare) : '') + `</section>`;
 	}
 
-	// WHAT: The page. `model` holds only shown characters: app.js took out forgotten ones and buildModel ignored ones.
-	function html(model) {
-		noteFocus();
+	// WHAT: What camping.js works on, from a model: { data, chars, rares, zones }, the kills, and rares without a name yet.
+	//       `model` holds only shown characters: app.js took out forgotten ones and buildModel ignored ones.
+	function context(model) {
 		const chars = model.chars, zones = C.zoneIndex(chars.map(c => c.raw));
 		const items = model.itemDB && model.itemDB.items;
 		// WHAT: Names of rares the item database only has numbers for. WHY: They join rares known by name, and can be found.
 		const names = {};
 		const nameless = [];
 		for (const r of C.rareList(items, zones)) if (!r.name) { const m = HV().npcInfo(r.npc); if (m && m.name) names[r.npc] = m.name; else nameless.push(r.npc); }
-		last = { data, chars, zones, kills: model.kills, rares: C.rareList(items, zones, names) };
+		return { data, chars, zones, kills: model.kills, rares: C.rareList(items, zones, names), nameless };
+	}
+
+	// WHAT: The page's HTML without the progress line: as built last, and as put on screen last (showNews compares them).
+	let drawn = '', onScreen = '';
+	// WHAT: The page, with the progress line on top.
+	function html(model) {
+		drawn = bodyHtml(model);
+		return `<div class="cp"><p class="cp-hint" id="cp-progress">${progressText()}</p>${drawn}</div>`;
+	}
+	function bodyHtml(model) {
+		noteFocus();
+		last = context(model);
+		const { chars, zones, nameless } = last;
 		const camping = chars.filter(c => data.chars[c.key]).sort((a, b) => a.name.localeCompare(b.name));
 		const free = chars.filter(c => !data.chars[c.key]).sort((a, b) => a.name.localeCompare(b.name));
 		if (ui.picking && !(camping.some(c => c.key === ui.picking) && last.rares.length)) ui.picking = null;
@@ -193,20 +271,20 @@
 			`addon's window (minimap button) and press <b>Scan items</b>, or type <code>/gah scanitems</code>. When it finishes, log out or ` +
 			`<code>/reload</code> so the game saves it.</p></div>`;
 		const parked = camping.filter(c => C.status(last, c, data.chars[c.key].spot) === 'parked').length;
-		return `<div class="cp"><div class="cp-line cp-top"><select id="cp-add"><option value="">Add a Camping character…</option>` +
+		return `<div class="cp-line cp-top"><select id="cp-add"><option value="">Add a Camping character…</option>` +
 			free.map(c => `<option value="${esc(c.key)}">${esc(c.name)} (level ${esc(c.level == null ? '?' : c.level)} ${esc(c.raw && c.raw.class)}, ${esc(c.faction)})</option>`).join('') + `</select>` +
 			`<span class="cp-dim">${camping.length ? `${camping.length} camping, ${parked} parked. ` : ''}Log a character out in its rare's zone and it shows as parked.</span>` +
 			(camping.length > 1 ? `<span class="cp-acts"><button data-cp-all="fold">Collapse all</button><button data-cp-all="unfold">Expand all</button></span>` : '') + `</div>` +
 			(camping.length ? marginsHtml() : '') +
 			(disk.error ? `<p class="error">${esc(disk.error)}</p>` : '') +
-			(lookupError ? `<p class="cp-hint">Couldn't look up every rare's level and map (${esc(lookupError)}). <button data-cp-retry>Try again</button></p>` : '') +
+			(failedStill() ? `<p class="cp-hint">Couldn't look up every rare's level and map (${esc(lookupError)}). <button data-cp-retry>Try again</button></p>` : '') +
 			(HV().scanHintHtml ? HV().scanHintHtml(model) : '') + noRares +
-			(camping.length ? camping.map(cardHtml).join('') : last.rares.length ? `<p class="cp-hint">No Camping characters yet. Add an alt you aren't levelling, then choose the rare it should wait for.</p>` : '') + `</div>`;
+			(camping.length ? camping.map(cardHtml).join('') : last.rares.length ? `<p class="cp-hint">No Camping characters yet. Add an alt you aren't levelling, then choose the rare it should wait for.</p>` : '');
 	}
 
 	// WHAT: The rares to look up for an opened Recommended list: up to 40 without a level, once per opening.
-	// WHY:  Without a level a rare can't be recommended. 40 is one request to serve.py; the rest is issue #28's slow
-	//       lookup in the background, so one click never sends hundreds of questions to Wowhead.
+	// WHY:  Without a level a rare can't be recommended. 40 is one request to serve.py; the rest waits for
+	//       the slow lookup (fetchDetails), so one click never sends hundreds of questions to Wowhead.
 	function unknownNearby(camping) {
 		const ch = ui.fetch && ui.recommend && camping.find(c => c.key === ui.picking);
 		if (!ch) return [];
@@ -231,6 +309,7 @@
 		focus = box ? { typing: document.activeElement === box, caret: box.selectionStart, scroll: hits ? hits.scrollTop : 0 } : null;
 	}
 	function afterRender() {
+		onScreen = drawn;
 		if (marginFocus && document.getElementById(marginFocus)) document.getElementById(marginFocus).focus();
 		const box = document.getElementById('cp-find'), hits = document.getElementById('cp-hits');
 		if (!box) return;
@@ -297,7 +376,7 @@
 		return true;
 	}
 
-	const api = { init, html, afterRender, handleClick, handleChange, handleInput };
+	const api = { init, html, fetchDetails, afterRender, handleClick, handleChange, handleInput };
 	root.AttCampingView = api;
 	if (inNode) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

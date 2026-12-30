@@ -807,6 +807,7 @@ body.v3-open #content { margin-right: 380px; }
 .cp-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .cp-top { margin-bottom: 12px; }
 .cp-dim, .cp-hint { color: var(--muted); }
+#cp-progress:empty { display: none; }
 .cp-card { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 10px 14px; margin-bottom: 10px; }
 .cp-card > .cp-line + .cp-line { margin-top: 8px; }
 .cp-name { font-size: 15px; font-weight: 600; }

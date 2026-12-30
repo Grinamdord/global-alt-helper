@@ -209,6 +209,21 @@
 		}
 	}
 
+	// WHAT: Keeps the Camping page's background lookup going (camping-view.js fetchDetails), whatever page is open.
+	// WHY:  Issue #28: rares are looked up while the dashboard is open, not only while that page is. It needs Forever's
+	//       characters even when the Retail tab is showing, so it builds its own model; again only after a redraw,
+	//       because every change to the data or to a choice redraws the page, and building takes a noticeable moment.
+	let campingModel = null, renders = 0;
+	function fetchCampingDetails() {
+		const d = state.tabs.forever.data;
+		if (!d) return;
+		if (!campingModel || campingModel.renders !== renders) {
+			const base = window.AttForget ? AttForget.filter(d) : d;
+			campingModel = { renders, model: AttModel.buildModel(deletedSaves(base, 'forever'), getGrouping('forever'), getSort('forever')) };
+		}
+		AttCampingView.fetchDetails(campingModel.model, state.active === 'forever' && !!document.querySelector('#content .cp'));
+	}
+
 	// WHAT: The toolbar's connection light and its hover text, without a full redraw.
 	// WHY:  The hover text shows when the server last answered; updating it on every 5-second poll by re-rendering
 	//       the whole page would be wasteful (and would reset scroll-sensitive views).
@@ -915,6 +930,7 @@
 
 	// WHAT: Top-level render of toolbar + content for the active tab.
 	function render() {
+		renders++;
 		const tabId = state.active;
 		const t = state.tabs[tabId];
 		const tabDef = TABS.find(x => x.id === tabId);
@@ -1227,7 +1243,8 @@
 		}
 		if (AttTalentView.handleChange(ev.target)) { render(); return; }
 		if (AttCraftView.handleChange(ev.target)) { render(); return; }
-		if (AttCampingView.handleChange(ev.target)) { render(); return; }
+		// WHAT: Also asks for rare details at once. WHY: A first Camping character starts the lookup; not up to 15 seconds later.
+		if (AttCampingView.handleChange(ev.target)) { render(); fetchCampingDetails(); return; }
 		if (window.AttStorageView && AttStorageView.handleChange(ev.target)) { render(); return; }
 		if (AttSetsView.handleChange(ev.target, state.active)) { render(); return; }
 		if (AttWeaponsView.handleChange(ev.target, state.active)) { render(); return; }
@@ -1348,6 +1365,8 @@
 					await pollServer();
 					render();
 					setInterval(pollServer, 5000);
+					fetchCampingDetails();
+					setInterval(fetchCampingDetails, 15000);
 					// WHAT: Release check now and every hour (the server itself asks GitHub at most every 6 hours).
 					checkRelease();
 					setInterval(checkRelease, 3600 * 1000);

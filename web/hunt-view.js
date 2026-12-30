@@ -267,5 +267,10 @@
 	// WHY:  One map, one lookup cache: a rare opened here is already known there (PRD-004).
 	const npcInfo = npc => npcMaps[npc] || null;
 	const lookupNpcs = ids => lookup('/api/npc-map', ids, npcMaps);
-	root.AttHuntView = { markerHtml, open, close, isOpen, sync, handleClick, zoneRows, mapHtml, npcInfo, lookupNpcs, scanHintHtml, qColor };
+	// WHAT: An item's { npc, mob, chance } from Wowhead, null while unknown; and adding details that arrived another way.
+	// WHY:  The Camping page gets hundreds of both from the background lookup (issue #28); kept here once, a zone's
+	//       hunting list opened later has them too.
+	const itemSource = id => sources[id] || null;
+	function remember(found) { Object.assign(npcMaps, found.npcs); Object.assign(sources, found.items); }
+	root.AttHuntView = { markerHtml, open, close, isOpen, sync, handleClick, zoneRows, mapHtml, npcInfo, lookupNpcs, itemSource, remember, scanHintHtml, qColor };
 })(typeof window !== 'undefined' ? window : globalThis);
