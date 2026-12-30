@@ -41,3 +41,7 @@ Each rule came from incident reports in `docs/incidents/archive/` (numbers in br
 7. **Releases and either/or questions.** Before any push or release, list the open pre-release items in `docs/todo.md`
    and ask which to finish first. Phrase either/or questions by action ("ship as 0.3.0" / "ship as 0.3.1"), never
    yes/no, and ask again when the reply fits both. [027, 030]
+8. **GitHub posts.** Before anything that writes to GitHub (issue, comment, close, label, release), including from a
+   skill such as `/quick-issue`, `/to-issues` or `/close-issue`: read the GitHub notes in `.claude/memory/decisions.md`,
+   ask the user to approve that use of the Grinamdord login, and check that `gh api user` answers `Grinamdord` for the
+   token in use. If it doesn't, post nothing. Never use plain `gh` for writing here; reading is fine. [040]
