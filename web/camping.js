@@ -280,19 +280,19 @@
 	// Value
 	// ---------------------------------------------------------------------------------------------
 
-	// WHAT: What a drop is worth to this character, in copper: { copper, from: 'auction' | 'vendor' | null, average, sales }.
-	//       `average` and `sales` are the auction house's figures (null when the item isn't listed), also when the drop
+	// WHAT: What a drop is worth to this character, in copper: { copper, from: 'auction' | 'vendor' | null, listed }.
+	//       `listed` = the helper's auction price { price, sales, from, day } (null when there is none), also when the drop
 	//       counts at its vendor price because they miss a limit. `source` = Wowhead's answer, for the vendor price;
 	//       `pending: true` is added while Wowhead hasn't been asked for it yet.
-	// WHY:  Issue #29. The site's 7-day average, not today's lowest offer: one odd listing shouldn't move it (the 14-day
-	//       smoothing is issue #30). Each faction has an auction house of its own. Chances saved before vendor prices were
-	//       read have no `vendor` at all; that isn't the same as an item no vendor buys (`vendor: null`).
+	// WHY:  Issue #29. The helper smooths the price (serve.py AuctionPrices.smooth), so one odd listing doesn't move it. A
+	//       price from the player's Auctionator scan has no sales figure: it counts only when the sales limit is 0 (#30).
+	//       Each faction has an auction house of its own. Chances saved before vendor prices were read have no `vendor` at
+	//       all; that isn't the same as an item no vendor buys (`vendor: null`).
 	function dropValue(ctx, ch, itemID, source) {
-		const house = ctx.prices && ctx.prices[ch.faction], row = house && house.items[itemID], limits = ctx.data.limits;
-		const average = row ? row[2] : null, sales = row ? row[3] : null;
-		if (average != null && sales != null && sales >= limits.sales && average >= limits.gold * 10000) return { copper: average, from: 'auction', average, sales };
+		const house = ctx.prices && ctx.prices[ch.faction], listed = (house && house.items[itemID]) || null, limits = ctx.data.limits;
+		if (listed && (listed.sales || 0) >= limits.sales && listed.price >= limits.gold * 10000) return { copper: listed.price, from: 'auction', listed };
 		const vendor = source && source.vendor;
-		const value = { copper: vendor || 0, from: vendor ? 'vendor' : null, average, sales };
+		const value = { copper: vendor || 0, from: vendor ? 'vendor' : null, listed };
 		return vendor === undefined || source == null ? Object.assign(value, { pending: true }) : value;
 	}
 

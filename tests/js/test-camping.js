@@ -162,15 +162,17 @@ eq('order: every rare is in it, also for a character without a level', order(cam
 // WHAT: One rare with four drops: sells well, exactly at both limits, just under one, unknown chance.
 const vRare = { npc: 61, name: 'Thuros', maps: [1429], drops: [1, 2, 3, 4].map(id => ({ id })) };
 const vSource = { 1: { npc: 61, chance: 10, vendor: 100 }, 2: { npc: 61, chance: 50, vendor: 200 }, 3: { npc: 61, chance: 20, vendor: 300 }, 4: { npc: 9, chance: 90, vendor: 400 } };
-const rowsA = { 1: [1, 1, 200000, 5], 2: [1, 1, 10000, 3], 3: [1, 1, 500000, 2.99], 4: [1, 1, 900000, 50] };
-const shops = { Alliance: { day: '2026-12-30', items: rowsA }, Horde: { day: '2026-12-30', items: { 1: [1, 1, 9999, 50] } } };
+// WHAT: A price as serve.py answers it.
+const online = (price, sales) => ({ price, sales, from: 'average', day: '2026-12-30' });
+const rowsA = { 1: online(200000, 5), 2: online(10000, 3), 3: online(500000, 2.99), 4: online(900000, 50) };
+const shops = { Alliance: { day: '2026-12-30', items: rowsA }, Horde: { day: '2026-12-30', items: { 1: online(9999, 50) } } };
 const vCtx = (data, prices) => ({ data: data || empty, prices: prices === undefined ? shops : prices, kills: null });
 const worth = (c, data, prices, sources) => C.spotValue(vCtx(data, prices), c, vRare, id => (sources || vSource)[id] || null);
 const ally = { faction: 'Alliance' }, orc = { faction: 'Horde' };
 const got = worth(ally);
 // WHAT: 10% x 20g + 50% x 1g + 20% x 3s (vendor) = 20000 + 5000 + 60.
 eq('sum of chance x value; exactly at a limit passes, just under counts at vendor; unknown chance left out', [got.copper, got.unknown, got.drops.map(x => x.value.from), got.drops.map(x => x.share)], [25060, 1, ['auction', 'auction', 'vendor', 'auction'], [20000, 5000, 60, null]]);
-eq('a drop under the limits still shows its price and sales', got.drops[2].value, { copper: 300, from: 'vendor', average: 500000, sales: 2.99 });
+eq('a drop under the limits still shows its price and sales', got.drops[2].value, { copper: 300, from: 'vendor', listed: online(500000, 2.99) });
 // WHAT: 10% x 1s (99s 99c misses 1g) + 50% x 2s + 20% x 3s.
 eq('Horde characters use Horde prices', worth(orc).copper, 10 + 100 + 60);
 eq('limits are settings', [worth(ally, C.setLimit(empty, 'sales', 2)).copper, worth(ally, C.setLimit(empty, 'gold', 2)).copper, worth(orc, C.setLimit(empty, 'gold', 0.5)).drops[0].value.from], [125000, 20160, 'auction']);
@@ -179,13 +181,17 @@ eq('no chance known at all: no value', [worth(ally, null, shops, {}).copper, wor
 eq('own kills from 20 on', C.spotValue(Object.assign(vCtx(), { kills: { npc: { 61: { k: 20, d: { 4: 1 } } } } }), ally, vRare, id => vSource[id]).copper, 25060 + 0.05 * 900000);
 // WHAT: Item 2 has a chance saved before vendor prices were read. WHY: "Not asked yet" must not look like "worth nothing".
 eq('a vendor price not looked up yet is reported', (v => [v.copper, v.pending, v.drops[0].value.pending, v.drops[1].value.pending])(worth(orc, null, { Horde: { day: 'x', items: {} } }, { 1: { npc: 61, chance: 10, vendor: null }, 2: { npc: 61, chance: 10 } })), [0, 1, undefined, true]);
-eq('no sales figure: not at auction price', worth(ally, null, { Alliance: { day: 'x', items: { 1: [1, 1, 200000, null] } } }).drops[0].value.from, 'vendor');
+// WHAT: An Auctionator price (issue #30): shown, but without a sales figure it only counts when no sales are asked for.
+const scan = { Alliance: { day: 'x', items: { 1: { price: 200000, sales: null, from: 'scan', day: '2026-12-26' } } } };
+eq('a scan price is there but doesn\'t pass the sales limit', (v => [v.copper, v.from, v.listed.from])(worth(ally, null, scan).drops[0].value), [100, 'vendor', 'scan']);
+eq('no sales limit: it counts, if the gold limit allows', [worth(ally, C.setLimit(empty, 'sales', 0), scan), worth(ally, C.setLimit(C.setLimit(empty, 'sales', 0), 'gold', 21), scan)].map(v => v.drops[0].value.from), ['auction', 'vendor']);
+eq('no sales figure: not at auction price', worth(ally, null, { Alliance: { day: 'x', items: { 1: online(200000, null) } } }).drops[0].value.from, 'vendor');
 eq('prices for a character: its faction only, and only once a day is saved', [[ally, shops], [ally, { Horde: shops.Horde }], [ally, null], [{ faction: 'Neutral' }, shops], [ally, { Alliance: { day: null, items: {} } }]].map(([c, p]) => C.hasPrices(vCtx(null, p), c)), [true, false, false, false, false]);
 eq('money', [0, 7, 4321, 9999.6, 10000, 184321, 109029, 1234567, 100, 0.4].map(C.moneyText), ['0c', '7c', '43s 21c', '1g', '1g', '18g 43s', '10g 90s', '123g 46s', '1s', '0c']);
 // WHAT: Suggestions ordered by value, in the small world of issue #27: Elite Eight sells best, Ten's chance is unknown.
 const wSource = { 1: null, 2: { npc: 2, chance: 10, vendor: 50 }, 3: { npc: 3, chance: 10, vendor: 1 }, 4: { npc: 4, chance: 10, vendor: 50 } };
 const priced = p => C.suggest(Object.assign(w2([Object.assign({}, me, { level: 13 }), newbie]), { prices: p }), Object.assign({}, me, { level: 13 }), infoOf, id => wSource[id]).picks.map(x => [x.rare.name, x.value && x.value.copper]);
-eq('most gold first; equal values by level; unknown value last', priced({ Alliance: { day: 'x', items: { 3: [1, 1, 100000, 9] } } }), [['Elite Eight', 10000], ['Eleven', 5], ['Elite Nine', 5], ['Ten', null]]);
+eq('most gold first; equal values by level; unknown value last', priced({ Alliance: { day: 'x', items: { 3: online(100000, 9) } } }), [['Elite Eight', 10000], ['Eleven', 5], ['Elite Nine', 5], ['Ten', null]]);
 eq('no prices for the faction: by level as before', priced({ Horde: shops.Horde }), [['Eleven', null], ['Ten', null], ['Elite Nine', null], ['Elite Eight', null]]);
 eq('settings survive a reload; nonsense is refused', [C.clean(JSON.parse(JSON.stringify(C.setMarket(C.setLimit(empty, 'gold', 0.5), 'eu', 'rp')))), C.clean({ market: { region: 'xx', type: 'rp' }, limits: { sales: -1, gold: 'a' } }), C.setMarket(empty, 'constructor', 'rp').market, C.setLimit(empty, 'sales', NaN).limits].map(x => (x && x.margins ? [x.market, x.limits] : x)),
 	[[{ region: 'eu', type: 'rp' }, { sales: 3, gold: 0.5 }], [null, { sales: 3, gold: 1 }], null, { sales: 3, gold: 1 }]);

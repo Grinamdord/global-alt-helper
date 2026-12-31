@@ -22,6 +22,8 @@ import json
 import os
 import re
 import socket
+import statistics
+import struct
 import sys
 import threading
 import time
@@ -776,6 +778,174 @@ class RareLookups:
 RARE_LOOKUPS = RareLookups()
 
 
+# WHAT: A "string" as WoW writes it in saved variables, with \n, \r, \", \\ and \000 for the bytes it can't write plainly.
+LUA_ESCAPE = re.compile(rb'\\(\d{1,3}|.)', re.S)
+
+
+def lua_bytes(raw):
+    """WHAT: The bytes a saved-variables string stands for. WHY: Packed data (see cbor) is full of escaped bytes."""
+    special = {b"n": b"\n", b"r": b"\r", b"t": b"\t"}
+    return LUA_ESCAPE.sub(lambda m: bytes([int(m[1]) & 255]) if m[1].isdigit() else special.get(m[1], m[1]), raw)
+
+
+def cbor(data):
+    """WHAT: Decodes CBOR (RFC 8949), the packed form Auctionator saves most of its prices in. Text and byte strings both
+          become bytes, map keys str. ValueError when the data is damaged.
+    WHY:  Python has no reader for it, and the dashboard installs nothing. Only what the game's own packer can write."""
+    at = 0
+
+    def take(n):
+        nonlocal at
+        if at + n > len(data):
+            raise ValueError("packed data is cut off")
+        at += n
+        return data[at - n:at]
+
+    END = object()  # closes a list or map of unknown length
+
+    def item():
+        first = take(1)[0]
+        kind, size = first >> 5, first & 31
+        if kind == 7:
+            if size in (25, 26, 27):
+                return struct.unpack({25: ">e", 26: ">f", 27: ">d"}[size], take(1 << (size - 24)))[0]
+            return END if size == 31 else {20: False, 21: True}.get(size)
+        if 27 < size < 31:
+            raise ValueError("packed data is damaged")
+        # WHAT: The number itself, or how long the string, list or map is; None = until END.
+        n = size if size < 24 else None if size == 31 else int.from_bytes(take(1 << (size - 24)), "big")
+        if kind < 2:
+            return n if kind == 0 else -1 - n
+        if kind == 6:
+            return item()  # a tag only says how to read the value after it
+        if kind < 4 and n is not None:
+            return take(n)
+        parts = []
+        while n is None or len(parts) < n * (2 if kind == 5 else 1):
+            part = item()
+            if part is END:
+                break
+            parts.append(part)
+        if kind < 4:
+            return b"".join(parts)
+        if kind == 4:
+            return parts
+        return {k.decode("utf-8", "replace") if isinstance(k, bytes) else k: v for k, v in zip(parts[::2], parts[1::2])}
+
+    return item()
+
+
+def auctionator_files():
+    """WHAT: The Auctionator addon's saved Forever files, one per WoW account."""
+    return [p for root in wow_roots() for p in
+            sorted(glob.glob(os.path.join(root, FLAVORS["forever"], "WTF", "Account", "*", "SavedVariables", "Auctionator.lua")))]
+
+
+class AuctionatorPrices:
+    """WHAT: The last price the player's Auctionator addon saw for an item, and the day it saw it. The files are only read.
+          Saved as AUCTIONATOR_PRICE_DATABASE = {"PvE Alliance": {part, part, ..., serialized, version}, ...}; a part is a
+          table, or that table packed (see cbor), of item key -> {m: last lowest price, h: {day: price}, ...}.
+    WHY:  Issue #30: a backup for drops missing online."""
+    NAMES = {"normal": "PvE", "pvp": "PvP", "rp": "RP", "rppvp": "RPPvP"}
+    # WHAT: Where an auction house's part of the file starts, and the next part of the file.
+    SECTION = re.compile(rb'^(?:\["([^"\n]+ (?:Alliance|Horde))"\]|[A-Z_]+) = ', re.M)
+    # WHAT: One item's entry (its key and content), or a packed part, which is a string on a line of its own.
+    # WHY:  Matching whole entries reads the 6 MB in a moment; taking the Lua apart piece by piece took 3 to 34 seconds.
+    #       Only the game writes this file, always one value to a line.
+    ENTRY = re.compile(rb'^\["([^"\n]+)"\] = \{\r?\n((?:\["\w+"\] = (?:\{[^{}]*\}|[^{}\n]*),\r?\n)*)\},'
+                       rb'|^"([^"\\]*(?:\\.[^"\\]*)*)",', re.M | re.S)
+    PRICE = re.compile(rb'^\["m"\] = ([\d.]+),', re.M)
+    HIGHS = re.compile(rb'^\["h"\] = \{([^{}]*)\}', re.M)
+    # WHAT: "2899", or a variant: "gr:2899:8" (a suffix such as "of the Bear"), "g:2899:40" (an item level).
+    KEY = re.compile(r"(gr?:)?(\d+)(?::.*)?")
+    DAY_0 = datetime.date(2020, 1, 1)  # Auctionator counts days from here (its SCAN_DAY_0)
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.files = {}  # path -> (time and size it was read at, {section: {item: (price, day)}})
+
+    @classmethod
+    def add(cls, best, key, price, days):
+        """WHAT: Adds one entry to `best`: {item: (is a variant, price, day)}. The item's own price wins over its variants';
+              of those the lowest counts.
+        WHY:  A drop's variant isn't known, and the lowest promises no more than the player would get."""
+        m = cls.KEY.fullmatch(key)
+        if not m or not isinstance(price, (int, float)) or price <= 0:
+            return
+        found = (bool(m[1]), price, max((int(d) for d in days if str(d).isdigit()), default=None))
+        if m[2] not in best or found[:2] < best[m[2]][:2]:
+            best[m[2]] = found
+
+    @classmethod
+    def add_packed(cls, best, value):
+        """WHAT: Adds every entry of a packed part, {key: {"m": price, "h": {day: price}}}. WHY: An entry, or a list of parts,
+              can be packed once more inside it; Auctionator's own reader allows for that too."""
+        value = cbor(value) if isinstance(value, bytes) else value
+        if isinstance(value, list):
+            for part in value:
+                cls.add_packed(best, part)
+        for key, entry in value.items() if isinstance(value, dict) else ():
+            entry = cbor(entry) if isinstance(entry, bytes) else entry
+            if isinstance(entry, dict):
+                cls.add(best, str(key), entry.get("m"), entry["h"] if isinstance(entry.get("h"), dict) else ())
+
+    @classmethod
+    def parse(cls, text):
+        """WHAT: {section: {item: (price, day number or None)}} from a file's content."""
+        start = text.find(b"\nAUCTIONATOR_PRICE_DATABASE = ")
+        marks = list(cls.SECTION.finditer(text, start + 1)) if start >= 0 else []
+        out = {}
+        for n, mark in enumerate(marks[1:], 1):
+            if not mark[1]:
+                break  # the next saved variable: the price database is over
+            best, end = {}, marks[n + 1].start() if n + 1 < len(marks) else len(text)
+            for m in cls.ENTRY.finditer(text, mark.end(), end):
+                if m[1] is None:
+                    cls.add_packed(best, lua_bytes(m[3]))
+                    continue
+                price, highs = cls.PRICE.search(m[2]), cls.HIGHS.search(m[2])
+                cls.add(best, m[1].decode("utf-8", "replace"), float(price[1]) if price else None,
+                        re.findall(r'"(\d+)"', highs[1].decode("ascii", "replace")) if highs else ())
+            out[mark[1].decode()] = {item: found[1:] for item, found in best.items()}
+        return out
+
+    def _sections(self, path):
+        """WHAT: A file's prices, read again only when it changed; none when it's missing, locked or damaged.
+        WHY:  It is several MB. Without it the page only lacks the backup prices, so nothing else may fail."""
+        try:
+            stat = os.stat(path)
+        except OSError:
+            return {}
+        stamp = (stat.st_mtime_ns, stat.st_size)
+        if self.files.get(path, (None,))[0] != stamp:
+            text, sections = read_cached(path), {}
+            if text is None:
+                return {}  # locked for a moment: not remembered, so the next request tries again
+            try:
+                sections = self.parse(text)
+            except (ValueError, RecursionError, OverflowError, TypeError) as e:
+                print(f"Couldn't read Auctionator's prices: {e!r}")
+            self.files[path] = (stamp, sections)
+        return self.files[path][1]
+
+    def get(self, realm_type, faction, wanted):
+        """WHAT: {item: (price, date it was seen or None)} of the wanted items (numbers as text) for one auction house; the
+              newest of several accounts' files."""
+        best, section = {}, f"{self.NAMES[realm_type]} {faction.capitalize()}"
+        with self.lock:
+            for path in auctionator_files():
+                items = self._sections(path).get(section, {})
+                for item in wanted & items.keys():
+                    price, day = items[item]
+                    if item not in best or (day or 0) > (best[item][1] or 0):
+                        best[item] = (price, day)
+        return {item: (price, (self.DAY_0 + datetime.timedelta(days=day)).isoformat() if day and day < 100_000 else None)
+                for item, (price, day) in best.items()}
+
+
+AUCTIONATOR = AuctionatorPrices()
+
+
 AUCTION_PATH = os.path.join(DATA_DIR, "auction-prices.json")
 
 
@@ -786,13 +956,14 @@ class AuctionPrices:
           prices in copper.
     WHY:  Issue #29 (PRD-004). The site publishes whole files for tools to download, without a key, and asks for a
           visible credit (the page shows it) and no copying of the data for others: only the drops asked for are kept.
-          The address names a region, a realm type and a faction; nothing about the player is sent. 30 days are kept
-          for the smoothing in issue #30."""
+          The address names a region, a realm type and a faction; nothing about the player is sent.
+          The page gets one price per item, smoothed over the saved days (issue #30, see smooth)."""
     REGIONS = ("us", "eu", "kr", "tw")
     TYPES = ("normal", "pvp", "rp", "rppvp")
     FACTIONS = ("alliance", "horde")
     COLUMNS = ("item_id", "min_buyout", "median", "avg_7d", "sales_per_day", "updated_at")
     KEEP_DAYS = 30
+    SMOOTH_DAYS, ENOUGH = 14, 7  # the median of this many days, once an item has a price on this many of them
     RETRY = 3600            # after a failed download
     MAX_BYTES = 60_000_000  # unpacked; the real files are under 3 MB
 
@@ -869,9 +1040,30 @@ class AuctionPrices:
         self.houses[house][self.today()] = found
         save_cached(AUCTION_PATH, json.dumps(self.houses).encode("utf-8"))
 
+    @classmethod
+    def smooth(cls, days, item):
+        """WHAT: {"price", "sales", "from", "day"} for an item number (as text) from a house's saved days, None when it has no
+              price in the newest 14 days: "median" of the days' middle asking prices when at least 7 have one, before that
+              the site's 7-day "average". Sales and "day" are the newest day's that lists the item.
+        WHY:  PRD-004 story 22: one day's odd prices shouldn't reshuffle the list. The middle asking price, not the lowest,
+              because it is nearer to the 7-day average (0.95 against 0.9 of it, measured 2026-12-30), so the switch moves
+              prices less. The 14 days end at the newest saved day, so that the last good prices stay when the site is down."""
+        end = max(days, default=None)
+        if end is None:
+            return None
+        start = (datetime.date.fromisoformat(end) - datetime.timedelta(days=cls.SMOOTH_DAYS - 1)).isoformat()
+        rows = [(d, days[d]["items"][item]) for d in sorted(days) if d >= start and item in days[d]["items"]]
+        if not rows:
+            return None
+        medians, averages = [r[1] for _, r in rows if r[1] is not None], [r[2] for _, r in rows if r[2] is not None]
+        source = "median" if len(medians) >= cls.ENOUGH else "average"
+        price = statistics.median(medians) if source == "median" else averages[-1] if averages else None
+        return None if price is None else {"price": price, "sales": rows[-1][1][3], "from": source, "day": rows[-1][0]}
+
     def get(self, region, realm_type, factions, items):
-        """WHAT: {faction: {"day", "asOf", "items", "error"}} from each house's newest saved day, after downloading today's
-              where due. "day" is None when nothing is saved; "error" says why today's is missing."""
+        """WHAT: {faction: {"day", "asOf", "items", "error"}} from each house's saved days, after downloading today's where
+              due. Items are as smooth() gives them; one it has no price for gets the player's Auctionator price ("scan",
+              no sales). "day" is the newest saved day, None when there is none; "error" says why today's is missing."""
         out = {}
         for faction in factions:
             house = f"{region}/{realm_type}-{faction}"
@@ -879,8 +1071,11 @@ class AuctionPrices:
                 self._update(house, items)
                 days = self.houses.get(house, {})
                 day = max(days, default=None)
-                newest = days.get(day, {"asOf": None, "items": {}})
-                out[faction] = {"day": day, "asOf": newest["asOf"], "items": newest["items"], "error": self.failed.get(house, (0, None))[1]}
+                found = {str(i): self.smooth(days, str(i)) for i in items}
+                error = self.failed.get(house, (0, None))[1]
+            scans = AUCTIONATOR.get(realm_type, faction, {i for i, price in found.items() if not price})
+            found.update({i: {"price": price, "sales": None, "from": "scan", "day": seen} for i, (price, seen) in scans.items()})
+            out[faction] = {"day": day, "asOf": days[day]["asOf"] if day else None, "items": {i: p for i, p in found.items() if p}, "error": error}
         return out
 
 
@@ -894,15 +1089,14 @@ def guess_market():
     WHY:  Only a suggestion for the page, which asks the player to confirm it. GlobalAltHelper's own saves have no realm."""
     region = realm_type = None
     for root in wow_roots():
-        base = os.path.join(root, FLAVORS["forever"], "WTF")
-        config = read_cached(os.path.join(base, "Config.wtf")) or b""
+        config = read_cached(os.path.join(root, FLAVORS["forever"], "WTF", "Config.wtf")) or b""
         m = re.search(rb'^SET portal "(\w+)"', config, re.M)
         if not region and m and m.group(1).decode().lower() in AuctionPrices.REGIONS:
             region = m.group(1).decode().lower()
-        for path in sorted(glob.glob(os.path.join(base, "Account", "*", "SavedVariables", "Auctionator.lua"))):
-            m = re.search(rb'^\["(PvE|PvP|RP|RP[- ]?PvP) (?:Alliance|Horde)"\] = ', read_cached(path) or b"", re.M)
-            if not realm_type and m:
-                realm_type = {"PvE": "normal", "PvP": "pvp", "RP": "rp"}.get(m.group(1).decode(), "rppvp")
+    for path in auctionator_files():
+        m = re.search(rb'^\["(PvE|PvP|RP|RP[- ]?PvP) (?:Alliance|Horde)"\] = ', read_cached(path) or b"", re.M)
+        if not realm_type and m:
+            realm_type = {"PvE": "normal", "PvP": "pvp", "RP": "rp"}.get(m.group(1).decode(), "rppvp")
     return {"region": region, "type": realm_type}
 
 
@@ -1090,9 +1284,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
               Wowhead for hundreds of numbers."""
         path = self.path.split("?", 1)[0]
         if path not in ("/api/shutdown", "/api/rare-lookup", "/api/auction-prices"):
-            return self.send_json({"error": "not found"}, 404)
+            return self.refuse("not found", 404)
         if self.headers.get("X-AttSum") != "1" or not (self.headers.get("Content-Type") or "").startswith("application/json"):
-            return self.send_json({"error": "forbidden"}, 403)
+            return self.refuse("forbidden", 403)
         if path == "/api/rare-lookup":
             return self.rare_lookup()
         if path == "/api/auction-prices":
@@ -1101,6 +1295,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         print("Stopped from the dashboard page.")
         # WHAT: shutdown() waits for serve_forever to return, so it must run on another thread than this request's.
         threading.Thread(target=self.server.shutdown, daemon=True).start()
+
+    def refuse(self, error, status):
+        """WHAT: Answers an error to a request whose body hasn't been read, after reading it.
+        WHY:  Windows drops the connection when a body is left unread, and often the answer with it (64 of 400 tries)."""
+        self.rfile.read(max(0, min(int(self.headers.get("Content-Length") or 0), PLANS_MAX_BYTES)))
+        self.send_json({"error": error}, status)
 
     def json_body(self):
         """WHAT: The request's JSON object, {} when it isn't one. WHY: The callers then find their fields missing: 400."""
@@ -1139,9 +1339,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
               crash mid-write never leaves a half-written file."""
         path = self.path.split("?", 1)[0]
         if path not in STORES:
-            return self.send_json({"error": "not found"}, 404)
+            return self.refuse("not found", 404)
         if self.headers.get("X-AttSum") != "1" or not (self.headers.get("Content-Type") or "").startswith("application/json"):
-            return self.send_json({"error": "forbidden"}, 403)
+            return self.refuse("forbidden", 403)
         length = int(self.headers.get("Content-Length") or 0)
         if length <= 0 or length > PLANS_MAX_BYTES:
             return self.send_json({"error": "bad size"}, 400)

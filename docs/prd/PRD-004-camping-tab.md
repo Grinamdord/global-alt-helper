@@ -228,7 +228,7 @@ There are no timers, reminders or schedules.
 | ✅ | 002 | [#0027](https://github.com/Grinamdord/global-alt-helper/issues/27) | Suggest rares by level and visited zone | [#26](https://github.com/Grinamdord/global-alt-helper/issues/26) |
 | ✅ | 003 | [#0028](https://github.com/Grinamdord/global-alt-helper/issues/28) | Look up the remaining rares in the background | [#26](https://github.com/Grinamdord/global-alt-helper/issues/26) |
 | ✅ | 004 | [#0029](https://github.com/Grinamdord/global-alt-helper/issues/29) | Rank spots by average gold per kill | [#27](https://github.com/Grinamdord/global-alt-helper/issues/27) |
-| ⬜ | 005 | [#0030](https://github.com/Grinamdord/global-alt-helper/issues/30) | Smooth prices over 14 days, with Auctionator as backup | [#29](https://github.com/Grinamdord/global-alt-helper/issues/29) |
+| ✅ | 005 | [#0030](https://github.com/Grinamdord/global-alt-helper/issues/30) | Smooth prices over 14 days, with Auctionator as backup | [#29](https://github.com/Grinamdord/global-alt-helper/issues/29) |
 | ⬜ | 006 | [#0031](https://github.com/Grinamdord/global-alt-helper/issues/31) | Addon: save visited zones at logout | [#27](https://github.com/Grinamdord/global-alt-helper/issues/27) |
 
 ---

@@ -198,15 +198,26 @@
 	// WHAT: The same for a rare and a character, '' while there are no prices for its auction house.
 	const worthText = (ch, rare) => (rare && C.hasPrices(last, ch) ? perKill(C.spotValue(last, ch, rare, HV().itemSource)) : '');
 
-	// WHAT: What a drop is worth and where that comes from.
+	// WHAT: "today", "yesterday" or "4 days ago" for a date like 2026-12-26.
+	function daysAgo(day) {
+		const now = new Date(), n = Math.round((Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) - Date.parse(day)) / 86400000);
+		return n < 1 ? 'today' : n === 1 ? 'yesterday' : `${n} days ago`;
+	}
+	// WHAT: Where an auction price comes from. WHY: Issue #30: the page names the source, and a scan can be weeks old.
+	function sourceText(l, newest) {
+		if (l.from === 'scan') return `your Auctionator scan${l.day ? ', ' + daysAgo(l.day) : ''}`;
+		return `${l.from === 'median' ? '14-day median' : '7-day average'}, AzerothAuctions${l.day < newest ? `, last listed ${daysAgo(l.day)}` : ''}`;
+	}
+
+	// WHAT: What a drop is worth and where that comes from. `newest` = the newest day with prices.
 	// WHY:  PRD-004 story 25: the player can check the number. A listed drop that misses a limit shows its price too, so it's
 	//       clear why it counts for so little.
-	function valueText(v) {
-		const sold = v.sales == null ? 'sales unknown' : `${v.sales >= 10 ? Math.round(v.sales) : Number(v.sales.toFixed(1))} sold a day`;
-		if (v.from === 'auction') return `Auction house: ${C.moneyText(v.average)}, ${sold} (AzerothAuctions)`;
+	function valueText(v, newest) {
+		const l = v.listed, sold = !l || l.sales == null ? 'sales unknown' : `${l.sales >= 10 ? Math.round(l.sales) : Number(l.sales.toFixed(1))} sold a day`;
+		if (v.from === 'auction') return `Auction house: ${C.moneyText(l.price)}, ${sold} (${sourceText(l, newest)})`;
 		const vendor = v.from ? `vendor price ${C.moneyText(v.copper)} (Wowhead)` : v.pending ? 'vendor price not looked up yet' : 'no vendor price known';
-		if (v.average == null) return `Not on the auction house: ${vendor}`;
-		return `Counts at ${v.from ? vendor : `0 (${vendor})`}: listed at ${C.moneyText(v.average)}, ${sold}, below your limits (AzerothAuctions)`;
+		if (!l) return `Not on the auction house: ${vendor}`;
+		return `Counts at ${v.from ? vendor : `0 (${vendor})`}: listed at ${C.moneyText(l.price)}, ${sold}, ${l.sales == null ? 'so not counted' : 'below your limits'} (${sourceText(l, newest)})`;
 	}
 
 	// WHAT: The credit the price site asks for. WHY: Its terms: readable, with a link, wherever the prices are shown.
@@ -222,7 +233,7 @@
 			return `<li><span style="color:${HV().qColor(d.q)}">${esc(d.n || 'Item ' + d.id)}</span>` +
 				`<span class="hp-slot">${esc((slots && slots[d.e]) || d.e || '')}${d.rl ? ` · needs ${esc(d.rl)}` : ''}</span>` +
 				(rate ? `<span class="hp-rate">${esc(rate)}</span>` : '') + `<span class="hp-rate hp-odds">${esc(chanceText(rare, d, stats))}</span>` +
-				(priced ? `<span class="hp-rate">${esc(valueText(value))}</span>` : '') + `</li>`;
+				(priced ? `<span class="hp-rate">${esc(valueText(value, last.prices[ch.faction].day))}</span>` : '') + `</li>`;
 		}).join('');
 		const since = last.kills && last.kills.since ? ' since ' + new Date(last.kills.since * 1000).toLocaleDateString() : '';
 		return `<div class="hp-group cp-rare"><div><p class="hp-info">${stats ? `Killed ${stats.k}×, counted by the addon${esc(since)}` : 'No kills counted by the addon yet'}</p>` +
@@ -389,7 +400,7 @@
 		const houses = Object.entries(market.by || {}), day = houses.map(([, h]) => h.asOf).filter(Boolean).sort()[0];
 		const errors = market.error ? [market.error] : houses.filter(([, h]) => h.error).map(([f, h]) => `${f}: ${h.error}`);
 		const date = day && new Date(day).toLocaleDateString();
-		return (day ? `<span>Asking prices of ${esc(date)}, a 7-day average before the auction house's cut. ${CREDIT}</span>` : errors.length ? '' : '<span>Loading prices…</span>') +
+		return (day ? `<span>Asking prices of ${esc(date)}, smoothed over several days, before the auction house's cut. ${CREDIT}</span>` : errors.length ? '' : '<span>Loading prices…</span>') +
 			(errors.length ? `<span class="cp-warn">⚠ Couldn't update the prices (${esc(errors.join('; '))}). ${day ? `The ones of ${esc(date)} stay in use.` : 'Spots are ordered by level until it works.'}</span>` : '');
 	}
 

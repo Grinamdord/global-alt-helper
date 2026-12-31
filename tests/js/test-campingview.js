@@ -205,6 +205,7 @@ const has = (h, ...parts) => parts.map(p => h.includes(p));
 
 	// --- Gold per kill (issue #29) ---
 	const house = (items, more) => Object.assign({ day: '2026-12-30', asOf: '2026-12-30T21:16:11Z', items, error: null }, more);
+	const online = (price, sales, more) => Object.assign({ price, sales, from: 'average', day: '2026-12-30' }, more);
 	const sell = a => { shop = () => ({ ok: true, status: 200, json: async () => a }); };
 	click('cancel');
 	await V.fetchPrices(m2, true); await V.fetchPrices(m2, true);
@@ -219,15 +220,25 @@ const has = (h, ...parts) => parts.map(p => h.includes(p));
 	await wait(5);
 	eq('kept in the file', [file.market, file.limits], [{ region: 'us', type: 'normal' }, { sales: 3, gold: 1 }]);
 	// WHAT: 11 sells at 20g, 12 is listed but hardly sells, 14 isn't listed.
-	sell({ alliance: house({ 11: [1, 1, 200000, 5.7], 12: [1, 1, 30000, 0.5] }) });
+	sell({ alliance: house({ 11: online(200000, 5.7), 12: online(30000, 0.5) }) });
 	redraws = 0;
 	await V.fetchPrices(m2, true);
 	eq('asked: every drop, the factions that camp, the house; no character', bought.pop(), { region: 'us', type: 'normal', factions: ['alliance'], items: [13, 11, 12, 14] });
 	click('pick', 'Bob-R'); click('look', 'n:snowpaw');
 	h = draw();
-	eq('each drop: price, sales, source; below the limits; not listed', [redraws, ...has(h, 'Auction house: 20g, 5.7 sold a day (AzerothAuctions)', 'Counts at 0 (no vendor price known): listed at 3g, 0.5 sold a day, below your limits', 'Not on the auction house: vendor price 2s 50c (Wowhead)')], [1, true, true, true]);
+	eq('each drop: price, sales, source; below the limits; not listed', [redraws, ...has(h, 'Auction house: 20g, 5.7 sold a day (7-day average, AzerothAuctions)', 'Counts at 0 (no vendor price known): listed at 3g, 0.5 sold a day, below your limits', 'Not on the auction house: vendor price 2s 50c (Wowhead)')], [1, true, true, true]);
 	// WHAT: 10% x 20g + own kills 4% x 0 + own kills 0% x 2s 50c.
 	eq('the average, the credit, the date, asking prices', has(h, 'Average: 2g per kill', 'href="https://azerothauctions.com"', 'Asking prices of ' + new Date('2026-12-30T21:16:11Z').toLocaleDateString(), 'auction house\'s cut'), [true, true, true, true]);
+	// WHAT: Issue #30's other sources: the median, a price from an earlier day, and the player's own scan of 4 days ago.
+	const ago = n => { const d = new Date(); d.setDate(d.getDate() - n); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(x => String(x).padStart(2, '0')).join('-'); };
+	const usual = shop, again = async a => { sell({ alliance: a }); V.handleChange({ id: 'cp-region', value: 'eu' }); await V.fetchPrices(m2, true); };
+	await again(house({ 11: online(200000, 5.7, { from: 'median', day: ago(0) }), 12: online(30000, 0.5, { day: ago(1) }), 14: { price: 50000, sales: null, from: 'scan', day: ago(4) } }, { day: ago(0) }));
+	eq('the source is named, with its age', has(draw(), '20g, 5.7 sold a day (14-day median, AzerothAuctions)', 'below your limits (7-day average, AzerothAuctions, last listed yesterday)',
+		'Counts at vendor price 2s 50c (Wowhead): listed at 5g, sales unknown, so not counted (your Auctionator scan, 4 days ago)'), [true, true, true]);
+	V.handleChange({ id: 'cp-limit-sales', value: '0', dataset: { cpLimit: 'sales' } });
+	eq('sales limit 0: the scan counts', has(draw(), 'Auction house: 5g, sales unknown (your Auctionator scan, 4 days ago)'), [true]);
+	V.handleChange({ id: 'cp-limit-sales', value: '3', dataset: { cpLimit: 'sales' } });
+	shop = usual; V.handleChange({ id: 'cp-region', value: 'us' }); await V.fetchPrices(m2, true); bought.length = 0;
 	click('assign', 'n:snowpaw');
 	click('all', 'fold');
 	eq('on a folded card too', has(draw(), 'Snowpaw</b><span class="cp-gold">2g per kill</span>'), [true]);
@@ -242,7 +253,7 @@ const has = (h, ...parts) => parts.map(p => h.includes(p));
 	// WHAT: The site down with older prices, then with none, then the helper failing.
 	V.handleChange({ id: 'cp-region', value: 'eu' });
 	eq('another region: the old prices are gone at once', has(draw(), 'Loading prices', 'per kill'), [true, false]);
-	sell({ alliance: house({ 11: [1, 1, 200000, 5.7] }, { error: 'the site can\'t be reached' }) });
+	sell({ alliance: house({ 11: online(200000, 5.7) }, { error: 'the site can\'t be reached' }) });
 	await V.fetchPrices(m2, true);
 	eq('failed download: said, last good prices stay in use', has(draw(), 'Couldn&#39;t update', 'Couldn\'t update the prices (Alliance: the site can&#39;t be reached). The ones of', '2g per kill'), [false, true, true]);
 	V.handleChange({ id: 'cp-region', value: 'us' });
