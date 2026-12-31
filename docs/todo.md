@@ -34,7 +34,7 @@ Ideas picked for upcoming releases (2026-12-05). Each one: what it is, and what 
 ## 0.7.0
 - [x] Version, in-game change notes and CurseForge description (the README already covered Camping).
 - [x] History: one line per character with an ATT setting picker, instead of "older saves" and "all expansions" lines.
-- [ ] Check in game: the "what's new" window after the update, on Forever and Retail.
+- [x] Check in game: the "what's new" window after the update, on Forever and Retail (user, 2026-12-31).
 - [ ] GitHub release `v0.7.0` (both zips).
 - [ ] Upload the 0.7.0 addon zip to CurseForge and paste the updated description.
 
