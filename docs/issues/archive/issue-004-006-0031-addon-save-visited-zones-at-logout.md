@@ -1,6 +1,6 @@
 # Issue #0031: Addon: save visited zones at logout
 
-**Status:** open
+**Status:** closed
 **Type:** HITL
 **PRD:** [PRD-004](docs/prd/PRD-004-camping-tab.md)
 **PRD Issue #:** 006
