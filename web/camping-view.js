@@ -70,7 +70,8 @@
 	const infoOf = npc => { const m = npc && HV().npcInfo(npc); return (m && m.info) || ''; };
 
 	// WHAT: The background lookup: the helper's last answer ({ at, retry }), or why there is none.
-	const back = { at: 0, retry: 0, old: false, asking: false };
+	//       `sent` = the numbers in the last answered list.
+	const back = { at: 0, retry: 0, old: false, asking: false, sent: new Set() };
 
 	// WHAT: Tells serve.py which rare details and drop chances to fetch, most wanted first, and takes over the new ones.
 	//       app.js calls it every 15 seconds on every page; `shown` = the Camping page is on screen.
@@ -81,14 +82,17 @@
 		const ctx = context(model);
 		if (!ctx.chars.some(c => data.chars[c.key]) || !ctx.rares.length) return;
 		const order = C.lookupOrder(ctx, infoOf).flatMap(r => (r.npc ? ['n' + r.npc] : []).concat(r.drops.map(d => 'i' + d.id)));
+		// WHAT: A number that wasn't in the last list: ask for everything saved, not only what is new since then.
+		// WHY:  Its details may have been saved long ago; the page would wait for them until reloaded.
+		const since = order.every(k => back.sent.has(k)) ? back.at : 0;
 		back.asking = true;
 		try {
-			const res = await fetch('/api/rare-lookup', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-AttSum': '1' }, body: JSON.stringify({ order, since: back.at }) });
+			const res = await fetch('/api/rare-lookup', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-AttSum': '1' }, body: JSON.stringify({ order, since }) });
 			// WHAT: 404 = the running server predates this page. Another failure: nothing changes, the next call tries again.
 			back.old = res.status === 404;
 			if (res.ok) {
 				const got = await res.json();
-				back.at = got.at; back.retry = got.retry;
+				back.at = got.at; back.retry = got.retry; back.sent = new Set(order);
 				HV().remember(got);
 			}
 		} catch (e) { /* WHY: The server stopped; the toolbar's light and banner already say so. */ }
@@ -102,7 +106,8 @@
 	const PRICES_AGAIN = 10 * 60 * 1000;
 
 	// WHAT: Gets the prices of every rare drop for the factions that camp, once the player has confirmed the auction house.
-	//       app.js calls it with fetchDetails; it asks again when the choice, the drops or the date changes, else every 10 min.
+	//       app.js calls it with fetchDetails; it asks again when the choice, the drops or the date changes or the last
+	//       request failed, else every 10 min.
 	// WHY:  Issue #29. serve.py decides whether to download (once a day per house); asking it now and then is how a new day,
 	//       or a retry after a failure, reaches a page that stays open.
 	async function fetchPrices(model, shown) {
@@ -114,27 +119,39 @@
 		const body = JSON.stringify(Object.assign({}, data.market, { factions: factions.map(f => f.toLowerCase()), items }));
 		const key = new Date().toDateString() + body;
 		if (key === market.key && Date.now() - market.at < PRICES_AGAIN) return;
+		// WHAT: Whether the player still wants the auction house this request is for.
+		const house = data.market, current = () => data.market && data.market.region === house.region && data.market.type === house.type;
+		let by = null, error = null;
 		market.asking = true;
 		try {
 			const res = await fetch('/api/auction-prices', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-AttSum': '1' }, body });
-			market.error = res.ok ? null : res.status === 404 ? 'the dashboard server is older than this page; stop it and start it again' : `the dashboard server answered ${res.status}`;
+			error = res.ok ? null : res.status === 404 ? 'the dashboard server is older than this page; stop it and start it again' : `the dashboard server answered ${res.status}`;
 			if (res.ok) {
 				const got = await res.json();
-				market.by = Object.fromEntries(factions.map(f => [f, got[f.toLowerCase()]]));
+				by = Object.fromEntries(factions.map(f => [f, got[f.toLowerCase()]]));
 			}
-		} catch (e) { market.error = 'the dashboard server didn\'t answer'; }
-		market.asking = false; market.key = key; market.at = Date.now();
+		} catch (e) { error = 'the dashboard server didn\'t answer'; }
+		market.asking = false;
+		// WHAT: Another house was chosen meanwhile: drop this answer and ask for that one.
+		// WHY:  These prices would be shown as the new house's, and its own request was skipped while this one ran.
+		if (!current()) return fetchPrices(model, shown);
+		market.error = error;
+		// WHAT: Only an answer starts the 10 minutes. WHY: After an error the player restarts the helper and expects the
+		//       page to notice; asking the helper again costs nothing (it limits the downloads itself).
+		if (by) { market.by = by; market.key = key; market.at = Date.now(); }
 		if (shown) showNews(model);
 	}
-	// WHAT: Asks once what the game files say about the region and realm type. WHY: Suggested, never assumed (PRD-004).
+	// WHAT: Asks what the game files say about the region and realm type, until the helper has answered once.
+	// WHY:  Suggested, never assumed (PRD-004). Without an answer the player picks both.
 	async function suggestMarket(shown) {
 		if (market.guess) return;
 		market.guess = {};
 		try {
 			const res = await fetch('/api/market-guess');
-			if (res.ok) market.guess = await res.json();
-		} catch (e) { /* WHY: Without a suggestion the player picks both. */ }
-		if (shown) rerender();
+			market.guess = res.ok ? await res.json() : null;
+		} catch (e) { market.guess = null; }
+		// WHY: Without an answer nothing changed, and a redraw every 15 seconds would get in the player's way.
+		if (shown && market.guess) rerender();
 	}
 
 	// WHAT: Redraws the page only when something on it changed; otherwise just the progress line.
@@ -169,10 +186,16 @@
 	// HTML
 	// ---------------------------------------------------------------------------------------------
 
-	// WHAT: "Level 12", "Level 50 elite", "level unknown" or "looking up…" for a rare.
+	// WHAT: "level 12" or "level 50 elite" from { level, elite }. WHY: The search list, the recommendations and the cards
+	//       must word it the same way.
+	const levelWords = l => `level ${l.level}${l.elite ? ' elite' : ''}`;
+	// WHAT: A spot's name: its rare's, or what was saved with it when the rare isn't in the item database any more.
+	const spotName = (spot, rare) => (rare ? C.rareName(rare) : spot.name || 'NPC ' + spot.npc);
+
+	// WHAT: "level 12", "level 50 elite", "level unknown" or "looking up…" for a rare.
 	function levelText(npc) {
 		const l = C.levelOf(infoOf(npc));
-		if (l) return `level ${l.level}${l.elite ? ' elite' : ''}`;
+		if (l) return levelWords(l);
 		return busy && npc && !HV().npcInfo(npc) ? 'looking up the level…' : 'level unknown';
 	}
 
@@ -249,7 +272,7 @@
 		return hits.slice(0, RESULTS_MAX).map(r => {
 			const l = C.levelOf(infoOf(r.npc));
 			return `<button class="cp-hit${ui.look === r.key ? ' on' : ''}" data-cp-look="${esc(r.key)}"><b>${esc(C.rareName(r))}</b>` +
-				`<span>${esc(C.rareZone(r, last.zones))}${l ? ` · level ${l.level}${l.elite ? ' elite' : ''}` : ''}</span></button>`;
+				`<span>${esc(C.rareZone(r, last.zones))}${l ? ' · ' + levelWords(l) : ''}</span></button>`;
 		}).join('') + (hits.length > RESULTS_MAX ? `<p class="cp-hint">${hits.length - RESULTS_MAX} more; type to narrow the list.</p>` : '');
 	}
 
@@ -259,7 +282,7 @@
 	function recommendedHtml(ch) {
 		const { picks, reasons, guessed } = C.suggest(last, ch, infoOf, HV().itemSource);
 		return picks.map(p => `<div class="cp-pickrow"><button class="cp-hit${ui.look === p.rare.key ? ' on' : ''}" data-cp-look="${esc(p.rare.key)}"><b>${esc(C.rareName(p.rare))}</b>` +
-			`<span>${p.value ? `<b class="cp-gold">${esc(perKill(p.value))}</b> · ` : ''}level ${p.level}${p.elite ? ' elite' : ''} · ${esc(C.rareZone(p.rare, last.zones))}${p.distance ? ' · ' + p.distance : ''}</span></button>` +
+			`<span>${p.value ? `<b class="cp-gold">${esc(perKill(p.value))}</b> · ` : ''}${levelWords(p)} · ${esc(C.rareZone(p.rare, last.zones))}${p.distance ? ' · ' + p.distance : ''}</span></button>` +
 			`<button data-cp-assign="${esc(p.rare.key)}" title="Assign to ${esc(ch.name)}">Assign</button></div>`).join('') +
 			(!picks.length && !busy ? '<p class="cp-hint"><b>No rare to recommend right now.</b></p>' : '') +
 			(busy ? '<p class="cp-hint">Looking up the levels of the rares there…</p>' : reasons.map(r => `<p class="cp-hint">${esc(r)}</p>`).join('')) +
@@ -300,14 +323,14 @@
 			const list = spot ? C.warnings(last, ch, spot, infoOf(rare ? rare.npc : spot.npc)) : [];
 			return `<section class="cp-card folded"><button class="cp-fold" data-cp-fold="${key}" aria-expanded="false" title="Show the whole card">` +
 				`<span class="cp-caret">▸</span><span class="cp-name" style="color:${esc(ch.color)}">${esc(ch.name)}</span><span class="cp-dim">→</span>` +
-				(spot ? `<b>${esc(rare ? C.rareName(rare) : spot.name || 'NPC ' + spot.npc)}</b>` : '<span class="cp-dim">no spot yet</span>') + worth + pill +
+				(spot ? `<b>${esc(spotName(spot, rare))}</b>` : '<span class="cp-dim">no spot yet</span>') + worth + pill +
 				(list.length ? `<span class="cp-mark" title="${esc(list.join('\n'))}">⚠</span>` : '') + `</button></section>`;
 		}
 		let line = '<span class="cp-dim">No spot yet.</span>', warn = '';
 		if (spot) {
 			const npc = rare ? rare.npc : spot.npc;
 			const zone = rare ? C.rareZone(rare, last.zones) : (last.zones.byId[spot.map] || {}).name || 'zone unknown';
-			line = `<b>${esc(rare ? C.rareName(rare) : spot.name || 'NPC ' + spot.npc)}</b> <span class="cp-dim">${esc(levelText(npc))} · ${esc(zone)}</span>${worth}`;
+			line = `<b>${esc(spotName(spot, rare))}</b> <span class="cp-dim">${esc(levelText(npc))} · ${esc(zone)}</span>${worth}`;
 			warn = warningsHtml(C.warnings(last, ch, spot, infoOf(npc)));
 			if (!rare && last.rares.length) warn += warningsHtml(['This rare isn\'t in the item database any more.']);
 		}
@@ -472,11 +495,12 @@
 		return false;
 	}
 	// WHAT: Another region or realm type: kept for the button before the first confirmation, used at once after it. The old
-	//       house's prices go away. WHY: They would be wrong for the new one while its own are loading.
+	//       house's prices go away. WHY: They would be wrong for the new one while its own are loading. The key goes too,
+	//       or going back to the house asked last would count as just asked and stay on "Loading".
 	function chooseMarket(part, value) {
 		if (!data.market) { ui.market = Object.assign({}, market.guess, ui.market, { [part]: value || null }); return; }
 		const next = Object.assign({}, data.market, { [part]: value });
-		if (value) { market.by = null; market.error = null; keep(C.setMarket(data, next.region, next.type)); }
+		if (value) { market.by = null; market.error = null; market.key = ''; keep(C.setMarket(data, next.region, next.type)); }
 	}
 	// WHAT: "Add a Camping character": flags it and opens its recommended rares, the next thing to do. Also a changed
 	//       level limit; a value that makes no sense is put back by the redraw.

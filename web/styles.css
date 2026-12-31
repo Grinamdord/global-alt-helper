@@ -37,6 +37,11 @@ button, select {
 	border-radius: 4px; padding: 5px 10px; font: inherit; cursor: pointer;
 }
 button:hover, select:hover { border-color: var(--accent); }
+/* WHAT: The plain fields of the Crafting, Statistics and Camping pages; each page's own rules set only the size.
+   WHY:  One look, changed in one place. */
+.cr-top input[type=search], .st-controls input[type=search], .cp-pick input, .cp-margins input {
+	background: var(--header); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 5px 8px;
+}
 button.tab.active { background: var(--accent); color: #0b1220; border-color: var(--accent); font-weight: 600; }
 
 /* ---------- Empty state ---------- */
@@ -503,7 +508,7 @@ table.matrix { border-collapse: separate; border-spacing: 0; }
    WHY:  The user ticks crafts and reads the resulting mail list side by side, without scrolling between them. */
 .cr-wrap { padding: 12px 14px; }
 .cr-top { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 10px; }
-.cr-top input[type=search] { background: var(--header); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 5px 8px; min-width: 220px; font: inherit; }
+.cr-top input[type=search] { min-width: 220px; font: inherit; }
 .cr-top .error { color: #ff8a80; }
 .cr-cols { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(320px, 1fr); gap: 14px; align-items: start; }
 .cr-crafter { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; margin-bottom: 8px; }
@@ -550,7 +555,7 @@ table.matrix { border-collapse: separate; border-spacing: 0; }
    --------------------------------------------------------------------------------------------- */
 .st { padding: 14px 20px; }
 .st-controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-.st-controls select, .st-controls input[type=search] { background: var(--header); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 5px 8px; }
+.st-controls select { padding: 5px 8px; }
 .st-controls input[type=search] { min-width: 180px; }
 .st-check { display: inline-flex; gap: 5px; align-items: center; color: var(--muted); }
 .st-summary { margin: 14px 0 10px; }
@@ -819,7 +824,7 @@ body.v3-open #content { margin-right: 380px; }
 .cp-warn { color: #f1c96b; margin: 6px 0 0; }
 .cp-rare { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 400px); gap: 0 24px; margin: 8px 0 0; padding-bottom: 0; border: 0; }
 .cp-pick { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 0 20px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
-.cp-pick input { flex: 1; min-width: 0; background: var(--header); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 5px 8px; font: inherit; }
+.cp-pick input { flex: 1; min-width: 0; font: inherit; }
 /* WHAT: Drops above the map inside the picker. WHY: The search list already takes a column. */
 .cp-pick .cp-rare { grid-template-columns: minmax(0, 420px); }
 .cp-hits { max-height: 420px; overflow-y: auto; margin-top: 8px; }
@@ -832,13 +837,13 @@ body.v3-open #content { margin-right: 380px; }
 .cp-modes { margin-bottom: 6px; }
 .cp-card button.cp-rec, .cp-modes button.on { border-color: var(--accent); }
 .cp-margins { margin-bottom: 12px; font-size: 12px; }
-.cp-margins input { width: 44px; background: var(--header); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 2px 4px; font: inherit; }
+.cp-margins input { width: 44px; padding: 2px 4px; font: inherit; }
 /* WHAT: Gold per kill, and the auction house choice. */
 .cp-gold { color: #f1c96b; font-weight: 600; }
 .cp-hit .cp-gold { display: inline; }
 .cp-worth { margin: 8px 0; }
 .cp a { color: var(--accent); }
-.cp-margins select { background: var(--header); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 2px 4px; font: inherit; }
+.cp-margins select { padding: 2px 4px; }
 .cp-margins .cp-warn { margin: 0; }
 /* WHAT: A folded card: the whole line is the button that unfolds it. */
 .cp-card.folded { padding: 0; margin-bottom: 4px; }

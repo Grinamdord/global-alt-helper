@@ -630,10 +630,6 @@ local function ComputeEquippedItemLevel()
 	return math.floor(sum / count * 10 + 0.5) / 10
 end
 
--- WHAT: XP into the level, XP needed for the level, rested bonus XP, and whether in an inn/city.
--- WHY:  Rested XP on the dashboard (user request). Kept from the session like gold, in case the logout readings
---       are empty; UnitXPMax > 0 is the sign the values are real. Separate from RefreshSessionStats because XP events
---       fire on every kill and shouldn't recompute item level each time.
 -- WHAT: Remembers the highest character level seen this session (from UnitLevel or PLAYER_LEVEL_UP's new level).
 -- WHY:  Verified in the export: a Priest levelled 1→6 was saved as level 1 while its XP bar (3600 to next) was level
 --       6's, so UnitLevel can report a stale value at logout. A level never goes down, so the session's highest wins.
@@ -648,6 +644,10 @@ local function PlayerLevel()
 	return sessionStats.level or UnitLevel("player")
 end
 
+-- WHAT: XP into the level, XP needed for the level, rested bonus XP, and whether in an inn/city.
+-- WHY:  Rested XP on the dashboard (user request). Kept from the session like gold, in case the logout readings
+--       are empty; UnitXPMax > 0 is the sign the values are real. Separate from RefreshSessionStats because XP events
+--       fire on every kill and shouldn't recompute item level each time.
 local function RefreshXP()
 	NoteLevel(UnitLevel("player"))
 	local xpMax = UnitXPMax and UnitXPMax("player")
@@ -1576,7 +1576,7 @@ function ns.ForgetCharacter(key, quiet)
 	if db.upgrades and db.upgrades[key] then db.upgrades[key] = nil; say("Forgot " .. key .. "'s upgrade list."); any = true end
 	-- WHAT: Its world-map dot (AltMap.lua). WHY: A forgotten character shouldn't keep showing on the map.
 	if db.altMap and db.altMap[key] then db.altMap[key] = nil; any = true end
-	if db.ignored[key] then db.ignored[key] = nil; say("Removed" .. key .. " from the ignore list."); any = true end
+	if db.ignored[key] then db.ignored[key] = nil; say("Removed " .. key .. " from the ignore list."); any = true end
 	return any
 end
 
@@ -1675,11 +1675,11 @@ local function ShowSaveTooltip(owner)
 	GameTooltip:Show()
 end
 
--- WHAT: Global hooks for the AddOns compartment (the addon dropdown by the minimap), named in the .toc.
--- WHY:  Clients that have the compartment show "Global Alt Helper" there; others simply ignore the .toc lines.
 -- WHAT: Forward declarations shared by the options window and the minimap button (they reference each other).
 local minimapButton, ToggleOptions
 
+-- WHAT: Global hooks for the AddOns compartment (the addon dropdown by the minimap), named in the .toc.
+-- WHY:  Clients that have the compartment show "Global Alt Helper" there; others simply ignore the .toc lines.
 function GlobalAltHelper_OnCompartmentClick() ToggleOptions() end
 function GlobalAltHelper_OnCompartmentEnter(_, button) ShowSaveTooltip(button) end
 function GlobalAltHelper_OnCompartmentLeave() GameTooltip:Hide() end

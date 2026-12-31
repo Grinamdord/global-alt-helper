@@ -6,11 +6,15 @@ WHY:  Browsers refuse to open files under "C:\\Program Files" through a web page
       a web page can never read a disk path on its own. A local helper can, so the dashboard loads the data
       automatically with no file picking. It listens on 127.0.0.1 only and serves nothing but this folder, the
       GlobalAltHelper.lua files it finds, and the AllTheThings.lua next to each (for profession skill levels). It
-      also relays Wowhead's 3D model viewer files for the Sets page's preview (see "3D viewer relay" below).
+      also relays Wowhead's 3D model viewer files for the Sets page's preview (see "3D viewer relay" below), looks up
+      rares and drops on Wowhead, downloads auction prices from AzerothAuctions once a day, and reads the player's own
+      Auctionator prices and the game's Config.wtf (region and realm type) for the Camping page. The player's choices
+      are saved in the data folder.
 
 Run:  python serve.py        (or double-click "Start Dashboard.cmd" in the project folder)
 """
 
+import base64
 import csv
 import datetime
 import glob
@@ -28,6 +32,7 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import webbrowser
 import zlib
@@ -99,17 +104,43 @@ API_REGIONS = ["us", "eu", "kr", "tw"]
 SETTINGS_PATH = os.path.join(DATA_DIR, "settings.json")
 
 
+def load_json(path):
+    """WHAT: The JSON object in a file, {} when the file is missing, damaged or holds something else.
+    WHY:  For caches and optional settings, where "nothing saved" is a fine answer. The player's own files (STORES) are
+          read by do_GET, which reports a damaged file instead of showing it as empty."""
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def write_file(path, body):
+    """WHAT: Saves body (bytes) as path: written to a temp name, then swapped in. Raises OSError when that fails.
+    WHY:  The swap means a half-written file is never read, and a failed save leaves the old file whole. The thread's
+          number keeps two saves at once from writing the same temp file."""
+    tmp = f"{path}.{threading.get_ident()}.tmp"
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(tmp, "wb") as f:
+            f.write(body)
+        os.replace(tmp, path)
+    except OSError:
+        # WHAT: Remove the temp file, if it got as far as being made. WHY: Nothing else ever cleans them up.
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
+
+
 def wow_roots():
     """WHAT: WoW install folders to search: any listed in data/settings.json ("wowRoots") first, then the defaults.
     WHY:  Public release: players who installed WoW somewhere else (another drive, a custom folder) add the path once
           in a small optional file instead of editing code. A missing or malformed file just means "defaults only"."""
-    extra = []
-    try:
-        with open(SETTINGS_PATH, encoding="utf-8") as f:
-            listed = json.load(f).get("wowRoots") or []
-        extra = [str(p) for p in listed if isinstance(p, str) and p.strip()]
-    except (OSError, ValueError, AttributeError):
-        pass
+    listed = load_json(SETTINGS_PATH).get("wowRoots")
+    extra = [p for p in listed if isinstance(p, str) and p.strip()] if isinstance(listed, list) else []
     # WHAT: De-duplicate while keeping order (case-insensitive, as Windows paths are).
     seen, roots = set(), []
     for r in extra + WOW_ROOTS:
@@ -143,40 +174,16 @@ class BlizzardMedia:
         self.lock = threading.Lock()
         self.token = None
         self.token_expires = 0
-        self.cache = self._load_cache()
-
-    @staticmethod
-    def _load_cache():
-        try:
-            with open(MEDIA_CACHE_PATH, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except (OSError, ValueError):
-            return {}
-
-    def _save_cache(self):
-        os.makedirs(DATA_DIR, exist_ok=True)
-        tmp = MEDIA_CACHE_PATH + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(self.cache, f)
-        os.replace(tmp, MEDIA_CACHE_PATH)
+        self.cache = load_json(MEDIA_CACHE_PATH)
 
     @staticmethod
     def config():
         """WHAT: {client_id, client_secret, region?} from data/blizzard-api.json, or None if not set up."""
-        try:
-            with open(API_CONFIG_PATH, "r", encoding="utf-8") as f:
-                cfg = json.load(f)
-        except (OSError, ValueError):
-            return None
-        if not (isinstance(cfg, dict) and cfg.get("client_id") and cfg.get("client_secret")):
-            return None
-        return cfg
+        cfg = load_json(API_CONFIG_PATH)
+        return cfg if cfg.get("client_id") and cfg.get("client_secret") else None
 
     def _get_token(self, cfg):
         """WHAT: App token via OAuth client credentials, reused until shortly before it expires (about a day)."""
-        import base64
-        import time
-        import urllib.request
         if self.token and time.time() < self.token_expires - 300:
             return self.token
         auth = base64.b64encode(f"{cfg['client_id']}:{cfg['client_secret']}".encode()).decode()
@@ -196,10 +203,6 @@ class BlizzardMedia:
 
     def media(self, name):
         """WHAT: {"assets": {key: url}, "region": r} or {"error": ...} for a character name, cached."""
-        import time
-        import urllib.error
-        import urllib.parse
-        import urllib.request
         cfg = self.config()
         if not cfg:
             return {"error": "not-configured"}
@@ -236,7 +239,7 @@ class BlizzardMedia:
             if not result["assets"]:
                 result["error"] = "not-found"
             self.cache[slug] = result
-            self._save_cache()
+            save_cached(MEDIA_CACHE_PATH, json.dumps(self.cache).encode("utf-8"))
             return result
 
 
@@ -302,22 +305,13 @@ def read_cached(local):
 
 
 def save_cached(local, body):
-    """WHAT: Saves body as local: written to a temp name, then swapped in. A failure is logged, never raised.
-    WHY:  The swap means a half-written file is never served. The cache only saves time, so a request whose file is
-          already downloaded must still be answered when saving fails (#23)."""
-    tmp = f"{local}.{threading.get_ident()}.tmp"
+    """WHAT: write_file for a cache: a failure is logged, never raised.
+    WHY:  The cache only saves time, so a request whose file is already downloaded must still be answered when saving
+          fails (#23)."""
     try:
-        os.makedirs(os.path.dirname(local), exist_ok=True)
-        with open(tmp, "wb") as f:
-            f.write(body)
-        os.replace(tmp, local)
+        write_file(local, body)
     except OSError as e:
         print(f"Couldn't save {local} to the cache: {e}")
-        # WHAT: Remove the temp file, if it got as far as being made. WHY: Nothing else ever cleans them up.
-        try:
-            os.remove(tmp)
-        except OSError:
-            pass
 
 
 def cached_fetch(url, local, text_like=False):
@@ -326,7 +320,6 @@ def cached_fetch(url, local, text_like=False):
           re-fetched weekly, an expired copy used when offline. Requests for the same file take turns: on Windows,
           swapping in a new copy fails while another thread has the file open, and so can opening it mid-swap (#23).
           Taking turns also means one download, as the later requests find the first one's saved copy."""
-    import urllib.error
     with CACHE_LOCKS_GUARD:
         lock = CACHE_LOCKS.setdefault(local, threading.Lock())
     with lock:
@@ -371,49 +364,42 @@ class ItemDisplays:
 
     def __init__(self):
         self.lock = threading.Lock()
-        try:
-            with open(ITEM_DISPLAY_PATH, "r", encoding="utf-8") as f:
-                self.cache = json.load(f)
-        except (OSError, ValueError):
-            self.cache = {}
+        self.cache = load_json(ITEM_DISPLAY_PATH)
 
-    def _save(self):
-        os.makedirs(DATA_DIR, exist_ok=True)
-        tmp = ITEM_DISPLAY_PATH + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(self.cache, f)
-        os.replace(tmp, ITEM_DISPLAY_PATH)
+    @staticmethod
+    def parse(xml):
+        """WHAT: (model number, slot number) from one item XML, (None, None) when it names no model.
+        WHY:  Anything but item XML is an error: a block page was saved for a week as "no model" before."""
+        if "<wowhead" not in xml:
+            raise ValueError("not an item XML")
+        d = re.search(r'displayId="(\d+)"', xml)
+        s = re.search(r'<inventorySlot id="(\d+)"', xml)
+        return (int(d.group(1)), int(s.group(1))) if d and s and d.group(1) != "0" else (None, None)
 
     @staticmethod
     def _lookup(item_id):
-        """WHAT: {"display", "slot"} for one item, {"display": None} if Wowhead doesn't know it, None if unreachable."""
-        import urllib.error
-        import urllib.request
-        try:
-            url = f"https://www.wowhead.com/forever/item={item_id}&xml"
-            with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=20) as r:
-                xml = r.read().decode("utf-8", "replace")
-        except (urllib.error.URLError, OSError):
+        """WHAT: {"display", "slot"} for one item, {"display": None} if Wowhead doesn't know it, None if it can't be asked.
+        WHY:  Asked through WOWHEAD like every other lookup, so that the preview also stops when Wowhead refuses."""
+        found = WOWHEAD.ask(f"https://www.wowhead.com/forever/item={item_id}&xml", ItemDisplays.parse, (None, None))
+        if found is None:
             return None
-        d = re.search(r'displayId="(\d+)"', xml)
-        s = re.search(r'<inventorySlot id="(\d+)"', xml)
-        if not d or not s or d.group(1) == "0":
-            return {"display": None, "slot": None}
-        display, slot = int(d.group(1)), int(s.group(1))
+        display, slot = found
         # WHAT: Confirm the model file exists for the slot (chest falls back to robe). WHY: See the class note.
-        if slot in ARMOR_TYPES:
-            for cand in ([5, 20] if slot == 5 else [slot]):
-                if zam_get(f"{ZAM_ENV}/meta/armor/{cand}/{display}.json")[0] is not None:
-                    return {"display": display, "slot": cand}
-            return {"display": None, "slot": slot}
-        if slot in HELD_TYPES:
-            ok = zam_get(f"{ZAM_ENV}/meta/item/{display}.json")[0] is not None
-            return {"display": display if ok else None, "slot": slot}
-        return {"display": None, "slot": slot}  # neck, rings, trinkets, bags: never drawn
+        #       Neck, rings, trinkets and bags have no file to check: never drawn.
+        files = [(c, f"armor/{c}") for c in ([5, 20] if slot == 5 else [slot])] if slot in ARMOR_TYPES else \
+            [(slot, "item")] if slot in HELD_TYPES else []
+        for cand, folder in files:
+            body, status = zam_get(f"{ZAM_ENV}/meta/{folder}/{display}.json")
+            if body is not None:
+                return {"display": display, "slot": cand}
+            # WHAT: 403 and 404 mean there is no such file; anything else, that it can't be fetched just now.
+            # WHY:  The latter must be tried again next time, not saved for a week as "no model".
+            if status not in (403, 404):
+                return None
+        return {"display": None, "slot": slot}
 
     def get(self, ids):
-        """WHAT: {id: {"display", "slot"} | None} for up to ITEM_DISPLAY_MAX_IDS ids; None = Wowhead unreachable."""
-        import time
+        """WHAT: {id: {"display", "slot"} | None} for up to ITEM_DISPLAY_MAX_IDS ids; None = Wowhead can't be asked."""
         out, changed = {}, False
         for item_id in ids[:ITEM_DISPLAY_MAX_IDS]:
             key = str(item_id)
@@ -430,7 +416,7 @@ class ItemDisplays:
             out[key] = found
         if changed:
             with self.lock:
-                self._save()
+                save_cached(ITEM_DISPLAY_PATH, json.dumps(self.cache).encode("utf-8"))
         return out
 
 
@@ -446,8 +432,8 @@ ITEM_SOURCE_TTL = 7 * 86400
 
 
 class WowheadGate:
-    """WHAT: The one way item sources and NPC details are asked from Wowhead: one request at a time, and none for a while
-          after Wowhead refuses or keeps failing. ask() returns the answer, or None when there is none.
+    """WHAT: The one way item sources, model numbers and NPC details are asked from Wowhead: one request at a time, and
+          none for a while after Wowhead refuses or keeps failing. ask() returns the answer, or None when there is none.
     WHY:  Issue #28 fetches hundreds of these in the background. A site that says no must be left alone, by the clicks
           on the page too, and a short network fault must not stop the work for long."""
     REFUSED = (401, 403, 429)   # "you may not": stop at once
@@ -505,11 +491,7 @@ class WowheadLookup:
 
     def __init__(self, path):
         self.path = path
-        try:
-            with open(path, "r", encoding="utf-8") as f:
-                self.cache = json.load(f)
-        except (OSError, ValueError):
-            self.cache = {}
+        self.cache = load_json(path)
 
     def is_fresh(self, key):
         """WHAT: Whether the saved answer for this number can be used without asking again."""
@@ -712,7 +694,7 @@ class RareLookups:
         """WHAT: (the lookup, the number) behind a key. WHY: Read at each use, so tests can swap the lookups."""
         return (NPC_MAPS if key[0] == "n" else ITEM_SOURCES), int(key[1:])
 
-    def _is_fresh(self, key):
+    def _is_complete(self, key):
         """WHAT: Whether the number behind a key needs no lookup."""
         store, number = self._store(key)
         return store.is_complete(number)
@@ -751,7 +733,7 @@ class RareLookups:
             return min(WOWHEAD.paused(), 60)
         # WHAT: The page's order, but numbers that failed before go last. WHY: One that always fails can't hold up the
         #       rest, and one that only happened to be asked when Wowhead refused is soon tried again.
-        due = [k for k in wanted if now - self.failed.get(k, 0) >= self.RETRY_ONE and not self._is_fresh(k)]
+        due = [k for k in wanted if now - self.failed.get(k, 0) >= self.RETRY_ONE and not self._is_complete(k)]
         key = min(due, key=lambda k: self.failed.get(k, 0), default=None)
         if key is None:
             return self.IDLE
@@ -971,11 +953,7 @@ class AuctionPrices:
         # WHAT: One download at a time. WHY: Two open pages would otherwise fetch the same file at once.
         self.lock = threading.Lock()
         self.failed = {}    # house -> (when, why)
-        try:
-            with open(AUCTION_PATH, "r", encoding="utf-8") as f:
-                self.houses = json.load(f)
-        except (OSError, ValueError):
-            self.houses = {}
+        self.houses = load_json(AUCTION_PATH)
 
     @staticmethod
     def today():
@@ -1123,8 +1101,6 @@ class LatestRelease:
     @staticmethod
     def _fetch():
         """WHAT: (version, page url) of the latest release, or (None, None) when GitHub can't be reached or answers oddly."""
-        import urllib.error
-        import urllib.request
         req = urllib.request.Request(RELEASE_URL, headers={"User-Agent": UA["User-Agent"], "Accept": "application/vnd.github+json"})
         try:
             with urllib.request.urlopen(req, timeout=15) as r:
@@ -1139,7 +1115,6 @@ class LatestRelease:
         return m.group(1), url if isinstance(url, str) and url.startswith("https://github.com/") else None
 
     def get(self):
-        import time
         with self.lock:
             ttl = RELEASE_TTL_OK if self.answer and self.answer.get("latest") else RELEASE_TTL_FAIL
             if self.answer is None or time.time() - self.at > ttl:
@@ -1152,9 +1127,10 @@ LATEST_RELEASE = LatestRelease()
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
-    """WHAT: Static files from WEB_DIR plus two read-only API routes.
-    WHY:  SimpleHTTPRequestHandler already confines static paths to `directory`; the API only ever opens paths that
-          find_exports() produced, never anything taken from the URL."""
+    """WHAT: Static files from WEB_DIR plus the /api routes: reading (do_GET), questions with a body and stopping the
+          server (do_POST), and saving the dashboard's own files (do_PUT).
+    WHY:  SimpleHTTPRequestHandler already confines static paths to `directory`; the API only opens files that
+          find_exports() produced or that have a fixed name here, never a path taken from the URL."""
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=WEB_DIR, **kwargs)
@@ -1171,6 +1147,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    def query(self, name):
+        """WHAT: The value of ?name=... in the address, "" without one."""
+        return (urllib.parse.parse_qs(self.path.partition("?")[2]).get(name) or [""])[0]
+
+    def query_ids(self):
+        """WHAT: ?ids=1,2,3 as a list of numbers, leaving out anything that can't be an item or NPC number."""
+        return [int(x) for x in self.query("ids").split(",") if x.isdigit() and 0 < int(x) < 10_000_000]
 
     def do_GET(self):
         path = self.path.split("?", 1)[0]
@@ -1218,11 +1202,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         if path == "/api/item-display":
             # WHAT: Model numbers for ?ids=1,2,3 (see ItemDisplays).
-            import urllib.parse
-            query = urllib.parse.parse_qs(self.path.split("?", 1)[1] if "?" in self.path else "")
-            raw = (query.get("ids") or [""])[0]
-            ids = [int(x) for x in raw.split(",") if x.isdigit() and 0 < int(x) < 10_000_000]
-            return self.send_json(ITEM_DISPLAYS.get(ids))
+            return self.send_json(ITEM_DISPLAYS.get(self.query_ids()))
         if path.startswith("/wmap/"):
             # WHAT: A zone map image (see MAP_BASE); name like "1.jpg" or "1-2.jpg" (zone, floor).
             name = path[len("/wmap/"):]
@@ -1239,18 +1219,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         if path == "/api/npc-map":
             # WHAT: Spawn points for ?ids=1,2,3 (see NpcMaps).
-            import urllib.parse
-            query = urllib.parse.parse_qs(self.path.split("?", 1)[1] if "?" in self.path else "")
-            raw = (query.get("ids") or [""])[0]
-            ids = [int(x) for x in raw.split(",") if x.isdigit() and 0 < int(x) < 10_000_000]
-            return self.send_json(NPC_MAPS.get(ids))
+            return self.send_json(NPC_MAPS.get(self.query_ids()))
         if path == "/api/item-source":
             # WHAT: Main drop mob for ?ids=1,2,3 (see ItemSources).
-            import urllib.parse
-            query = urllib.parse.parse_qs(self.path.split("?", 1)[1] if "?" in self.path else "")
-            raw = (query.get("ids") or [""])[0]
-            ids = [int(x) for x in raw.split(",") if x.isdigit() and 0 < int(x) < 10_000_000]
-            return self.send_json(ITEM_SOURCES.get(ids))
+            return self.send_json(ITEM_SOURCES.get(self.query_ids()))
         if path == "/api/market-guess":
             # WHAT: Region and realm type suggested from the game files (see guess_market).
             return self.send_json(guess_market())
@@ -1259,10 +1231,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.send_json(LATEST_RELEASE.get())
         if path == "/api/character-media":
             # WHAT: Render/portrait image links for ?name=<in-game name> (see BlizzardMedia).
-            import urllib.parse
-            query = urllib.parse.parse_qs(self.path.split("?", 1)[1] if "?" in self.path else "")
-            name = (query.get("name") or [""])[0][:64]
-            return self.send_json(MEDIA.media(name))
+            return self.send_json(MEDIA.media(self.query("name")[:64]))
         if path in STORES:
             # WHAT: A saved dashboard file (talent plans, crafting ticks), or {} before its first save.
             try:
@@ -1335,8 +1304,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         """WHAT: Saves one of the dashboard's files (talent plans, crafting ticks): the only write routes (STORES).
         WHY:  Requires Content-Type application/json and an X-AttSum header: a page on another site can't send those
               to 127.0.0.1 without a CORS preflight, which this server never approves, so only the dashboard itself
-              can write. The body must be a JSON object under 1 MB; it's written to a temp file then swapped in, so a
-              crash mid-write never leaves a half-written file."""
+              can write. The body must be a JSON object under 1 MB; write_file keeps the old file when saving
+              fails, and its error means the page never hears "ok"."""
         path = self.path.split("?", 1)[0]
         if path not in STORES:
             return self.refuse("not found", 404)
@@ -1351,12 +1320,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.send_json({"error": "not JSON"}, 400)
         if not isinstance(data, dict):
             return self.send_json({"error": "expected an object"}, 400)
-        target = STORES[path]
-        os.makedirs(os.path.dirname(target), exist_ok=True)
-        tmp = target + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=1)
-        os.replace(tmp, target)
+        write_file(STORES[path], json.dumps(data, indent=1).encode("utf-8"))
         return self.send_json({"ok": True})
 
     def log_message(self, fmt, *args):

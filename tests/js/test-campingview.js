@@ -15,11 +15,11 @@ const NPCS = { 1119: { name: 'Hammerspine', info: 'Level 12 Humanoid (Rare)', zo
 const sent = [];
 // WHAT: The price route (issue #29): what the page asked for, and the helper's next answer.
 const bought = [];
-let guesses = 0, shop = null;
+let guesses = 0, shop = null, noGuess = false;
 let helper = () => ({ ok: true, status: 200, json: async () => ({ at: 1, npcs: {}, items: {}, left: 0, retry: 0 }) });
 globalThis.fetch = async (url, o) => {
 	if (url === '/api/camping') { if (o && o.method === 'PUT') file = JSON.parse(o.body); return { ok: true, status: 200, json: async () => file }; }
-	if (url === '/api/market-guess') { guesses++; return { ok: true, status: 200, json: async () => ({ region: 'us', type: null }) }; }
+	if (url === '/api/market-guess') { guesses++; if (noGuess) return { ok: false, status: 404 }; return { ok: true, status: 200, json: async () => ({ region: 'us', type: null }) }; }
 	if (url === '/api/auction-prices') { bought.push(JSON.parse(o.body)); return shop(); }
 	if (url === '/api/rare-lookup') { sent.push(JSON.parse(o.body)); return helper(); }
 	asked.push(url);
@@ -193,6 +193,13 @@ const has = (h, ...parts) => parts.map(p => h.includes(p));
 	await V.fetchDetails(m2, true);
 	eq('nothing new: no redraw', redraws, 0);
 
+	// WHAT: A new scan adds a rare whose details the helper saved long ago: asked for everything once, then only news again.
+	const grown = M.buildModel(Object.assign({}, world, { itemDB: { items: Object.assign({}, world.itemDB.items, { 15: { n: 'Late', q: 2, e: 'HEAD', ap: 15, k: 0, rl: 9, hunt: hunt(1426, 203, 'Latecomer') } }) } }), 'continent', 'name');
+	sent.length = 0;
+	await V.fetchDetails(grown, true); await V.fetchDetails(grown, true); await V.fetchDetails(m2, true);
+	eq('a longer list: everything saved is asked for once', sent.map(s => s.since), [0, 200, 200]);
+	redraws = 0;
+
 	// WHAT: Typing a level limit while news arrives: the redraw waits, and comes with the next call.
 	globalThis.document.activeElement = { id: 'cp-margin-normal', dataset: { cpMargin: 'normal' } };
 	answer({ at: 300, npcs: { 201: { name: 'Snowpaw', info: 'Level 34 Beast (Rare)', zone: null } } });
@@ -208,6 +215,10 @@ const has = (h, ...parts) => parts.map(p => h.includes(p));
 	const online = (price, sales, more) => Object.assign({ price, sales, from: 'average', day: '2026-12-30' }, more);
 	const sell = a => { shop = () => ({ ok: true, status: 200, json: async () => a }); };
 	click('cancel');
+	noGuess = true;
+	await V.fetchPrices(m2, true);
+	eq('no suggestion from an older helper', has(draw(), 'Suggested from your game files'), [false]);
+	noGuess = false; guesses = 0;
 	await V.fetchPrices(m2, true); await V.fetchPrices(m2, true);
 	h = draw();
 	eq('before the player confirms: asked the game files once, suggested, nothing downloaded', [guesses, bought.length, ...has(h, '<option value="us" selected>', 'Suggested from your game files', 'data-cp-market', 'Counts at', 'per kill<', 'AzerothAuctions</a>')], [1, 0, true, true, true, false, false, false]);
@@ -249,6 +260,28 @@ const has = (h, ...parts) => parts.map(p => h.includes(p));
 	V.handleChange({ id: 'cp-limit-gold', value: '', dataset: { cpLimit: 'gold' } });
 	V.handleChange({ id: 'cp-limit-gold', value: '0.5', dataset: { cpLimit: 'gold' } });
 	eq('emptied: ignored; half a gold works', has(draw(), 'data-cp-limit="gold" value="0.5"', '2g per kill'), [true, true]);
+
+	// WHAT: Another auction house chosen while the old one's prices are still coming, then the first one again.
+	const late = async (then, more) => {
+		let open; const held = new Promise(r => { open = r; }), slow = shop;
+		shop = async () => { await held; return slow(); };
+		const answered = V.fetchPrices(m2, true);
+		V.handleChange({ id: 'cp-region', value: then });
+		shop = more; open(); await answered;
+	};
+	V.handleChange({ id: 'cp-region', value: 'eu' }); bought.length = 0;
+	await late('kr', () => ({ ok: true, status: 200, json: async () => ({ alliance: house({}) }) }));
+	eq('late prices of the old house are dropped; the new one is asked at once', [bought.map(b => b.region), ...has(draw(), '2g per kill', 'Loading prices')], [['eu', 'kr'], false, false]);
+	V.handleChange({ id: 'cp-region', value: 'us' }); V.handleChange({ id: 'cp-region', value: 'kr' });
+	sell({ alliance: house({ 11: online(200000, 5.7) }) }); bought.length = 0;
+	await V.fetchPrices(m2, true);
+	eq('back to the house asked last: asked again, not stuck on "Loading"', [bought.length, ...has(draw(), '2g per kill', 'Loading prices')], [1, true, false]);
+	V.handleChange({ id: 'cp-region', value: 'us' });
+	shop = () => ({ ok: false, status: 404 });
+	await V.fetchPrices(m2, true);
+	sell({ alliance: house({ 11: online(200000, 5.7) }) });
+	await V.fetchPrices(m2, true);
+	eq('helper restarted after an error: the next call gets the prices', has(draw(), '2g per kill', 'server is older'), [true, false]);
 
 	// WHAT: The site down with older prices, then with none, then the helper failing.
 	V.handleChange({ id: 'cp-region', value: 'eu' });
