@@ -1,6 +1,7 @@
 # PRD-004: Camping tab: park alts at rares worth selling
 
-**Status:** In Progress
+**Status:** Complete
+**Completed:** 2026-12-31
 **Docs Updated:** 2026-12-31
 **Date:** 2026-12-30
 **Author:** Synthesized from design session with Grinamdord
@@ -290,3 +291,12 @@ with which value. It doesn't check how the module got there.
   where an item drops. The page needs the same hint the hunting lists show.
 - **Privacy text:** the README should mention that the dashboard downloads prices from AzerothAuctions. The request
   contains nothing about the player or their characters.
+
+---
+
+## ADR References
+
+* [ADR-009](../../adr/ADR-009-take-auction-prices-from-azerothauctions.md): Take auction prices from AzerothAuctions'
+  published files (issue #29; this PRD's ADR candidate).
+* [ADR-010](../../adr/ADR-010-save-visited-zones-read-during-play.md): Save the visited zones, read from the game's map
+  during play (issue #31).
