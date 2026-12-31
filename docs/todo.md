@@ -39,7 +39,7 @@ Ideas picked for upcoming releases (2026-12-05). Each one: what it is, and what 
 - [x] Check in game: the "what's new" window after the update, on Forever and Retail (user, 2026-12-31).
 - [x] GitHub release `v0.7.0` (both zips).
 - [x] New screenshots: Camping, History and the table (`art/screenshots/`).
-- [ ] Upload the 0.7.0 addon zip to CurseForge and paste the updated description (add the new screenshots).
+- [x] Upload the 0.7.0 addon zip to CurseForge and paste the updated description (add the new screenshots).
 
 ## 0.6.0 (2026-12-29)
 - [x] Version, in-game change notes, README and CurseForge description.
