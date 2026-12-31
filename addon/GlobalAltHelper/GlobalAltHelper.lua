@@ -2023,7 +2023,7 @@ end
 -- WHAT: This code's version. Keep equal to the .toc's "## Version" (tools/build-release.ps1 checks).
 -- WHY:  WoW reads .toc files only at client start: after an update and a /reload, the game's metadata still reports
 --       the old version while the new code runs, so the code carries its own.
-local ADDON_VERSION = "0.6.0"
+local ADDON_VERSION = "0.7.0"
 
 -- WHAT: Every Lua file the .toc lists; each marks itself in ns.loadedFiles.
 -- WHY:  A file added by an update loads only after a full client restart, not /reload. A file on this list that
@@ -2035,6 +2035,13 @@ ns.loadedFiles["GlobalAltHelper.lua"] = true
 
 -- WHAT: Change notes per version, newest first: { version, { line, ... } }.
 local CHANGES = {
+	{ "0.7.0", {
+		"Needs a full game restart (new file), and the new dashboard: /gah dashboard shows the download link. On WoW: Forever, then log in and out once per character, so the Camping page knows which zones each one has visited.",
+		"Dashboard (WoW: Forever): a Camping page for parking alts at rares that drop something worth selling. Add a character and it recommends up to five rares it can kill easily in zones it has visited, ordered by average gold per kill, or pick any rare yourself. Each card shows the rare's drops, spawn map and a /way line.",
+		"Camping prices come from AzerothAuctions once you choose your region and realm type on the page. Your own Auctionator scans fill in drops it doesn't list.",
+		"Hunting lists: the /way line and its Copy button are above the spawn map, the drop odds are easier to read, and Wowhead's drop chances are refreshed weekly instead of monthly.",
+		"Fix: /gah forget left out a space in its message about the ignore list.",
+	} },
 	{ "0.6.0", {
 		"Needs a full game restart (new file), and the new dashboard: /gah dashboard shows the download link. Then log in and out once per character, so its numbers can be filtered by type.",
 		"Dashboard: a Filter bar chooses what to count: expansions, professions and types of things (quests, mounts, appearances...). The table, hover cards, missing lists and History follow it.",

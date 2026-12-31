@@ -32,6 +32,12 @@ AllTheThings shows the character you're logged in on. Global Alt Helper saves ea
 - **Counts like your ATT.** In ATT's Unique mode (the default), items that share a look count once; in Completionist mode ("+Sources"), each item counts. The dashboard follows whichever your ATT uses.
 - **Hunting lists per zone and dungeon.** A 🎯 marker next to a zone or dungeon in the main table shows how many looks are still to collect there from drops and rare mobs. Click it for the list grouped by the mob to kill, each with a map of where it spawns, a TomTom `/way` line to copy, and how many of that mob you've killed and how often it dropped what you need (the addon counts the mobs you loot), plus Wowhead's drop chance as expected kills ("Wowhead: 1 in 23 kills"). After an AllTheThings update, the list tells you when to press Update so new items show up.
 
+### Camping rares for gold (WoW: Forever)
+
+- **Park spare alts where the money is.** Add a character to the Camping page and it recommends up to five rares that alt can kill easily, in zones it has visited, ordered by average gold per kill. Or pick any rare yourself.
+- **Everything on one card.** The rare's level and drops with their prices, a map of where it spawns, a TomTom `/way` line to copy, and whether your alt is parked there yet.
+- **Real asking prices.** Choose your region and realm type once, and the dashboard downloads auction prices from [AzerothAuctions](https://azerothauctions.com) at most once a day. Drops that hardly sell count at their vendor price. If you use Auctionator, your own scans fill in what's missing.
+
 ### 3D preview (WoW: Forever)
 
 - **See any of your characters in a set.** Their own race (Skyborne included) and body type, on the high-resolution models, with the set over their current gear or on its own.
@@ -54,7 +60,7 @@ AllTheThings shows the character you're logged in on. Global Alt Helper saves ea
 ## How it works
 
 1. The addon recalculates each character's numbers at logout and saves them with WoW's normal SavedVariables. There's no extra load while you play.
-2. The dashboard is a small local program. It reads those saved files and shows them in your browser. Nothing is uploaded anywhere; it only listens on your own PC (127.0.0.1). The only thing it asks the internet on its own is GitHub's "latest release" page, for the update notice. A light in its toolbar shows whether it's running; it runs without a window and has a Stop button; when it's stopped, the page says so and reconnects by itself when you start it again. In game, the minimap button's tooltip shows how up to date the dashboard's copy of your character is.
+2. The dashboard is a small local program. It reads those saved files and shows them in your browser. Nothing is uploaded anywhere; it only listens on your own PC (127.0.0.1). On its own it only asks the internet for GitHub's "latest release" page (the update notice) and, once you use the Camping page, for rare and item details from Wowhead and auction prices from AzerothAuctions. Those requests hold item and creature numbers, or your region, realm type and faction; nothing else about you or your characters. A light in its toolbar shows whether it's running; it runs without a window and has a Stop button; when it's stopped, the page says so and reconnects by itself when you start it again. In game, the minimap button's tooltip shows how up to date the dashboard's copy of your character is.
 3. For the Sets and Weapons pages, press **Scan items** once in the addon's window (minimap button). On an English WoW: Forever client it loads the addon's built-in item catalog straight away; otherwise it reads every item AllTheThings knows, which takes a few minutes. Slow items are retried in the background while you play. It only needs repeating after big game patches; collected looks update at every logout.
 4. The 3D preview uses Wowhead's model viewer and needs an internet connection. The dashboard fetches the models for you and keeps a copy, so a look you've viewed opens instantly next time. Only item numbers are sent, nothing about you or your characters.
 
@@ -88,7 +94,7 @@ If WoW isn't in `C:\Program Files (x86)\World of Warcraft`, copy `data\settings.
 
 ## Supported versions
 
-Retail and WoW: Forever, the same as AllTheThings. The talent planner, the Sets and Weapons pages and the 3D preview are for Forever only.
+Retail and WoW: Forever, the same as AllTheThings. The talent planner, the Sets and Weapons pages, the Camping page and the 3D preview are for Forever only.
 
 ## Credits
 
@@ -96,6 +102,7 @@ Retail and WoW: Forever, the same as AllTheThings. The talent planner, the Sets 
 - Talent tree data for WoW: Forever comes from [talentsforever.com](https://talentsforever.com/) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Icons load from Wowhead's icon server.
 - Draft levelling builds are partly based on Method.gg's WoW: Forever guides. They're editable, so check them against a current guide.
 - 3D models and the model viewer are [Wowhead](https://www.wowhead.com/forever)'s, loaded at run time for personal viewing; nothing of theirs is included in this download.
+- Auction prices on the Camping page come from [AzerothAuctions](https://azerothauctions.com), or from your own Auctionator scans.
 - Crafted-upgrade suggestions come from the GearQuest addon, when installed.
 
 Author: Grinamdord · Source and issues: [github.com/Grinamdord/global-alt-helper](https://github.com/Grinamdord/global-alt-helper)
