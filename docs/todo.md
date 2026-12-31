@@ -1,5 +1,7 @@
 # To do
 
+**On hold since 2026-12-31**, after 0.7.0, until players have sent feedback. The open items (`- [ ]`) are where to pick up.
+
 Ideas picked for upcoming releases (2026-12-05). Each one: what it is, and what it builds on.
 
 ## Before releasing 0.3.0
@@ -35,8 +37,9 @@ Ideas picked for upcoming releases (2026-12-05). Each one: what it is, and what 
 - [x] Version, in-game change notes and CurseForge description (the README already covered Camping).
 - [x] History: one line per character with an ATT setting picker, instead of "older saves" and "all expansions" lines.
 - [x] Check in game: the "what's new" window after the update, on Forever and Retail (user, 2026-12-31).
-- [ ] GitHub release `v0.7.0` (both zips).
-- [ ] Upload the 0.7.0 addon zip to CurseForge and paste the updated description.
+- [x] GitHub release `v0.7.0` (both zips).
+- [x] New screenshots: Camping, History and the table (`art/screenshots/`).
+- [ ] Upload the 0.7.0 addon zip to CurseForge and paste the updated description (add the new screenshots).
 
 ## 0.6.0 (2026-12-29)
 - [x] Version, in-game change notes, README and CurseForge description.
