@@ -1,7 +1,7 @@
 # PRD-004: Camping tab: park alts at rares worth selling
 
 **Status:** In Progress
-**Docs Updated:** false
+**Docs Updated:** 2026-12-31
 **Date:** 2026-12-30
 **Author:** Synthesized from design session with Grinamdord
 

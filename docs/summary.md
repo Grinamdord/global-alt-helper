@@ -49,6 +49,11 @@ noting when ATT was updated in between.
   set up (per look or per item), with a 3D preview.
 - **Hunting lists:** the looks still to collect per zone from zone drops and rare mobs, with drop rates from the
   player's own kills.
+- **Camping (Forever):** park unused alts where a rare mob spawns that drops something worth selling. For each alt, the page
+  recommends up to five rares it can kill easily in zones it has visited, ordered by average gold per kill, or you pick
+  any rare by hand. A card shows the rare's drops, spawn map and a `/way` line, and whether the alt is parked there yet.
+  Rare details come from Wowhead. Asking prices come from AzerothAuctions once you've confirmed your region and realm
+  type, with your own Auctionator scans as backup. There are no timers or reminders.
 - **Crafting:** what your crafters can make for your alts.
 - **Storage:** which alt stores which materials, and the mail to send.
 

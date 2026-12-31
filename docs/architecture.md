@@ -33,16 +33,21 @@ flowchart LR
     end
     SV -- "GET /api/files, /api/file/&lt;flavor&gt;" --> Serve
     Serve --> Page
-    Page -- "PUT /api/plans, crafts, storage,<br/>forgotten, reported, accuracy,<br/>deleted-saves" --> Serve
+    Page -- "PUT /api/plans, crafts, storage,<br/>forgotten, reported, accuracy,<br/>deleted-saves, camping" --> Serve
+    Auc[("SavedVariables/<br/>Auctionator.lua<br/>(player's own scans, read-only)")] -- "backup prices" --> Serve
     Serve <--> Data
     Ref -- "GET /api/item-display, npc-map, item-source" --> Serve
     Serve -- "latest release, character renders" --> Ext["GitHub / Battle.net API"]
+    Serve -- "rare levels, spawn points,<br/>drop chances, vendor prices" --> WH["Wowhead"]
+    Serve -- "auction prices, at most once a day" --> AA["AzerothAuctions"]
     Page -. "Copy for game (mail plan)" .-> Addon
 ```
 
 - The page checks the saved files for changes every 5 seconds, so a logout or `/reload` shows up on its own.
 - Opening `web/index.html` without the helper falls back to a file picker (Edge and Chrome won't open files under
   Program Files), and every dashboard store falls back to browser storage.
+- The Camping page's lookups and price downloads run only while the dashboard is open and a character is camping. The page
+  asks the helper; it never contacts AzerothAuctions itself (ADR-009).
 - The only way back into the game is text the player pastes in (`/gah import`).
 <!-- ARCH:data-flow:END -->
 
@@ -85,7 +90,7 @@ WoW writes SavedVariables only at logout, exit, character switch or `/reload`, s
 1. **Account-wide log** (`LogAccountWide`): appends this session's account-wide collections to `awLog`, for every
    character, ignored ones included. In Account Mode ATT marks everything as shared, so the log then follows the
    player's own sharing settings.
-2. **Ignored character:** refreshes only gold and location; no scan.
+2. **Ignored character:** refreshes only gold, location and visited zones; no scan.
 3. **ATT pass** (`ScanDatabase`): one read-only `TopLevelUpdateGroup` pass over ATT's Main List gives every zone,
    instance and profession row and the overall number, checked against ATT's own `PrimeData`.
 4. **Missing lists** (`MissingList.lua`): in the same pass, `MissingReset` and `MissingCollect` save what ATT still
@@ -97,11 +102,15 @@ WoW writes SavedVariables only at logout, exit, character switch or `/reload`, s
    included, splits ATT's own totals by kind of thing for every row, the outside list and the overall number (ADR-005).
 6. **Write the result** (`WriteScan`), with a history snapshot that records ATT's mode and expansion filters (only
    read, never changed):
-   - Solo (and Debug Mode): `WriteCharacter` replaces the character's record.
+   - Solo (and Debug Mode): `WriteCharacter` replaces the character's record, carrying its visited zones over.
    - Account Mode (`app.MODE_ACCOUNT`): `WriteAccount` replaces the account record, with every profession that has
      something to collect. The character's own numbers, missing lists and history stay as they were; only its stats,
-     level and talents are refreshed (ADR-008).
-7. **Fallback** if the scan can't run: refresh stats, level and talents only.
+     level, talents and visited zones are refreshed (ADR-008).
+7. **Fallback** if the scan can't run: refresh stats, level, talents and visited zones only.
+
+**Visited zones** (`Visited.lua`, Forever only, [ADR-010](adr/ADR-010-save-visited-zones-read-during-play.md)) are read
+during play: every map a few seconds after login, then the current map on a discovery or zone change. Logout only writes
+the list with the logout zone added. It never loses a zone, and three map pieces the game shows to everyone don't count.
 
 Other modules hook the same event: `ItemScan.lua` refreshes each saved item's `k` and fills missing `src` (then marks
 `k = 1` for looks collected through another item, per
@@ -112,7 +121,8 @@ strings (Lua 5.1 loads at most 262,144) and, near the limit, packs the item data
 the item database, then the missing lists' names, never characters or history, and says so at the next login.
 Work that can't run at logout happens during play: the item scan (`/gah scanitems`, throttled server requests),
 GearQuest upgrades, crafting recipes, inventory, kill counts, the in-game version check. `/gah timings` shows the
-addon's share of load and logout time, including the per-type count, heirlooms put back and the file size check.
+addon's share of load and logout time, including the per-type count, heirlooms put back, the file size check and the
+visited-zones read.
 <!-- ARCH:addon-logout:END -->
 
 ---
@@ -140,6 +150,7 @@ files render HTML strings, and `app.js` wires them up.
 | `talents.js`, `talents-view.js` | Talent plans, next talent, build editor |
 | `sets.js`, `sets-view.js`, `weapons.js`, `weapons-view.js`, `viewer3d.js` | Sets and Weapons pages from the item database, with Unique/Completionist counting and a 3D preview |
 | `hunting.js`, `hunt-view.js` | Hunting lists per zone (zone drops, rare mobs, drop rates) |
+| `camping.js`, `camping-view.js` | Camping page (Forever): the list of rares, who camps where, visited zones, recommendations, gold per kill, warnings, and "parked" / "on the way". Asks the helper for missing rare details and prices |
 | `craft-looks.js`, `crafting-view.js` | Crafting page: crafted upgrades and missing looks a crafter can make |
 | `storage.js`, `storage-view.js` | Storage roles, rules and the mail plan for the game |
 | `forget.js`, `reported.js` | Forgotten characters; items reported to ATT |
@@ -193,13 +204,18 @@ gains, the overall gain, `collectedKeys`, `keyLists` and a breakdown by kind.
 |-------|------|
 | `GET /api/files`, `GET /api/file/<flavor>` | Finds and serves every `GlobalAltHelper.lua` under the WoW folders (all accounts) |
 | `GET /api/item-display`, `/api/npc-map`, `/api/item-source` | Read-only Forever reference data from `data/*-forever.json` |
+| `POST /api/rare-lookup` | Takes the rares still missing details, most useful first, and looks them up on Wowhead one at a time, about 3 seconds apart. After refusals or repeated failures it stops for 15 minutes, then longer each time, up to 6 hours |
+| `GET /api/market-guess` | Suggests region and realm type from the game files; the player confirms them on the page |
+| `POST /api/auction-prices` | One price per rare drop and faction. Downloads AzerothAuctions' file at most once a day per auction house and keeps the drops from rares for 30 days in `data/auction-prices.json` ([ADR-009](adr/ADR-009-take-auction-prices-from-azerothauctions.md)) |
 | `GET /api/latest-release` | GitHub's latest release, for the update banner (cached, at most every 6 hours) |
 | `GET /api/character-media` | Blizzard character renders through the player's own API client (`data/blizzard-api.json`, cached in `data/media-cache.json`) |
-| `GET`/`PUT` `/api/plans`, `/api/crafts`, `/api/storage`, `/api/forgotten`, `/api/reported`, `/api/accuracy`, `/api/deleted-saves` | The dashboard's own stores: `talent-plans.json`, `craft-picks.json`, `storage-rules.json`, `forgotten-characters.json`, `reported-items.json`, `estimate-accuracy.json`, `deleted-saves.json` in `data/` |
+| `GET`/`PUT` `/api/plans`, `/api/crafts`, `/api/storage`, `/api/forgotten`, `/api/reported`, `/api/accuracy`, `/api/deleted-saves`, `/api/camping` | The dashboard's own stores: `talent-plans.json`, `craft-picks.json`, `storage-rules.json`, `forgotten-characters.json`, `reported-items.json`, `estimate-accuracy.json`, `deleted-saves.json`, `camping.json` in `data/` |
 | `POST /api/shutdown` | The toolbar's **Stop** button |
 
 Every store has the same pattern: the page keeps a copy in browser storage and PUTs the whole file to the helper, so
-the page still works when it's opened without the helper. `data/settings.json` can add WoW folders (`wowRoots`).
+the page still works when it's opened without the helper. A drop's price is the median of the last 14 days once 7 of them
+are saved, before that the site's 7-day average; a drop missing online takes the last price from the player's own
+Auctionator scans, whose file is only read. `data/settings.json` can add WoW folders (`wowRoots`).
 The helper ignores command-line flags it doesn't know and starts on its default port, so run it with an explicit
 `--port` when testing next to the player's own dashboard.
 <!-- ARCH:helper-storage:END -->
@@ -213,7 +229,7 @@ The helper ignores command-line flags it doesn't know and starts on its default 
 `GAH_SAVED` or the default WoW folder).
 
 - **JS** (`tests/js/test-*.js`): load the dashboard's pure modules in Node and check their outputs on small hand-built
-  data, e.g. `test-estimate.js`, `test-accuracy.js`, `test-missing.js`, `test-filter.js`, `test-account.js`. `tests/js/real-data.js`
+  data, e.g. `test-estimate.js`, `test-accuracy.js`, `test-missing.js`, `test-filter.js`, `test-account.js`, `test-camping.js`. `tests/js/real-data.js`
   loads the real file for the `--real` passes.
 - **Python** (`tests/py/test-*.py`): check the dashboard server (`web/serve.py`) with faked downloads and a temporary
   cache folder; `run-all.js` needs Python for these.
@@ -225,6 +241,8 @@ The helper ignores command-line flags it doesn't know and starts on its default 
   commands such as `/gah timings` and `/gah lookcheck`.
 - Not yet seen in game (2026-12-29): the Account view's History line from two real saves (tested with made-up data), and
   the history settings and account record on Forever.
+- Not yet seen in real use (2026-12-31): the switch to 14-day median prices, which needs prices from 7 different days, and
+  the addon with `Visited.lua` on Retail, where it should do nothing.
 <!-- ARCH:testing:END -->
 
 ---
@@ -249,6 +267,10 @@ The helper ignores command-line flags it doesn't know and starts on its default 
 | Item database, Sets and Weapons pages | `ItemScan.lua`; `sets.js`, `sets-view.js`, `weapons.js`, `weapons-view.js`, `viewer3d.js` | ADR-002, ADR-003 |
 | Saved file kept small enough for the game | `SaveGuard.lua`; `item-pack.js` | ADR-004 |
 | Hunting lists | `Kills.lua`, `ItemScan.lua`; `hunting.js`, `hunt-view.js` | — |
+| Camping page: Camping characters and spots | `camping.js`, `camping-view.js`, `hunt-view.js` (spawn map, `/way`), `serve.py` | — |
+| Recommended rares by level and visited zone | `Visited.lua`; `camping.js`, `camping-view.js` | ADR-010 |
+| Background lookup of rare details | `camping.js` (order), `camping-view.js`, `serve.py` | — |
+| Gold per kill from auction and vendor prices | `camping.js`, `camping-view.js`, `serve.py` | ADR-009 |
 | Talents planner | `GlobalAltHelper.lua` (talents); `talents.js`, `talents-view.js` | — |
 | Crafting and alt upgrades | `Crafting.lua`, `Upgrades.lua`; `craft-looks.js`, `crafting-view.js` | — |
 | Storage rules and mail checklist | `Inventory.lua`, `MailTasks.lua`; `storage.js`, `storage-view.js` | — |
@@ -272,4 +294,6 @@ The helper ignores command-line flags it doesn't know and starts on its default 
 | [ADR-006](adr/ADR-006-remember-owned-heirlooms-for-the-logout-scan.md) | Remember owned heirlooms and put them back in ATT's list at logout |
 | [ADR-007](adr/ADR-007-record-att-settings-on-every-history-save.md) | Record ATT's settings and the changed type counts on every History save |
 | [ADR-008](adr/ADR-008-one-account-record-for-atts-account-mode.md) | Save Account Mode logouts to one account record, apart from the characters |
+| [ADR-009](adr/ADR-009-take-auction-prices-from-azerothauctions.md) | Take auction prices from AzerothAuctions' published files, downloaded by the helper at most once a day per auction house |
+| [ADR-010](adr/ADR-010-save-visited-zones-read-during-play.md) | Save the visited zones, read from the game's map during play and only written at logout |
 <!-- ARCH:adr-index:END -->
