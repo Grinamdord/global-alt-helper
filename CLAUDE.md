@@ -9,13 +9,15 @@ Each rule came from incident reports in `docs/incidents/archive/` (numbers in br
    unverified until seen in game: frames and focus, events, protected or Blizzard UI calls, pasted text, and other
    addons' APIs (ATT, GearQuest). Report such work as "untested in game" with a concrete in-game check, such as a
    `/dump` or the exact click to try, and never report it as done from stub tests.
+   Before building on a game call this addon hasn't used yet, have the user run a one-line `/run` or `/dump` of it in
+   game, including a case where the answer should be empty or "no", and write the stubs from the real answers.
    When the check has more than one step, or the user and Claude take turns, give the whole sequence in order the first
    time: numbered parts, each marked "you" or "me", with what must be true before it starts (such as WoW fully closed),
    what to send back, and which part to do now. Before giving an expected number, check in the code that the line shown
    counts the same thing as the number's source; if that isn't certain, say what the number should roughly be and why it
    may differ. If the number comes from an older save, first work out from that save's own totals per expansion and
    ATT mode which ATT settings it was made with; a PRD's or note's description of the save isn't enough.
-   [004, 017, 019, 021, 023, 032, 039, 041, 042]
+   [004, 017, 019, 021, 023, 032, 039, 041, 042, 044]
 2. **New saved fields: check the dashboard's merge.** The served dashboard merges each saved file field by field
    (`web/merge.js`), so a new top-level field or record field can be dropped there. For any new saved field, check that
    merge and test through the served page, not only `buildModel` on a parsed file. [011, 026]
@@ -23,12 +25,15 @@ Each rule came from incident reports in `docs/incidents/archive/` (numbers in br
    synthetic fixtures (gold for level-1 characters, every class and race). Match the number the user actually compares
    in game (ATT's Mini List, their reference addon) and the wording of the request. Look things up (Forever's race
    list, Wowhead's Forever data, ATT's source) instead of assuming, and count from the local data before recommending
-   something. A saved number that looks wrong may be ATT counting with other settings: before calling it bad data or
+   something.
+   Before recommending an outside source or service (prices, data, an API), search for exactly what is needed, not
+   only the general topic, compare every fitting result, and name any that weren't checked.
+   A saved number that looks wrong may be ATT counting with other settings: before calling it bad data or
    building on it, look for the same total in other characters' and later saves, and ask the user whether ATT's
    settings changed. When rows are sorted into named groups or filters, list the real rows in each group, on both
    game tabs, and check that they are what a player would expect from the name; matching totals don't show this. If
    most rows land in an "Unknown" group, find out why before building on the split.
-   [001, 002, 005, 006, 007, 008, 012, 013, 014, 018, 022, 029, 031, 036, 037]
+   [001, 002, 005, 006, 007, 008, 012, 013, 014, 018, 022, 029, 031, 036, 037, 043]
 4. **Search before naming or re-implementing.** Before registering a slash command or global, grep ATT's source and
    the other installed addons for the name. Before writing a helper, check whether the addon already has one (for
    example `BagContainers()` in Inventory.lua). [003, 020]
