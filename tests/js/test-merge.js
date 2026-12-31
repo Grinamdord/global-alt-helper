@@ -19,7 +19,7 @@ const file = (path, sv, att) => ({ path, text: 'GlobalAltHelper = ' + lua(sv), a
 // WHAT: Two accounts sharing the character S (newer in the second file).
 const one = file('acc1', {
 	meta: { game: 1 }, config: { lastVersion: '0.5.9', newestSeen: '0.5.10' }, ignored: { 'I-R': 'I' }, awLog: { start: 1 }, attHeads: ['Quests'],
-	characters: { 'A-R': { name: 'A', lastUpdated: 10 }, 'S-R': { name: 'S', lastUpdated: 5 } },
+	characters: { 'A-R': { name: 'A', lastUpdated: 10 }, 'S-R': { name: 'S', lastUpdated: 5, visited: [1411] } },
 	history: { 'A-R': [{ ts: 1, p: 1 }], 'S-R': [{ ts: 2, p: 2 }, { ts: 3, p: 3 }] },
 	account: { record: { lastUpdated: 50, global: { progress: 1, total: 2 } }, history: [{ ts: 50, p: 1 }] },
 	crafters: { 'S-R': { name: 'S', professions: { 197: { scanned: 9, n: 'new' }, 171: { scanned: 1 } } } },
@@ -29,7 +29,7 @@ const one = file('acc1', {
 }, { guid: { name: 'Anna', ProfessionRanks: { 197: 75 } } });
 const two = file('acc2', {
 	meta: { game: 2 }, config: { lastVersion: '0.5.10', newestSeen: '0.5.2' }, ignored: { 'J-R': 'J' }, awLog: { start: 2 }, attHeads: ['Rares'],
-	characters: { 'S-R': { name: 'S', lastUpdated: 20 } },
+	characters: { 'S-R': { name: 'S', lastUpdated: 20, visited: [1429, 1426] } },
 	history: { 'S-R': [{ ts: 3, p: 3 }, { ts: 4, p: 4 }] },
 	account: { record: { lastUpdated: 60, global: { progress: 3, total: 4 } }, history: [{ ts: 60, p: 3 }] },
 	crafters: { 'S-R': { name: 'S', professions: { 197: { scanned: 2, n: 'old' }, 186: { scanned: 1 } } } },
@@ -39,6 +39,7 @@ const two = file('acc2', {
 });
 const m = mergeFiles([one, two]);
 eq('newest copy of a character, with its file and headings', [Object.keys(m.characters), m.characters['S-R'].lastUpdated, m.characters['S-R']._src, m.characters['S-R']._heads, m.characters['A-R']._heads], [['A-R', 'S-R'], 20, 'acc2', ['Rares'], ['Quests']]);
+eq('visited zones reach the page as a list, from the newest copy (issue #31)', m.characters['S-R'].visited, [1429, 1426]);
 eq('History joined, each save once', [Object.keys(m.history['S-R']), Object.keys(m.history['A-R'])], [['2', '3', '4'], ['1']]);
 eq('account record: the newest, with its own History only', [m.account.record.lastUpdated, m.account.record._src, m.account.record._heads, m.account.history.map(s => s.ts)], [60, 'acc2', ['Rares'], [60]]);
 eq('either file order gives the same account record', mergeFiles([two, one]).account.record.lastUpdated, 60);

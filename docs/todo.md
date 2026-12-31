@@ -78,6 +78,8 @@ Ideas picked for upcoming releases (2026-12-05). Each one: what it is, and what 
       list 0.6 s, plus 3.5 s for the file size check. The outside list stays as it is (user, 2026-12-29).
 - [x] Fix: the "Total" in `/gah timings` left out the time spent unpacking the item database at login (1.2 s on Retail).
       Checked in game on Retail (user, 2026-12-29): Total 1.7 s.
+- [ ] Log in and out on one Retail character with the visited-zones build (#31): no red errors, and no "Visited zones" line in
+      `/gah timings`. Not confirmed when #31 was closed.
 - [ ] Beta tester's crash (2026-12-19): AllTheThings was new to him. Ask him to log in with only ATT turned on.
       CurseForge description now warns players new to ATT (paste it at the next upload).
 - [x] Check in game: the faction banks (user, Forever, 2026-12-29: crafting tooltip and Alts list right on both sides).

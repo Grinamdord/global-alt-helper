@@ -257,12 +257,14 @@
 	// WHY:  PRD-004: a short list and one click. While levels are being looked up the list can still grow, so it says so
 	//       and leaves the reasons for when it is complete.
 	function recommendedHtml(ch) {
-		const { picks, reasons } = C.suggest(last, ch, infoOf, HV().itemSource);
+		const { picks, reasons, guessed } = C.suggest(last, ch, infoOf, HV().itemSource);
 		return picks.map(p => `<div class="cp-pickrow"><button class="cp-hit${ui.look === p.rare.key ? ' on' : ''}" data-cp-look="${esc(p.rare.key)}"><b>${esc(C.rareName(p.rare))}</b>` +
 			`<span>${p.value ? `<b class="cp-gold">${esc(perKill(p.value))}</b> · ` : ''}level ${p.level}${p.elite ? ' elite' : ''} · ${esc(C.rareZone(p.rare, last.zones))}${p.distance ? ' · ' + p.distance : ''}</span></button>` +
 			`<button data-cp-assign="${esc(p.rare.key)}" title="Assign to ${esc(ch.name)}">Assign</button></div>`).join('') +
 			(!picks.length && !busy ? '<p class="cp-hint"><b>No rare to recommend right now.</b></p>' : '') +
-			(busy ? '<p class="cp-hint">Looking up the levels of the rares there…</p>' : reasons.map(r => `<p class="cp-hint">${esc(r)}</p>`).join(''));
+			(busy ? '<p class="cp-hint">Looking up the levels of the rares there…</p>' : reasons.map(r => `<p class="cp-hint">${esc(r)}</p>`).join('')) +
+			// WHAT: Shown whatever the list's length. WHY: The visited zones are only worked out so far (issue #31).
+			(guessed ? '<p class="cp-hint" title="The current addon saves every zone a character has been to when it logs out">Log in once for more suggestions.</p>' : '');
 	}
 
 	// WHAT: The picker inside a character's card: the recommended rares or the search on the left, the rare looked at (with warnings) on the right.

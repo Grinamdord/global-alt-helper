@@ -1278,7 +1278,23 @@ local function PrintSaved(who, result, here, reason)
 		nZones, nInst, nProf, reason and (" (" .. reason .. ")") or ""))
 end
 
--- WHAT: Refreshes gold, location, XP, level and talents on the character's existing entry; nothing without an entry.
+-- WHAT: The visited zones to save (Visited.lua): the earlier list with this session's zones and the current one added.
+-- WHY:  Issue #31. Keeps the earlier list when that file isn't loaded yet (an update without a restart) or fails: an empty
+--       or failed read must never replace a saved list.
+local function VisitedList(earlier, currentZone)
+	if not ns.VisitedZones then return earlier end
+	local ok, list = pcall(ns.VisitedZones, earlier, currentZone)
+	return ok and list or earlier
+end
+
+-- WHAT: Brings the visited zones of an existing entry up to date, for the saves that don't replace the entry.
+-- WHY:  The entry's own zone rows stand in for the scan's. pcall: a zone that can't be worked out only loses that zone.
+local function RefreshVisited(entry, app)
+	local ok, here = pcall(ResolveCurrentZone, app or {}, entry.zones or {})
+	entry.visited = VisitedList(entry.visited, ok and here or nil)
+end
+
+-- WHAT: Refreshes gold, location, XP, level, talents and visited zones on the character's existing entry; nothing without an entry.
 -- WHY:  For saves that don't replace the entry (a failed scan, or an Account Mode logout), so the dashboard's gold total
 --       and rested XP stay current. ATT's numbers and lastUpdated are left alone: they belong to the last Solo scan.
 local function RefreshCharacterBasics(db, app)
@@ -1287,6 +1303,7 @@ local function RefreshCharacterBasics(db, app)
 	local okStats, stats = pcall(CollectStats, app)
 	if okStats and stats then entry.stats = stats end
 	entry.level = PlayerLevel()
+	RefreshVisited(entry, app)
 	-- WHAT: Talents too. WHY: Cheap, and the dashboard's "next talent" should follow levelling even without a scan.
 	RefreshTalents()
 	if sessionTalents then entry.talents = sessionTalents end
@@ -1363,6 +1380,9 @@ local function WriteCharacter(app, result, reason)
 		-- WHAT: Pointer to the zone row the character was in at scan time.
 		-- WHY:  Its numbers already live in `zones`; storing only the ID avoids duplicating data.
 		currentZone = currentMapID,
+		-- WHAT: Every zone this character has been to, as map numbers. WHY: Camping suggestions (issue #31); the new entry
+		--       replaces the old one, so the earlier list is carried over here.
+		visited = VisitedList(db.characters[key] and db.characters[key].visited, currentMapID),
 		zones = result.zones,
 		instances = result.instances,
 		professions = result.professions,
@@ -1489,6 +1509,8 @@ local function ScanOnLogout()
 		if hiddenEntry then
 			local okStats, stats = pcall(CollectStats, app)
 			if okStats and stats then hiddenEntry.stats = stats end
+			-- WHAT: Visited zones too. WHY: Cheap, and complete at once if the character is un-ignored.
+			RefreshVisited(hiddenEntry, app)
 		end
 		return
 	end
@@ -2007,7 +2029,7 @@ local ADDON_VERSION = "0.6.0"
 -- WHY:  A file added by an update loads only after a full client restart, not /reload. A file on this list that
 --       didn't mark itself = the update is only half loaded, so the window says to restart. Works for any future
 --       release without a per-release "restart needed" flag. Keep in step with the .toc (build-release.ps1 checks).
-local ADDON_FILES = { "GlobalAltHelper.lua", "Inventory.lua", "Crafting.lua", "Upgrades.lua", "ItemCatalog.lua", "ItemScan.lua", "MailTasks.lua", "Kills.lua", "MissingList.lua", "VersionCheck.lua", "AltMap.lua", "SaveGuard.lua" }
+local ADDON_FILES = { "GlobalAltHelper.lua", "Inventory.lua", "Crafting.lua", "Upgrades.lua", "ItemCatalog.lua", "ItemScan.lua", "MailTasks.lua", "Kills.lua", "MissingList.lua", "VersionCheck.lua", "Visited.lua", "AltMap.lua", "SaveGuard.lua" }
 ns.loadedFiles = ns.loadedFiles or {}
 ns.loadedFiles["GlobalAltHelper.lua"] = true
 
@@ -2352,6 +2374,11 @@ local function ShowTimings()
 	Print("  Startup: " .. ms(p.addonLoadedMs) .. " loaded, " .. ms(p.loginMs) .. " login, " .. ms(p.worldMs) .. " entering the world" ..
 		(p.unpackMs and (", " .. ms(p.unpackMs) .. " unpacking the item database") or "") .. ".")
 	Print("  Total: " .. ms(total) .. ".")
+	-- WHAT: The visited-zones read (Visited.lua); no line before it has finished.
+	-- WHY:  Issue #31. It runs a few seconds after the loading screen, so it isn't part of the total above.
+	if p.visitedMs then
+		Print("  Visited zones, read after the loading screen: " .. ms(p.visitedMs) .. " for " .. (p.visitedMaps or 0) .. " maps.")
+	end
 	local saved = InitDB().perf
 	if saved and saved.logoutMs then
 		Print("  Last logout save: " .. ms(saved.logoutMs) .. " (+ " .. ms(saved.itemRefreshMs) .. " item refresh)" ..

@@ -107,9 +107,18 @@ eq('visited: no lists at all, or no path on them, says nothing', [visited(who('O
 eq('visited: another faction\'s list does not count', visited(me, [me, who('H', 1, 1413, everyPath, { faction: 'Horde' })]), [1429]);
 const oldAtt = who('Me', 12, 1429, { 1437: [7] }); oldAtt.raw.attVersion = '5.5.9';
 eq('visited: a list from a newer ATT does not count, one from an older ATT does', [visited(oldAtt, [newbie]), visited(me, [Object.assign({}, newbie, { raw: Object.assign({}, newbie.raw, { attVersion: '5.5.9' }) })])], [[1429], [1426, 1429]]);
+// WHAT: The addon's saved list (issue #31): used instead of the guess, with the logout zone added; starting valleys and
+//       cities count as their whole zone. An empty list is no list.
+const saw = (list, now) => who('Me', 12, now || 1429, { 1437: [7], 1440: [28] }, { raw: Object.assign({}, me.raw, { visited: list }) });
+eq('saved list: replaces the flight-path guess, logout zone included', visited(saw([1437, 1440]), [newbie]), [1429, 1437, 1440]);
+eq('saved list: a city counts as its whole zone', visited(saw([1455]), [newbie]), [1426, 1429]);
+eq('saved list: an empty one falls back to the guess', visited(saw([]), [newbie]), [1426, 1429]);
+eq('saved list: unlocks its zones by hand too', [me, saw([1440])].map(c => C.warnings(w2([c, newbie]), c, { npc: 6 }, '').length), [1, 0]);
 const sug = (c, chars, data) => C.suggest(w2(chars || [c, newbie], data), c, infoOf);
 const line = s => s.picks.map(p => `${p.rare.name} ${p.level}${p.elite ? 'E' : ''} ${p.distance}`);
 eq('level 12: 2 below for rares (range: highest level), 4 for elites; only visited zones; unknown level left out', line(sug(me)), ['Ten 10 already in this zone', 'Elite Eight 8E same continent']);
+eq('saved list: more suggestions, and no longer called a guess', [sug(saw([1426, 1440])).picks.map(p => p.rare.name), sug(saw([1440])).guessed, sug(me).guessed, sug(saw([])).guessed], [['Ten', 'Elite Eight', 'Far'], false, true, true]);
+eq('saved list: enemy home stays out', sug(saw([1413])).picks.map(p => p.rare.name), ['Ten']);
 const at = l => sug(Object.assign({}, me, { level: l })).picks.map(p => p.rare.name);
 eq('one level more adds exactly the next ones, highest first', at(13), ['Eleven', 'Ten', 'Elite Nine', 'Elite Eight']);
 eq('one level less', at(11), []);

@@ -174,15 +174,24 @@
 		return out;
 	}
 
-	// WHAT: The whole zones a character is known to have been in: where it logged out, and where it knows a flight path.
-	// WHY:  The game's saves have no list of visited zones yet (issue #31). A path counts as known when it's missing from
-	//       this character's list but on that of another of its faction. Two cases say nothing: a character without any
+	// WHAT: The visited zones the addon saved for a character (Visited.lua), or null: an older save has none.
+	const savedZones = ch => (ch.raw && Array.isArray(ch.raw.visited) && ch.raw.visited.length ? ch.raw.visited : null);
+
+	// WHAT: The whole zones a character is known to have been in: the saved list with its logout zone; without a list,
+	//       where it logged out and where it knows a flight path.
+	// WHY:  The saved list (issue #31) comes from the game's own map, so nothing has to be guessed. Without it, a path
+	//       counts as known when it's missing from this character's list but on that of another of its faction. Two cases say nothing: a character without any
 	//       path on its lists (an old save, or paths filtered out in ATT), and a list made with a newer ATT, which can
 	//       hold paths this character's ATT didn't know.
 	function visitedZones(ch, chars, zones) {
 		const out = new Set();
 		const here = wholeZone(logoutMap(ch, zones), zones);
 		if (here) out.add(here);
+		const saved = savedZones(ch);
+		if (saved) {
+			for (const id of saved) out.add(wholeZone(id, zones));
+			return out;
+		}
 		const mine = missingPaths(ch.raw || {});
 		if (!mine.size) return out;
 		const version = ch.raw.attVersion;
@@ -222,7 +231,8 @@
 	// WHAT: "A", "A and B", "A, B and C".
 	const andList = names => (names.length < 2 ? names.join('') : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1]);
 
-	// WHAT: Up to five spots for a character, most gold per kill first: { picks: [{ rare, level, elite, distance, value }], reasons }.
+	// WHAT: Up to five spots for a character, most gold per kill first: { picks: [{ rare, level, elite, distance, value }], reasons, guessed }.
+	//       `guessed` = no saved list of visited zones, so logging in with the current addon can bring more.
 	//       `infoOf(npc)` gives Wowhead's level line, `sourceOf(item)` its answer for a drop; value = spotValue(), null without prices. `reasons` says why there are fewer than five, as sentences.
 	// WHY:  PRD-004 stories 7 to 17. Without prices, or between equal values, the highest level goes first. A rare whose
 	//       value can't be worked out goes last: it may be good, but nothing says so. The distance is only a label.
@@ -238,7 +248,7 @@
 			else needed.push(levelNeeded(l, margins));
 		}
 		const picks = easy.sort((a, b) => worth(b) - worth(a) || b.level - a.level || rareName(a.rare).localeCompare(rareName(b.rare))).slice(0, SUGGEST_MAX);
-		return { picks, reasons: picks.length < SUGGEST_MAX ? reasonsFor(ctx, ch, { visited, taken, unknown, needed, none: !picks.length }) : [] };
+		return { picks, reasons: picks.length < SUGGEST_MAX ? reasonsFor(ctx, ch, { visited, taken, unknown, needed, none: !picks.length }) : [], guessed: !savedZones(ch) };
 	}
 	// WHAT: The sentences behind a short or empty list. WHY: PRD-004 story 16: the player should know what to do about it.
 	function reasonsFor(ctx, ch, { visited, taken, unknown, needed, none }) {
