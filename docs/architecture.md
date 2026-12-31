@@ -146,7 +146,7 @@ files render HTML strings, and `app.js` wires them up.
 | `accuracy.js` | Keeps each estimate as a pending check and compares it with the alt's next real scan |
 | `app.js` | Loading and merging saved files, tabs per flavour, Filter bar with the Solo \| Account switch, Table rendering, hover cards, toolbar, polling |
 | `missing-view.js` | "What's still missing" side panel; hides things collected since the save for estimated rows, and unticked Thing types |
-| `history.js` | History chart (real snapshots only), with a line per character for each ATT mode and set of expansion filters, a card per save with **Delete this save**, and the hover card's trend line |
+| `history.js` | History chart (real snapshots only), one line per character for the ATT setting picked (mode and expansion filters; saves without recorded settings are matched by their total in `model.js`, [ADR-011](adr/ADR-011-match-old-history-saves-to-a-setting-by-total.md)), a card per save with **Delete this save**, and the hover card's trend line |
 | `talents.js`, `talents-view.js` | Talent plans, next talent, build editor |
 | `sets.js`, `sets-view.js`, `weapons.js`, `weapons-view.js`, `viewer3d.js` | Sets and Weapons pages from the item database, with Unique/Completionist counting and a 3D preview |
 | `hunting.js`, `hunt-view.js` | Hunting lists per zone (zone drops, rare mobs, drop rates) |
@@ -262,7 +262,7 @@ The helper ignores command-line flags it doesn't know and starts on its default 
 | Counts per Thing type | `MissingList.lua` (`TypeCounts`); `thing-types.js`, `filter.js` | ADR-005 |
 | Account record and Solo \| Account switch | `GlobalAltHelper.lua` (`WriteAccount`); `model.js`, `app.js` | ADR-008 |
 | Owned heirlooms kept in quit saves | `GlobalAltHelper.lua` (`heirlooms`), `MissingList.lua` (`MissingReset`) | ADR-006 |
-| History chart (a line per ATT setting) and trend line | `GlobalAltHelper.lua` (`history`); `history.js`, `model.js` | ADR-007 |
+| History chart (with an ATT setting picker) and trend line | `GlobalAltHelper.lua` (`history`); `history.js`, `model.js` | ADR-007, ADR-011 |
 | Delete History saves, with Undo | `deleted-saves.js`, `history.js`, `serve.py` | — |
 | Item database, Sets and Weapons pages | `ItemScan.lua`; `sets.js`, `sets-view.js`, `weapons.js`, `weapons-view.js`, `viewer3d.js` | ADR-002, ADR-003 |
 | Saved file kept small enough for the game | `SaveGuard.lua`; `item-pack.js` | ADR-004 |
@@ -296,4 +296,5 @@ The helper ignores command-line flags it doesn't know and starts on its default 
 | [ADR-008](adr/ADR-008-one-account-record-for-atts-account-mode.md) | Save Account Mode logouts to one account record, apart from the characters |
 | [ADR-009](adr/ADR-009-take-auction-prices-from-azerothauctions.md) | Take auction prices from AzerothAuctions' published files, downloaded by the helper at most once a day per auction house |
 | [ADR-010](adr/ADR-010-save-visited-zones-read-during-play.md) | Save the visited zones, read from the game's map during play and only written at logout |
+| [ADR-011](adr/ADR-011-match-old-history-saves-to-a-setting-by-total.md) | Match History saves without recorded ATT settings to a setting by their total, and show one setting at a time |
 <!-- ARCH:adr-index:END -->

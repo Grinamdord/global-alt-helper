@@ -148,13 +148,17 @@
 	};
 
 	// WHAT: The ATT settings a save was made with: { mode, exp, key } or null when the save doesn't say. mode = ATT's
-	//       mode label without colour codes, exp = "Midnight only", "all but Legion", "all expansions"..., key = equal for
-	//       saves that may share a line.
+	//       mode label without colour codes and with "Solo" for the character's class (`className`), exp = "Midnight only",
+	//       "all but Legion", "all expansions"..., key = equal for saves that may share a line.
 	// WHY:  Issue #18: numbers counted with other settings must never be joined. The key leaves digits out: with ATT's
 	//       level filter on, the label starts with the character's level, and every level-up would start a new line.
-	function settingsOf(save) {
+	//       ATT writes a Solo mode as the class ("Priest Unique Mode"); without it, one setting is the same for every
+	//       character, which the History page's setting picker needs.
+	function settingsOf(save, className) {
 		if (typeof save.m !== 'string' && typeof save.x !== 'string') return null;
-		const mode = (save.m || '').replace(/\|c[0-9a-f]{8}|\|r/gi, '').trim();
+		const label = (save.m || '').replace(/\|c[0-9a-f]{8}|\|r/gi, '').trim();
+		// WHAT: () => 'Solo' and only when there is a class. WHY: replace('') would put "Solo" in front of the account's label.
+		const mode = className ? label.replace(className, () => 'Solo') : label;
 		const all = Object.keys(EXPANSION_FILTERS);
 		const on = typeof save.x !== 'string' ? null : save.x === 'all' ? all : all.filter(k => save.x.split(',').includes(k));
 		const off = on && all.filter(k => !on.includes(k));
@@ -169,7 +173,7 @@
 	// WHY:  The addon appends a snapshot at every save (GlobalAltHelper.lua RecordHistory).
 	//       `ts` is the save time; very early test files had only `d` (a local date), read as local midnight. A parse of
 	//       an empty Lua table may come back as [] or {}, so accept both and drop malformed entries.
-	function historyOf(list) {
+	function historyOf(list, className) {
 		const arr = Array.isArray(list) ? list : Object.values(list || {});
 		return arr
 			.filter(s => s && typeof s.t === 'number' && (typeof s.ts === 'number' || typeof s.d === 'string'))
@@ -188,22 +192,57 @@
 				// WHAT: The counts per type saved with it (`k`: all of them on the first such save, the changed ones after),
 				//       and the ATT settings it was made with. WHY: Issue #18: the type filter and the separate lines.
 				if (s.k) point.counts = s.k;
-				const settings = settingsOf(s);
+				const settings = settingsOf(s, className);
 				if (settings) point.settings = settings;
 				return point;
 			})
 			.sort((a, b) => a.t - b.t);
 	}
 
-	// WHAT: A save's settings key, null when it recorded none (saved before issue #18).
+	// WHAT: The most two totals may differ, as a share of the larger, to count as made with the same ATT settings.
+	// WHY:  On the player's saves ATT's updates moved a total by up to 7% between two saves, while another expansion filter or
+	//       Account Mode changed it by 17% or more (checked on 2026-12-31).
+	const SAME_TOTAL = 0.1;
+
+	// WHAT: Gives saves that recorded no settings (made before version 0.6) the settings their total matches, marked
+	//       `guessed`. Per character from the newest save back: first its own settings, by the total each had on the next
+	//       later save; else the settings recorded on any character. A save that matches none stays without.
+	// WHY:  User, 2026-12-31: the "older saves" lines split almost every character for no reason. ATT's total says which
+	//       filters were on: 82,005 with every expansion, 14,717 with one. Stepping back from save to save follows the slow
+	//       growth from ATT's updates, which over a month can add up to more than SAME_TOTAL.
+	function guessSettings(chars) {
+		const recorded = chars.flatMap(ch => ch.history).filter(pt => pt.settings).map(pt => ({ settings: pt.settings, total: pt.total }));
+		if (!recorded.length) return;
+		const apart = (a, b) => Math.abs(a - b) / Math.max(a, b, 1);
+		// WHAT: The candidate with the nearest total, or null when even that one is too far off.
+		const nearest = (list, total) => {
+			let best = null;
+			for (const c of list) if (apart(c.total, total) <= SAME_TOTAL && (!best || apart(c.total, total) < apart(best.total, total))) best = c;
+			return best;
+		};
+		for (const ch of chars) {
+			// WHAT: This character's settings: key → { settings, total on the save last looked at }.
+			const own = new Map();
+			for (const pt of [...ch.history].reverse()) {
+				if (!pt.settings) {
+					const match = nearest(own.values(), pt.total) || nearest(recorded, pt.total);
+					if (match) pt.settings = Object.assign({}, match.settings, { guessed: true });
+				}
+				if (pt.settings) own.set(pt.settings.key, { settings: pt.settings, total: pt.total });
+			}
+		}
+	}
+
+	// WHAT: A save's settings key, null when they are unknown: none recorded and none that match (guessSettings).
 	const settingsKey = pt => (pt.settings ? pt.settings.key : null);
 
-	// WHAT: The saves the hover card compares: those with the newest save's settings, plus those that recorded none.
-	// WHY:  User, 2026-12-29: progress keeps counting across the older saves, but two saves known to have different
-	//       settings are never mixed (14,700 against 81,000 things is no progress).
+	// WHAT: The saves the hover card compares: those with the newest save's settings.
+	// WHY:  Progress keeps counting across saves from before the settings were recorded (user, 2026-12-29), because
+	//       guessSettings gives those their settings. Different settings are never mixed (14,700 against 81,000 things is no
+	//       progress), and a save that matched nothing was counted differently too.
 	const comparable = hist => {
 		const key = hist.length ? settingsKey(hist[hist.length - 1]) : null;
-		return hist.filter(pt => settingsKey(pt) === key || settingsKey(pt) === null);
+		return hist.filter(pt => settingsKey(pt) === key);
 	};
 
 	// WHAT: Collected-item gains: last session (since the previous snapshot), last 7 / 30 days, since tracking began.
@@ -431,6 +470,7 @@
 		const ch = Object.assign(makeCharacter(ACCOUNT.key, data.accountView),
 			{ account: true, name: ACCOUNT.name, color: ACCOUNT.color, className: '', race: ACCOUNT.name, raceName: ACCOUNT.name, attRanks: null, stale: null, estimate: null });
 		ch.history = historyOf((data.history || {})[ch.key]);
+		guessSettings([ch]);
 		ch.trend = trendOf(ch.history);
 		return { chars: [ch], groups: [{ faction: ch.faction, race: ch.race, raceName: ch.raceName, chars: [ch] }] };
 	}
@@ -457,7 +497,10 @@
 		chars.forEach(ch => { ch.attRanks = attRanks[String(ch.name).toLowerCase()] || null; });
 		// WHAT: Attach each character's daily progress history and the derived deltas (hover card + trend line).
 		const history = data.history || {};
-		chars.forEach(ch => { ch.history = historyOf(history[ch.key]); ch.trend = trendOf(ch.history); });
+		chars.forEach(ch => { ch.history = historyOf(history[ch.key], ch.className); });
+		// WHAT: Once every character's saves are read, and before the deltas. WHY: It compares characters with each other.
+		guessSettings(chars);
+		chars.forEach(ch => { ch.trend = trendOf(ch.history); });
 		// WHAT: Logs per source file; a file picked directly (no server) has its log at the top level and no _src.
 		const awLogs = Object.assign({}, data.awLogs || {});
 		if (data.awLog) awLogs[''] = data.awLog;

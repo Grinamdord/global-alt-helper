@@ -42,8 +42,8 @@ in, the dashboard checks the estimate against the real numbers and shows the tra
 noting when ATT was updated in between.
 
 **More views.**
-- **History:** a chart of every character's progress over time. Saves made with different ATT settings get separate, named
-  lines. Clicking a save shows its numbers and can delete it from the dashboard, with Undo; the game's file isn't touched.
+- **History:** a chart of every character's progress over time. Saves made with different ATT settings are never
+  joined; a switch above the chart chooses which setting to show for everyone. Clicking a save shows its numbers and can delete it from the dashboard, with Undo; the game's file isn't touched.
 - **Talents (Forever):** a levelling planner with draft builds per spec, the next talent to take and a build editor.
 - **Sets and Weapons:** every item set and weapon look with how much of it the account has, counted the way ATT is
   set up (per look or per item), with a 3D preview.

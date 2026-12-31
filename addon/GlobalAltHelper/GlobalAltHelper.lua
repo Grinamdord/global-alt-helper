@@ -2039,6 +2039,7 @@ local CHANGES = {
 		"Needs a full game restart (new file), and the new dashboard: /gah dashboard shows the download link. On WoW: Forever, then log in and out once per character, so the Camping page knows which zones each one has visited.",
 		"Dashboard (WoW: Forever): a Camping page for parking alts at rares that drop something worth selling. Add a character and it recommends up to five rares it can kill easily in zones it has visited, ordered by average gold per kill, or pick any rare yourself. Each card shows the rare's drops, spawn map and a /way line.",
 		"Camping prices come from AzerothAuctions once you choose your region and realm type on the page. Your own Auctionator scans fill in drops it doesn't list.",
+		"Dashboard: History shows one line per character again. If you've saved with different ATT settings, a switch above the chart chooses which ones to show for everyone. Saves from before 0.6 join the setting their total matches, instead of a separate \"older saves\" line.",
 		"Hunting lists: the /way line and its Copy button are above the spawn map, the drop odds are easier to read, and Wowhead's drop chances are refreshed weekly instead of monthly.",
 		"Fix: /gah forget left out a space in its message about the ignore list.",
 	} },

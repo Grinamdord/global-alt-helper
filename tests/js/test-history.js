@@ -46,52 +46,68 @@ eq('title: only types unticked', title(), 'Items collected (total of ticked type
 delete model.filter;
 
 // ------------------------------------------------------------------------------------------------
-// Issue #18: one line per ATT setting
+// One ATT setting at a time (issue #18; the picker and matching old saves by their total: user, 2026-12-31)
 // ------------------------------------------------------------------------------------------------
 const M = require('../../web/model.js');
 const DAY = 86400;
 // WHAT: Saved history entries as the addon writes them: day n, p of t, mode, expansions.
 const save = (n, p, t, m, x) => Object.assign({ ts: n * DAY, p, t }, m === undefined ? {} : { m, x });
-const modelOf = (list, extra) => M.buildModel({ characters: { 'Grin-R': Object.assign({ name: 'Grin', class: 'Mage', classFile: 'MAGE', race: 'Human', faction: 'Alliance', global: { progress: 1, total: 2 } }, extra) }, history: { 'Grin-R': list } });
-const names = m => H._t.linesOf(m.chars[0]).map(l => l.name + ': ' + l.points.map(p => p.progress).join(','));
-const SOLO = 'Solo |cff3fc7ebMage|r Unique Mode', ACC = '|cff00CCFFAccount|r Unique Mode';
-eq('lines: no settings recorded = one plain line', names(modelOf([save(1, 1, 9), save(2, 2, 9)])), ['Grin: 1,2']);
-eq('lines: one setting = one plain line', names(modelOf([save(1, 1, 9, SOLO, 'all'), save(2, 2, 9, SOLO, 'all')])), ['Grin: 1,2']);
-const mixed = modelOf([save(1, 10, 900), save(2, 20, 900, SOLO, 'all'), save(3, 5, 90, SOLO, 'MID'), save(4, 30, 900, SOLO, 'all'), save(5, 6, 90, SOLO, 'MID,TLT')]);
-eq('lines: split by expansions, older saves apart, newest first', names(mixed), ['Grin · Midnight only: 5,6', 'Grin · all expansions: 20,30', 'Grin · older saves: 10']);
-eq('lines: same expansions, named by mode', names(modelOf([save(1, 1, 9, SOLO, 'all'), save(2, 2, 9, ACC, 'all'), save(3, 3, 9, ACC, 'MID'), save(4, 4, 9, SOLO, 'MID')])),
-	['Grin · Solo Mage Unique Mode, Midnight only: 4', 'Grin · Account Unique Mode, Midnight only: 3', 'Grin · Account Unique Mode: 2', 'Grin · Solo Mage Unique Mode: 1']);
-eq('lines: a level-up starts no new line', names(modelOf([save(1, 1, 9, 'Level 9 ' + SOLO, 'all'), save(2, 2, 9, 'Level 10 ' + SOLO, 'all')])), ['Grin: 1,2']);
-const expOf = x => modelOf([save(1, 1, 9, SOLO, x)]).chars[0].history[0].settings.exp;
+// WHAT: A model of several characters: { name: [class, saves] }.
+const modelOfAll = all => M.buildModel({
+	characters: Object.fromEntries(Object.entries(all).map(([name, [cls]]) => [name + '-R', { name, class: cls, classFile: cls.toUpperCase(), race: 'Human', faction: 'Alliance', global: { progress: 1, total: 2 } }])),
+	history: Object.fromEntries(Object.entries(all).map(([name, [, list]]) => [name + '-R', list])) });
+const modelOf = list => modelOfAll({ Grin: ['Mage', list] });
+const labels = m => H._t.settingsList(m).map(s => s.label);
+// WHAT: The lines drawn on the n-th setting of the picker: "name: collected,...".
+const shownOn = (m, n) => H._t.buildSeries(m, { range: 'all', measure: 'count', hidden: new Set(), setting: H._t.settingsList(m)[n].id }).series
+	.map(s => s.name + ': ' + s.points.map(p => p.progress).join(','));
+// WHAT: ATT's own labels: a Solo mode is written as the class. WHY: Read from ATT's GetModeString and the real saves.
+const MAGE = '|cff3fc7ebMage|r Unique Mode', PRIEST = '|cffffffffPriest|r Unique Mode', ACC = '|cff00CCFFAccount|r Unique Mode';
+const hasPicker = m => H.html(m, 't', 900).includes('data-hist-setting');
+
+const plain = modelOf([save(1, 1, 9), save(2, 2, 9)]);
+eq('no settings recorded: one line, no picker', [labels(plain), shownOn(plain, 0), hasPicker(plain)], [['Unknown'], ['Grin: 1,2'], false]);
+const joined = modelOf([save(1, 1, 900), save(2, 2, 960), save(3, 3, 1040), save(4, 4, 1040, MAGE, 'all')]);
+eq('old saves join by total, step by step past 10%', [labels(joined), shownOn(joined, 0), hasPicker(joined)], [['All expansions'], ['Grin: 1,2,3,4'], false]);
+eq('a joined save is marked as a guess, a recorded one is not', joined.chars[0].history.map(p => !!p.settings.guessed), [true, true, true, false]);
+const two = modelOfAll({ Grin: ['Mage', [save(1, 1, 900, MAGE, 'all')]], Pia: ['Priest', [save(1, 2, 800, PRIEST, 'all')]] });
+eq('two classes share one Solo setting', [labels(two), shownOn(two, 0)], [['All expansions'], ['Grin: 1', 'Pia: 2']]);
+
+const mixed = modelOf([save(1, 10, 900), save(2, 20, 900, MAGE, 'all'), save(3, 5, 90, MAGE, 'MID'), save(4, 30, 900, MAGE, 'all'), save(5, 4, 300), save(6, 6, 90, MAGE, 'MID,TLT')]);
+eq('picker: all expansions first, unknown last', labels(mixed), ['All expansions', 'Midnight only', 'Unknown']);
+eq('each setting shows its own saves under the plain name', [0, 1, 2].map(n => shownOn(mixed, n)), [['Grin: 10,20,30'], ['Grin: 5,6'], ['Grin: 4']]);
+eq('same expansions: named by mode', labels(modelOf([save(1, 1, 9, MAGE, 'all'), save(2, 2, 99, ACC, 'all')])), ['Account Unique Mode, all expansions', 'Solo Unique Mode, all expansions']);
+// WHAT: A save matching none of its own character's settings takes another character's. WHY: Three Retail characters' odd
+//       saves have the total of the one save that did record its filter.
+const other = modelOfAll({ Grin: ['Mage', [save(1, 1, 90, MAGE, 'Wrath'), save(2, 2, 900, MAGE, 'all')]], Pia: ['Priest', [save(1, 3, 91), save(2, 4, 905, PRIEST, 'all')]] });
+eq('matched with another character', [labels(other), shownOn(other, 0), shownOn(other, 1)], [['All expansions', 'Wrath of the Lich King only'], ['Grin: 2', 'Pia: 4'], ['Grin: 1', 'Pia: 3']]);
+const most = modelOfAll({ Grin: ['Mage', [save(9, 1, 90, MAGE, 'MID')]], Pia: ['Priest', [save(1, 3, 900, PRIEST, 'all')]], Quin: ['Priest', [save(1, 3, 900, PRIEST, 'all')]] });
+eq('default: what most characters have, not the newest', [labels(most), shownOn(most, 0)], [['All expansions', 'Midnight only'], ['Pia: 3', 'Quin: 3']]);
+eq('a level-up is no new setting', labels(modelOf([save(1, 1, 9, 'Level 9 ' + MAGE, 'all'), save(2, 2, 9, 'Level 10 ' + MAGE, 'all')])), ['All expansions']);
+const expOf = x => modelOf([save(1, 1, 9, MAGE, x)]).chars[0].history[0].settings.exp;
 eq('expansion names', ['all', '', 'Classic,MID', 'Classic,TBC,Wrath,Cata,MoP,WoD,BfA,SL,DF,TWW,MID', 'Classic,TBC,Wrath,Cata'].map(expOf),
 	['all expansions', 'no expansions', 'Classic, Midnight only', 'all but Legion', 'Classic, TBC, Wrath, Cata']);
-// WHAT: The hover card's progress: older saves count, saves with a known other setting don't (user, 2026-12-29).
-eq('trend across the break', [modelOf([save(1, 10, 900), save(2, 20, 900, SOLO, 'all')]).chars[0].trend.all.gain, mixed.chars[0].trend.hist.map(p => p.progress)], [10, [10, 5, 6]]);
+// WHAT: The hover card's progress counts matching old saves (user, 2026-12-29) and nothing counted another way.
+eq('hover card progress', [joined.chars[0].trend.all.gain, mixed.chars[0].trend.hist.map(p => p.progress)], [3, [5, 6]]);
 
 store['attsum.hist.t'] = '{"measure":"count"}';
-const drawn = () => (H.html(mixed, 't', 900).match(/<circle class="end"/g) || []).length;
-eq('chart: three lines, two of them drawn with a line', [drawn(), H.html(mixed, 't', 900).match(/<polyline/g).length], [3, 2]);
-// WHAT: A click on the n-th legend entry, with the attributes the page gave it.
-const chipClick = n => {
-	const tag = [...H.html(mixed, 't', 900).matchAll(/<a class="chip[^>]*>/g)][n][0].replace(/&quot;/g, '"');
-	const at = (name, end) => (tag.match(new RegExp(`data-hist-${name}="(.*?)"${end}`)) || [])[1];
-	click({ histToggle: at('toggle', ' data-'), histChar: at('char', ' data-'), histLines: at('lines', ' title') });
-};
-chipClick(0);
-eq('legend: one line hidden', drawn(), 2);
-click({ histHide: '["Grin-R"]' });
-eq('legend: hiding the character hides every line', drawn(), 0);
-chipClick(1);
-eq('legend: one line shown alone', drawn(), 1);
-store['attsum.hist.t'] = '{"measure":"count","hidden":["Grin-R"]}';
-eq('legend: a character hidden before stays hidden with new lines', drawn(), 0);
+const chart = () => H.html(mixed, 't', 900);
+const drawn = () => (chart().match(/<circle class="end"/g) || []).length;
+eq('one line per character', [drawn(), chart().match(/<polyline/g).length, hasPicker(mixed)], [1, 1, true]);
+const picked = () => chart().match(/data-hist-setting="[^"]*" class="on"[^>]*>([^<]*)</)[1];
+const before2 = picked();
+eq('picking a setting is handled', click({ histSetting: H._t.settingsList(mixed)[1].id }), true);
+eq('the pick is shown and survives other clicks', [before2, picked(), (click({ histRange: '30' }), picked())], ['All expansions', 'Midnight only', 'Midnight only']);
+store['attsum.hist.t'] = '{"measure":"count","setting":"gone"}';
+eq('a pick no save has any more: the default', picked(), 'All expansions');
+click({ histToggle: 'Grin-R' });
+eq('hidden on one setting is hidden on all', [drawn(), (click({ histSetting: 'unknown' }), drawn())], [0, 0]);
+store['attsum.hist.t'] = '{"measure":"count"}';
 
-// WHAT: The tooltip lists only the line in use at that moment; so does the range's left edge.
-const lines3 = H._t.buildSeries(mixed, { range: 'all', measure: 'count', hidden: new Set() }).series;
-const shown = n => lines3.map(s => H._t.valueAt(s, n * DAY * 1000)).filter(Boolean).map(p => p.v);
-eq('tooltip: the line in use', [1, 2, 3, 4, 5].map(shown), [[10], [20], [5], [30], [6]]);
-const ranged = H._t.buildSeries(mixed, { range: '1', measure: 'count', hidden: new Set() }).series;
-eq('range: only the line in use before it is carried in', ranged.map(s => s.pts.map(p => p.v)), [[5, 6], [30], []]);
+const opts = (range, n) => ({ range, measure: 'count', hidden: new Set(), setting: H._t.settingsList(mixed)[n].id });
+const line = H._t.buildSeries(mixed, opts('all', 0)).series[0];
+eq('tooltip: the newest value by then', [0, 1, 2, 3, 4, 5].map(n => { const p = H._t.valueAt(line, n * DAY * 1000); return p && p.v; }), [null, 10, 20, 20, 30, 30]);
+eq('range: ends at the setting\'s own last save, value before it carried in', H._t.buildSeries(mixed, opts('1', 0)).series[0].pts.map(p => [p.v, !!p.carried]), [[20, true], [30, false]]);
 const typed = modelOf([save(1, 1, 9)]);
 typed.filter = { byTypes: true };
 typed.chars[0].history = [];

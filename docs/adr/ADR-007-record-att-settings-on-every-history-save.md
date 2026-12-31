@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted
+Accepted. How the dashboard draws the lines was changed by
+[ADR-011](ADR-011-match-old-history-saves-to-a-setting-by-total.md); what the addon saves is unchanged.
 
 ## Context
 

@@ -17,7 +17,7 @@ AllTheThings shows the character you're logged in on. Global Alt Helper saves ea
 - **Solo or whole account.** Switch between one column per character and one column for your whole WoW account. Log out once with AllTheThings in Account Mode to fill it; your characters' own numbers stay as they are.
 - **What's still missing, like ATT's list.** Click any character's box (a zone, dungeon, raid or profession) to see everything ATT still counts as missing there, under ATT's own headings (Quests, Zone Drop, Rare mobs, Recipes...), with a search box. The list always matches the box's numbers.
 - **Estimates for alts you haven't logged in.** When one character collects something account-wide that another can use (armour type, class, race, faction and profession all count), the other character's numbers go up as an estimate, with a track record of how close past estimates were. Updating ATT doesn't stop them. Only alts it can't estimate are flagged "needs a login".
-- **History chart.** Progress over time for every character, from the last 24 hours to all time. Saves made with different AllTheThings settings get their own line, and you can remove a save you don't want on the chart.
+- **History chart.** Progress over time for every character, from the last 24 hours to all time. If you've saved with different AllTheThings settings, a switch chooses which ones the chart shows, and you can remove a save you don't want on the chart.
 - **Gold total** across the account, including hidden bank alts.
 - **Update notice.** The dashboard tells you when a new version is out, and in game you get a chat line when a guildmate or group member has a newer version.
 - **Rested XP** at a glance, estimated up to the present, including when it will be full.

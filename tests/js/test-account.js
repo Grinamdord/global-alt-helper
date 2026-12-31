@@ -68,11 +68,12 @@ eq('Classic appearances: overall and rows', [overall(both), both.sections.map(s 
 eq('professions under a type filter', account(null, { offTypes: ['Appearances'] }).sections[2].rows.map(r => r.cells[0].progress), [2, 3, 1]);
 
 // --- History ---
-eq('one line', H.linesOf(m.chars[0]).map(l => [l.name, l.points.length]), [['Account', 2]]);
+const all = { range: 'all', measure: 'count', hidden: new Set() };
+eq('one line', H.buildSeries(m, all).series.map(l => [l.name, l.points.length]), [['Account', 2]]);
 eq('line follows the filter', both.chars[0].history.map(p => [p.progress, p.total]), [[15, 50], [15, 50]]);
 eq('quests only: History', account(null, { offTypes: ['Appearances'] }).chars[0].history.map(p => p.progress), [30, 40]);
 const mixed = data(); mixed.account.history.push({ ts: 6000, p: 4, t: 12, rows: {}, m: MODE, x: 'MID' });
-eq('other expansion filters: a line of its own', H.linesOf(account(mixed).chars[0]).map(l => l.points.length), [1, 2]);
+eq('other expansion filters: a setting of its own, all expansions first', [H.settingsList(account(mixed)).map(s => s.label), H.buildSeries(account(mixed), all).series.map(l => l.points.length)], [['All expansions', 'Midnight only'], [2]]);
 eq('a deleted save is skipped', account(null) && M.buildModel(DS.filter(M.accountData(data()), 'retail', { [m.chars[0].key]: { 4000: {} } }), 'expansion', 'name').chars[0].history.map(p => p.id), ['5000']);
 
 // --- Missing lists ---

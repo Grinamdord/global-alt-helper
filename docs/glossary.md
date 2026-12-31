@@ -128,8 +128,9 @@ See also: Filter bar.
 ## History line
 
 One character's saves made with the same ATT settings (its mode and its expansion filters), joined on the History chart.
-A character whose settings changed has several, each named by its setting ("Grinamdord · Midnight only"). Saves from before
-the settings were recorded share one line, "older saves". The Account record has History lines of its own.
+The chart shows one line per character, for the ATT setting chosen above it. Saves from before the settings were recorded
+join the setting their total matches; those that match none are under "Unknown". The Account record has a History line of
+its own.
 
 See also: Deleted save, Filter bar, Account record.
 

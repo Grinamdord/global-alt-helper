@@ -262,6 +262,10 @@ table.matrix { border-collapse: separate; border-spacing: 0; }
 .hist { padding: 14px 20px; }
 .hist-controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .hist-controls .hint { color: var(--muted); font-size: 12px; margin-left: 6px; }
+/* WHAT: The ATT setting picker on its own row; its choices may wrap. WHY: The names can be long ("Solo Unique Mode, all expansions"). */
+.hist-setting { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+.hist-setting .by { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.hist-setting .seg { flex-wrap: wrap; }
 .hist-title { font-size: 15px; font-weight: 600; margin: 16px 0 6px; }
 /* WHAT: Legend = Select all/none, then one row per race, faction or class (the Group by switch): its name in the
          first column, its characters beside it. The .race / .hist-race names cover all three groupings.

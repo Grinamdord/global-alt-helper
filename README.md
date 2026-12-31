@@ -72,7 +72,8 @@ What it shows:
   - The time axis adapts to the range shown: minutes and hours, then days, months and years.
   - Group the legend by race, faction or class. Click a row's name to hide or show the whole group, or a character's name for just that one.
   - Hover the chart: it snaps to the nearest save and shows every character's value at that moment, with "+N" for that save's gains.
-  - Saves made with a different ATT mode or different ATT expansion filters count different things, so they get a line of their own, named after the setting. Saves from before version 0.6 don't say which settings they were made with and share one line.
+  - Saves made with a different ATT mode or different ATT expansion filters count different things, so they are never joined into one line. If you have saves with several settings, an **ATT setting** switch above the chart chooses which ones to show, for every character at once.
+  - Saves from before version 0.6 don't say which settings they were made with. The dashboard goes by their total: a save joins the setting whose total is within 10% of its own, and the save's card says so. Saves that match nothing are under **Unknown**.
   - Click a dot to see that save or delete it. Deleted saves are listed under the chart with **Undo**. This only hides them on the dashboard; the game's saved file isn't changed.
 
   History starts with the first save after installing this version. The addon records a snapshot at every save (logout, **Save now**, `/reload`), even when nothing changed, so each save shows as a dot on the chart.
