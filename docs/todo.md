@@ -81,8 +81,8 @@ Ideas picked for upcoming releases (2026-12-05). Each one: what it is, and what 
 - [ ] At the next release: raise the version (GlobalAltHelper.lua, the .toc, serve.py; still 0.6.0, which is already published) and write
       its update notes: the dashboard's Camping page; the new addon file (Visited.lua) needs a full game restart, not `/reload`;
       log in once per Forever character so its visited zones count in the camping suggestions.
-- [ ] Log in and out on one Retail character with the visited-zones build (#31): no red errors, and no "Visited zones" line in
-      `/gah timings`. Not confirmed when #31 was closed.
+- [x] Log in and out on one Retail character with the visited-zones build (#31): no red errors, and no "Visited zones" line in
+      `/gah timings`. Checked in game (user, 2026-12-31).
 - [ ] Beta tester's crash (2026-12-19): AllTheThings was new to him. Ask him to log in with only ATT turned on.
       CurseForge description now warns players new to ATT (paste it at the next upload).
 - [x] Check in game: the faction banks (user, Forever, 2026-12-29: crafting tooltip and Alts list right on both sides).
