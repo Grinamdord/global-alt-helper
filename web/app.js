@@ -278,7 +278,9 @@
 			`If not, update it in the CurseForge app or from ` +
 			`<a href="${CURSEFORGE_URL}" target="_blank" rel="noopener">its CurseForge page</a>, then restart the game.`);
 		// WHAT: The dashboard part keeps "you have". WHY: serve.py reports its own version, so this one is always right.
-		if (n.dashboard) parts.push(`Update this dashboard (you have ${esc(n.dashboardVersion)}): download it from ` +
+		// WHAT: Files already updated: only a restart is missing. WHY: Downloading again would change nothing.
+		if (n.restart) parts.push('<b>Restart this dashboard:</b> its files are already updated, but the old version is still running. Press Stop on the toolbar and start Start Dashboard.cmd again.');
+		else if (n.dashboard) parts.push(`Update this dashboard (you have ${esc(n.dashboardVersion)}): download it from ` +
 			(n.url ? `<a href="${esc(n.url)}" target="_blank" rel="noopener">the release page</a>` : 'the GitHub release page') + '.');
 		return `<div class="link-banner update"><b>⬆ Global Alt Helper ${esc(n.latest)} is out.</b> ${parts.join(' ')} ` +
 			`<button class="update-dismiss" data-update-dismiss="${esc(n.latest)}">Hide</button></div>`;

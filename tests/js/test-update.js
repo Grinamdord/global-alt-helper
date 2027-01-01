@@ -21,5 +21,12 @@ check('newest of online and in-game wins', n && n.latest === '0.5.0' && n.url ==
 check('numeric compare (0.10.0 > 0.9.0)', updateNotice(rel('0.10.0', '0.10.0'), '0.9.0', null).addon === true);
 check('nothing known: no banner', updateNotice(null, '0.3.0', null) === null && updateNotice({ latest: 'junk' }, '0.3.0', 'x') === null);
 check('no saved addon version: only the dashboard is judged', (() => { const r = updateNotice(rel('0.4.0'), null, null); return r && !r.addon && r.dashboard; })());
+n = updateNotice({ ...rel('0.4.0', '0.3.0'), installed: '0.4.0' }, '0.4.0', null);
+check('files updated under a running dashboard: restart', n && n.dashboard && n.restart === true, n);
+n = updateNotice({ ...rel('0.4.0', '0.2.0'), installed: '0.3.0' }, '0.4.0', null);
+check('files on disk still too old: update, not restart', n && n.dashboard && n.restart === false, n);
+n = updateNotice(rel('0.4.0', '0.3.0'), '0.4.0', null);
+check('installed version unknown: update, not restart', n && n.dashboard && n.restart === false, n);
+check('restarted: no banner', updateNotice({ ...rel('0.4.0', '0.4.0'), installed: '0.4.0' }, '0.4.0', null) === null);
 
 console.log(`${passes} passed, ${fails} failed`);

@@ -1091,8 +1091,21 @@ RELEASE_TTL_OK, RELEASE_TTL_FAIL = 6 * 3600, 3600
 RELEASE_TAG_RE = re.compile(r"v?(\d+\.\d+\.\d+)")
 
 
+def installed_version(path=os.path.abspath(__file__)):
+    """WHAT: The version in serve.py as it is on disk now, or None when it can't be read.
+    WHY:  DASHBOARD_VERSION is read once, at the start. After an update under a running dashboard the two differ, and
+          the banner must ask for a restart, not for another download (user report, 2026-12-31)."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            m = re.search(r'^DASHBOARD_VERSION = "(\d+\.\d+\.\d+)"', f.read(), re.M)
+    except (OSError, ValueError):
+        return None
+    return m.group(1) if m else None
+
+
 class LatestRelease:
-    """WHAT: {"latest": "0.4.0" | None, "url": release page | None, "dashboard": DASHBOARD_VERSION}, cached in memory."""
+    """WHAT: {"latest": "0.4.0" | None, "url": release page | None, "dashboard": DASHBOARD_VERSION}, cached in memory,
+          plus "installed": the version on disk, read anew for every answer."""
 
     def __init__(self):
         self.lock = threading.Lock()
@@ -1120,7 +1133,8 @@ class LatestRelease:
             if self.answer is None or time.time() - self.at > ttl:
                 latest, url = self._fetch()
                 self.answer, self.at = {"latest": latest, "url": url, "dashboard": DASHBOARD_VERSION}, time.time()
-            return self.answer
+            # WHY: Not cached: the files can be updated at any time, long before GitHub is asked again.
+            return dict(self.answer, installed=installed_version())
 
 
 LATEST_RELEASE = LatestRelease()

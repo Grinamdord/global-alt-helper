@@ -836,10 +836,11 @@
 		};
 	}
 
-	// WHAT: What the update banner should say. release = serve.py's /api/latest-release answer ({latest, url, dashboard});
+	// WHAT: What the update banner should say. release = serve.py's /api/latest-release answer ({latest, url, dashboard, installed});
 	//       addon = the newest addon version in the saved files (config.lastVersion); seen = the newest version other
 	//       players' copies announced in game (config.newestSeen, VersionCheck.lua). Returns null when all is current,
-	//       else { latest, addon: true if the addon is older, dashboard: true if the dashboard is older, url }.
+	//       else { latest, addon: true if the addon is older, dashboard: true if the dashboard is older, url,
+	//       restart: true if its files on disk are already new enough and only the running one is old }.
 	// WHY:  User request: a notice when Global Alt Helper is out of date. The newest of the online release and the
 	//       in-game hint wins, so the notice works offline too. Pure, so tests cover it without a browser.
 	function updateNotice(release, addon, seen) {
@@ -850,7 +851,9 @@
 		const addonOld = !!addon && compareVersions(addon, latest) < 0;
 		const dashOld = !!r.dashboard && compareVersions(r.dashboard, latest) < 0;
 		if (!addonOld && !dashOld) return null;
-		return { latest, addon: addonOld, dashboard: dashOld, addonVersion: addon || null, dashboardVersion: r.dashboard || null,
+		// WHAT: `installed` is missing when an older serve.py is still running; then it can't be told and stays false.
+		const restart = dashOld && !!r.installed && compareVersions(r.installed, latest) >= 0;
+		return { latest, addon: addonOld, dashboard: dashOld, restart, addonVersion: addon || null, dashboardVersion: r.dashboard || null,
 			url: latest === r.latest ? (r.url || null) : null };
 	}
 

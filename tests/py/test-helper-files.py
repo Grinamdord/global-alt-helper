@@ -197,6 +197,26 @@ def test_failed_save(folder):
     with_server(use)
 
 
+def test_installed_version(folder):
+    """WHAT: The version on disk is read anew for each answer, while the running one stays. WHY: The "restart" banner."""
+    check("serve.py's own file gives its own version", serve.installed_version(), serve.DASHBOARD_VERSION)
+    path = os.path.join(folder, "serve.py")
+    check("no file: unknown", serve.installed_version(path), None)
+    write(path, "broken")
+    check("no version line: unknown", serve.installed_version(path), None)
+    write(path, 'x = 1\nDASHBOARD_VERSION = "9.9.9"\n')
+    check("another version on disk", serve.installed_version(path), "9.9.9")
+    release, real = serve.LatestRelease(), serve.installed_version
+    release.answer, release.at = {"latest": "9.9.9", "url": None, "dashboard": serve.DASHBOARD_VERSION}, serve.time.time()
+    try:
+        serve.installed_version = lambda: "1.0.0"
+        first = release.get()["installed"]
+        serve.installed_version = lambda: real(path)
+        check("updated while running: seen despite the cached release", (first, release.get()), ("1.0.0", dict(release.answer, installed="9.9.9")))
+    finally:
+        serve.installed_version = real
+
+
 for test in [t for n, t in list(globals().items()) if n.startswith("test_")]:
     # WHAT: A fresh folder per test. WHY: One test's leftovers can't fail (or hide a failure in) the next.
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp_dir:
