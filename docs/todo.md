@@ -36,11 +36,11 @@ Ideas picked for upcoming releases (2026-12-05). Each one: what it is, and what 
 ## 0.8.0
 - [x] Character list file: forgotten and storage characters reach the game without a pasted mail plan.
 - [x] Version and in-game change notes.
-- [ ] Check in game (not checked before the release: user, 2027-01-01): forget a throwaway character on the dashboard,
+- Skipped, not passed (user, 2027-01-01): the in-game check of 0.8.0. What it would have been: forget a throwaway character on the dashboard,
       `/reload`, and see the "Removed the saved data of 1 character" chat line and the name gone from Alts; also the
       "what's new" window.
 - [x] GitHub release `v0.8.0` (both zips).
-- [ ] Upload the 0.8.0 addon zip to CurseForge and paste the updated description.
+- [x] Upload the 0.8.0 addon zip to CurseForge and paste the updated description.
 
 ## 0.7.1
 - [x] Camping page: explain a picked rare, what to sell, where and for how much; update banner says "restart" when only that is missing.
