@@ -17,7 +17,7 @@ const ADDON = path.join(ROOT, 'addon', 'GlobalAltHelper');
 // WHY:  Several files are tested from more than one test file; the test files don't all name theirs.
 const LUA_TESTS = {
 	'test-crafting.lua': 'Crafting.lua', 'test-hunt.lua': 'ItemScan.lua', 'test-inventory.lua': 'Inventory.lua',
-	'test-itemscan.lua': 'ItemScan.lua', 'test-kills.lua': 'Kills.lua', 'test-mailbuys.lua': 'MailTasks.lua',
+	'test-itemscan.lua': 'ItemScan.lua', 'test-kills.lua': 'Kills.lua', 'test-mailbuys.lua': 'MailTasks.lua', 'test-characterlist.lua': 'MailTasks.lua',
 	'test-mailpicker.lua': 'MailTasks.lua', 'test-mailtasks.lua': 'MailTasks.lua', 'test-mailui.lua': 'MailTasks.lua',
 	'test-missinglist.lua': 'MissingList.lua', 'test-typecounts.lua': 'MissingList.lua', 'test-money.lua': 'Inventory.lua', 'test-upgrades.lua': 'Upgrades.lua',
 	'test-versioncheck.lua': 'VersionCheck.lua', 'test-whatsnew.lua': 'GlobalAltHelper.lua', 'test-altmap.lua': 'AltMap.lua', 'test-visited.lua': 'Visited.lua', 'test-timings.lua': 'GlobalAltHelper.lua',
@@ -82,7 +82,9 @@ for (const f of fs.readdirSync(path.join(__dirname, 'lua')).filter(f => /^test-.
 // WHAT: Accidental-globals check on every Lua file the .toc loads.
 const toc = fs.readFileSync(path.join(ADDON, 'GlobalAltHelper.toc'), 'utf8');
 for (const file of toc.split(/\r?\n/).map(l => l.trim()).filter(l => /^[^#].*\.lua$/.test(l))) {
-	const r = spawnSync(process.execPath, [runner, 'check-globals.lua', path.join(ADDON, file)], { cwd: ROOT, encoding: 'utf8' });
+	// WHAT: The character list is checked as releases ship it. WHY: The addon folder's copy is the player's own, and absent in a fresh checkout.
+	const target = file === 'CharacterList.lua' ? path.join(ROOT, 'tools', 'CharacterList.empty.lua') : path.join(ADDON, file);
+	const r = spawnSync(process.execPath, [runner, 'check-globals.lua', target], { cwd: ROOT, encoding: 'utf8' });
 	const out = (r.stdout || '') + (r.stderr || '');
 	const load = (out.match(/^load: (.*)$/m) || [])[1];
 	const written = ((out.match(/^globals written: (.*)$/m) || [])[1] || '').trim();

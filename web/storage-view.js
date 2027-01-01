@@ -110,12 +110,12 @@
 		// WHY:  User request: it was a small button top-left that had to be searched for; it's the page's main action and
 		//       belongs with the mail list it exports.
 		const copyBox = `<div class="sg-copybox"><button id="sg-copy" class="sg-copy"${filled ? '' : ' disabled'}>📋 Copy for game</button>` +
-			`<p class="sg-copyhelp">${copied ? `<b>${esc(copied)}</b>` : 'Copies these mails and the Crafting page\'s mail list.'}<br>` +
+			`<p class="sg-copyhelp">${copied ? `<b>${esc(copied)}</b>` : 'Copies the to-do list for the game: these mails, the rules and the Crafting page\'s mail list.'}<br>` +
 			`In game: minimap button → <b>Mail tasks → Import…</b>, paste with <b>Ctrl+V</b>, Import. The checklist opens at any mailbox.</p></div>`;
 		return `<div class="cr-wrap sg">` +
 			(disk.error ? `<div class="cr-top"><span class="error">${esc(disk.error)}</span></div>` : '') +
 			`<div class="cr-cols"><div class="cr-list">` +
-			`<h3>Storage characters</h3><p class="cr-sub">Mail never crosses factions, so each faction fills the roles with its own characters. An empty role uses General.</p>${rolesHtml}` +
+			`<h3>Storage characters</h3><p class="cr-sub">Mail never crosses factions, so each faction fills the roles with its own characters. An empty role uses General.${root.AttForget && root.AttForget.sendsItself() ? ' Changes here reach the game by themselves at your next login or /reload.' : ''}</p>${rolesHtml}` +
 			`<h3>Rules</h3><p class="cr-sub">Where each kind of material goes. Soulbound items and gear are never moved.</p>${rulesHtml}` +
 			`<h3>Exceptions</h3>${exHtml}<div class="sg-add">${addEx}</div>` +
 			`</div><div class="cr-mail">${copyBox}<h3>Organizing mail</h3>` +
@@ -130,8 +130,8 @@
 	async function copyForGame(model) {
 		const c = model.crafting || {};
 		const craft = CV() ? CV().craftMailLines(c) : { lines: [], needs: {} };
-		// WHAT: Forgotten characters (forget.js) ride along, so the game deletes their saved data on import.
-		const text = S().exportText(c, get(), craft, k => who(c, k).name, null, root.AttForget ? root.AttForget.keys() : []);
+		// WHAT: Forgotten characters (forget.js) ride along only when they can't reach the game by themselves.
+		const text = S().exportText(c, get(), craft, k => who(c, k).name, null, root.AttForget ? root.AttForget.keys(c) : []);
 		try { await navigator.clipboard.writeText(text); copied = `Copied (${text.split('\n').length} lines). Now paste it in game.`; }
 		catch (e) { copied = 'Copy failed: your browser blocked the clipboard.'; }
 		rerender();

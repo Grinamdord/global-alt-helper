@@ -9,7 +9,8 @@ WHY:  Browsers refuse to open files under "C:\\Program Files" through a web page
       also relays Wowhead's 3D model viewer files for the Sets page's preview (see "3D viewer relay" below), looks up
       rares and drops on Wowhead, downloads auction prices from AzerothAuctions once a day, and reads the player's own
       Auctionator prices and the game's Config.wtf (region and realm type) for the Camping page. The player's choices
-      are saved in the data folder.
+      are saved in the data folder. The one file it writes for the game is the addon's CharacterList.lua (see
+      CharacterList below); WoW's own saved files are only read.
 
 Run:  python serve.py        (or double-click "Start Dashboard.cmd" in the project folder)
 """
@@ -162,6 +163,83 @@ def find_exports(flavor):
         pattern = os.path.join(root, folder, "WTF", "Account", "*", "SavedVariables", FILE_NAME)
         paths.extend(sorted(glob.glob(pattern)))
     return paths
+
+
+class CharacterList:
+    """WHAT: Writes the addon's CharacterList.lua in each WoW flavor: the characters forgotten on the dashboard and the
+          storage characters. The game reads it at every login and /reload (MailTasks.lua ApplyCharacterList).
+    WHY:  User request: who can be mailed is separate from the mails to send; forgetting a character used to reach the
+          game only inside a pasted mail plan. Only this one file is written, and only where the addon already lists it."""
+    FILE = "CharacterList.lua"
+
+    def __init__(self):
+        # WHAT: Off until main() turns it on for the normal port.
+        # WHY:  A test copy on another port has its own (empty) data and would empty the player's real list.
+        self.on = False
+        self.lock = threading.Lock()
+
+    @staticmethod
+    def quote(text):
+        """WHAT: text as a Lua string. WHY: Names come from a file; none may end the string and become code."""
+        return '"' + re.sub(r'[\x00-\x1f"\\\x7f]', lambda m: f"\\{ord(m.group()):03d}", str(text)) + '"'
+
+    @classmethod
+    def text(cls):
+        """WHAT: The whole Lua file, from the two saved dashboard files. Sorted, so equal choices give equal text."""
+        q = cls.quote
+        lines = ["-- Written by the Global Alt Helper dashboard; changes made here are overwritten.",
+                 "local _, ns = ...", "ns.loadedFiles = ns.loadedFiles or {}", f"ns.loadedFiles[{q(cls.FILE)}] = true",
+                 "ns.CharacterList = {", "\tforgotten = {"]
+        keys = load_json(FORGOTTEN_PATH).get("keys")
+        for key, e in sorted(keys.items() if isinstance(keys, dict) else []):
+            at = e.get("at") if isinstance(e, dict) else None
+            lines.append(f"\t\t[{q(key)}] = {int(at) if isinstance(at, (int, float)) else 0},")
+        lines.append("\t},")
+        roles = load_json(STORAGE_PATH).get("roles")
+        if isinstance(roles, dict):
+            # WHAT: When the storage choices were saved. WHY: The game keeps a mail plan's roles if that one is newer.
+            lines += [f"\trolesAt = {int(os.path.getmtime(STORAGE_PATH))},", "\troles = {"]
+            for faction, chosen in sorted(roles.items()):
+                pairs = sorted(chosen.items()) if isinstance(chosen, dict) else []
+                lines.append(f"\t\t[{q(faction)}] = {{ " + " ".join(f"[{q(r)}] = {q(k)}," for r, k in pairs if k) + " },")
+            lines.append("\t},")
+        return "\n".join(lines + ["}", ""])
+
+    def sync(self):
+        """WHAT: Brings every flavor's file up to date; answers {"state": ...} for the page: "ok", "old-addon" (the
+              installed addon doesn't read the list yet), "no-addon", "off" or "error" (with "error").
+        WHY:  Called often (see do_GET), since a CurseForge update puts the empty file back; unchanged files aren't written."""
+        if not self.on:
+            return {"state": "off"}
+        states = set()
+        try:
+            with self.lock:
+                body = self.text().encode("utf-8")
+                for root in wow_roots():
+                    for folder in FLAVORS.values():
+                        addon = os.path.join(root, folder, "Interface", "AddOns", "GlobalAltHelper")
+                        toc = os.path.join(addon, "GlobalAltHelper.toc")
+                        if not os.path.isfile(toc):
+                            continue
+                        with open(toc, encoding="utf-8", errors="replace") as f:
+                            if self.FILE not in (line.strip() for line in f):
+                                states.add("old-addon")
+                                continue
+                        path = os.path.join(addon, self.FILE)
+                        try:
+                            with open(path, "rb") as f:
+                                same = f.read() == body
+                        except FileNotFoundError:
+                            same = False
+                        if not same:
+                            write_file(path, body)
+                        states.add("ok")
+        except OSError as e:
+            return {"state": "error", "error": str(e)}
+        return {"state": "old-addon" if "old-addon" in states else "ok" if states else "no-addon"}
+
+
+CHARACTER_LIST = CharacterList()
 
 
 class BlizzardMedia:
@@ -1080,7 +1158,7 @@ def guess_market():
 
 # WHAT: This dashboard's version. Keep equal to the addon .toc's "## Version" (tools/build-release.ps1 checks).
 # WHY:  The update banner compares it with the latest release; both programs are released together.
-DASHBOARD_VERSION = "0.7.1"
+DASHBOARD_VERSION = "0.8.0"
 # WHAT: GitHub's "latest release" answer for the project (public, no key). Every release is published there and on
 #       CurseForge at the same time, so its tag is the current version.
 # WHY:  User request: a notice when the addon is out of date. CurseForge's own API needs a private key, which can't
@@ -1184,7 +1262,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                     entries.append({"path": p, "modified": os.path.getmtime(p),
                                     "attModified": os.path.getmtime(att) if att else None})
                 result[flavor] = entries
+            # WHAT: Keep the game's character list current too. WHY: The page asks this every few seconds, so a list
+            #       emptied by an addon update is back soon.
+            CHARACTER_LIST.sync()
             return self.send_json(result)
+        if path == "/api/character-list":
+            # WHAT: Whether the character list reaches the game (see CharacterList.sync).
+            return self.send_json(CHARACTER_LIST.sync())
         if path.startswith("/api/file/"):
             # WHAT: Contents of every export for the flavor, as a list (one entry per account).
             flavor = path[len("/api/file/"):]
@@ -1335,6 +1419,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if not isinstance(data, dict):
             return self.send_json({"error": "expected an object"}, 400)
         write_file(STORES[path], json.dumps(data, indent=1).encode("utf-8"))
+        if path in ("/api/forgotten", "/api/storage"):
+            CHARACTER_LIST.sync()
         return self.send_json({"ok": True})
 
     def log_message(self, fmt, *args):
@@ -1420,6 +1506,9 @@ def main():
         if open_browser:
             webbrowser.open(url)
         return
+    # WHAT: Only the normal dashboard writes the game's character list. WHY: See CharacterList.__init__.
+    CHARACTER_LIST.on = port == PORT
+    CHARACTER_LIST.sync()
     for flavor in FLAVORS:
         found = find_exports(flavor)
         print(f"{flavor}: " + (", ".join(found) if found else "no export found yet"))

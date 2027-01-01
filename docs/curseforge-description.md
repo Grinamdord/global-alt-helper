@@ -54,7 +54,7 @@ AllTheThings shows the character you're logged in on. Global Alt Helper saves ea
 ### Storage alts and a mail checklist
 
 - **Rules for storage alts.** Give storage roles (mining, herbalism, skinning, cloth, general) to characters per faction, and choose where each kind of material belongs: ore and bars to the miner, herbs to the herbalist, and so on. The dashboard lists what every character should mail where, after what crafting needs.
-- **A checklist at the mailbox.** Copy the plan from the dashboard and paste it into the game once. At a mailbox, each character gets its list of mails to tick off, and a **Prepare** button fills in the recipient and attaches the items; you press Send. An **Alts** button fills in any of your characters' names.
+- **A checklist at the mailbox.** Copy the plan from the dashboard and paste it into the game once. At a mailbox, each character gets its list of mails to tick off, and a **Prepare** button fills in the recipient and attaches the items; you press Send. An **Alts** button fills in any of your characters' names; characters you forget on the dashboard leave it at the next login or `/reload`.
 - **Vendor materials stay put.** Flux, thread, vials and dyes are bought by the crafter instead of being mailed around; the checklist says what to buy.
 
 ## How it works

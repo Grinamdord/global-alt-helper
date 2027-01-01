@@ -307,7 +307,7 @@ function ns.FactionOf(key)
 	local ch, inv = db.characters and db.characters[key], db.inventory and db.inventory[key]
 	local f = (ch and ch.faction) or (inv and inv.faction)
 	if f then return f end
-	for faction, roles in pairs((db.mailPlan and db.mailPlan.roles) or {}) do
+	for faction, roles in pairs((ns.StorageRoles and ns.StorageRoles(db)) or (db.mailPlan and db.mailPlan.roles) or {}) do
 		for _, k in pairs(roles) do if k == key then return faction end end
 	end
 	return nil

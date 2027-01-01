@@ -33,6 +33,15 @@ Ideas picked for upcoming releases (2026-12-05). Each one: what it is, and what 
 - [x] Check in game: the options window's Dashboard section and `/gah dashboard` window (link box selects and copies)
       (user, 2026-12-29).
 
+## 0.8.0
+- [x] Character list file: forgotten and storage characters reach the game without a pasted mail plan.
+- [x] Version and in-game change notes.
+- [ ] Check in game (not checked before the release: user, 2027-01-01): forget a throwaway character on the dashboard,
+      `/reload`, and see the "Removed the saved data of 1 character" chat line and the name gone from Alts; also the
+      "what's new" window.
+- [ ] GitHub release `v0.8.0` (both zips).
+- [ ] Upload the 0.8.0 addon zip to CurseForge and paste the updated description.
+
 ## 0.7.1
 - [x] Camping page: explain a picked rare, what to sell, where and for how much; update banner says "restart" when only that is missing.
 - [x] Version and in-game change notes.

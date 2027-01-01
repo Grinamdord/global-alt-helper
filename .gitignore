@@ -24,6 +24,10 @@ data/reported-items.json
 data/estimate-accuracy.json
 data/camping.json
 data/auction-prices.json
+# The character list the dashboard writes for the game: holds the player's character names. Releases ship the empty
+# tools/CharacterList.empty.lua under this name instead.
+addon/GlobalAltHelper/CharacterList.lua
+addon/GlobalAltHelper/CharacterList.lua.*.tmp
 # The windowless dashboard server's log (Start Dashboard.cmd / serve.py); local only.
 data/dashboard.log
 .claude/

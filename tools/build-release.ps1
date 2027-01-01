@@ -52,7 +52,7 @@ function Assert-ZipClean([string]$zipPath, [string[]]$allowed) {
 }
 
 # ---- Addon zip: the GlobalAltHelper folder exactly as it goes into Interface\AddOns ----
-$addonFiles = @('GlobalAltHelper.toc', 'GlobalAltHelper.lua', 'Inventory.lua', 'Crafting.lua', 'Upgrades.lua', 'ItemCatalog.lua', 'ItemScan.lua', 'MailTasks.lua', 'Kills.lua', 'MissingList.lua', 'VersionCheck.lua', 'Visited.lua', 'AltMap.lua', 'SaveGuard.lua', 'media\icon.tga')
+$addonFiles = @('GlobalAltHelper.toc', 'GlobalAltHelper.lua', 'Inventory.lua', 'Crafting.lua', 'Upgrades.lua', 'ItemCatalog.lua', 'ItemScan.lua', 'MailTasks.lua', 'Kills.lua', 'MissingList.lua', 'VersionCheck.lua', 'Visited.lua', 'AltMap.lua', 'SaveGuard.lua', 'CharacterList.lua', 'media\icon.tga')
 # WHAT: Every code file the TOC loads must be in the list above.
 # WHY:  A file the TOC names but the zip lacks makes the released addon fail to load it (Crafting.lua nearly shipped
 #       that way); this catches the next new file automatically.
@@ -73,10 +73,12 @@ if ((@($codeFiles) -join ',') -ne (@($tocFiles) -join ',')) { throw "GlobalAltHe
 if ($mainLua -notmatch ('\{ "' + [regex]::Escape($version) + '", \{')) { throw "No change notes for $version in GlobalAltHelper.lua CHANGES" }
 $addonZip = Join-Path $dist "GlobalAltHelper-$version.zip"
 # WHAT: The project LICENSE goes inside the addon folder too. WHY: MIT asks for the notice to travel with every copy.
-$addonEntries = @($addonFiles | ForEach-Object { @{ Src = (Join-Path $addonDir $_); Dst = "GlobalAltHelper/$_" } }) +
+# WHAT: The character list is packed from the empty one. WHY: The addon folder's own copy holds the player's character names.
+$emptyList = Join-Path $root 'tools\CharacterList.empty.lua'
+$addonEntries = @($addonFiles | ForEach-Object { @{ Src = $(if ($_ -eq 'CharacterList.lua') { $emptyList } else { Join-Path $addonDir $_ }); Dst = "GlobalAltHelper/$_" } }) +
 	@(@{ Src = (Join-Path $root 'LICENSE'); Dst = 'GlobalAltHelper/LICENSE' })
 New-Zip $addonZip $addonEntries
-Assert-ZipClean $addonZip @('GlobalAltHelper/GlobalAltHelper.toc', 'GlobalAltHelper/GlobalAltHelper.lua', 'GlobalAltHelper/Inventory.lua', 'GlobalAltHelper/Crafting.lua', 'GlobalAltHelper/Upgrades.lua', 'GlobalAltHelper/ItemCatalog.lua', 'GlobalAltHelper/ItemScan.lua', 'GlobalAltHelper/MailTasks.lua', 'GlobalAltHelper/Kills.lua', 'GlobalAltHelper/MissingList.lua', 'GlobalAltHelper/VersionCheck.lua', 'GlobalAltHelper/Visited.lua', 'GlobalAltHelper/AltMap.lua', 'GlobalAltHelper/SaveGuard.lua', 'GlobalAltHelper/media/icon.tga', 'GlobalAltHelper/LICENSE')
+Assert-ZipClean $addonZip @('GlobalAltHelper/GlobalAltHelper.toc', 'GlobalAltHelper/GlobalAltHelper.lua', 'GlobalAltHelper/Inventory.lua', 'GlobalAltHelper/Crafting.lua', 'GlobalAltHelper/Upgrades.lua', 'GlobalAltHelper/ItemCatalog.lua', 'GlobalAltHelper/ItemScan.lua', 'GlobalAltHelper/MailTasks.lua', 'GlobalAltHelper/Kills.lua', 'GlobalAltHelper/MissingList.lua', 'GlobalAltHelper/VersionCheck.lua', 'GlobalAltHelper/Visited.lua', 'GlobalAltHelper/AltMap.lua', 'GlobalAltHelper/SaveGuard.lua', 'GlobalAltHelper/CharacterList.lua', 'GlobalAltHelper/media/icon.tga', 'GlobalAltHelper/LICENSE')
 
 # ---- Dashboard zip: web/ (code, talent data), launcher, example configs, docs ----
 $webDir = Join-Path $root 'web'

@@ -2023,18 +2023,24 @@ end
 -- WHAT: This code's version. Keep equal to the .toc's "## Version" (tools/build-release.ps1 checks).
 -- WHY:  WoW reads .toc files only at client start: after an update and a /reload, the game's metadata still reports
 --       the old version while the new code runs, so the code carries its own.
-local ADDON_VERSION = "0.7.1"
+local ADDON_VERSION = "0.8.0"
 
 -- WHAT: Every Lua file the .toc lists; each marks itself in ns.loadedFiles.
 -- WHY:  A file added by an update loads only after a full client restart, not /reload. A file on this list that
 --       didn't mark itself = the update is only half loaded, so the window says to restart. Works for any future
 --       release without a per-release "restart needed" flag. Keep in step with the .toc (build-release.ps1 checks).
-local ADDON_FILES = { "GlobalAltHelper.lua", "Inventory.lua", "Crafting.lua", "Upgrades.lua", "ItemCatalog.lua", "ItemScan.lua", "MailTasks.lua", "Kills.lua", "MissingList.lua", "VersionCheck.lua", "Visited.lua", "AltMap.lua", "SaveGuard.lua" }
+local ADDON_FILES = { "GlobalAltHelper.lua", "Inventory.lua", "Crafting.lua", "Upgrades.lua", "ItemCatalog.lua", "ItemScan.lua", "MailTasks.lua", "Kills.lua", "MissingList.lua", "VersionCheck.lua", "Visited.lua", "AltMap.lua", "SaveGuard.lua", "CharacterList.lua" }
 ns.loadedFiles = ns.loadedFiles or {}
 ns.loadedFiles["GlobalAltHelper.lua"] = true
 
 -- WHAT: Change notes per version, newest first: { version, { line, ... } }.
 local CHANGES = {
+	{ "0.8.0", {
+		"Needs a full game restart (new file), and the new dashboard: /gah dashboard shows the download link.",
+		"Characters you forget on the dashboard now leave the game too, with nothing to paste: at your next login or /reload they are gone from the Alts list and their saved data is deleted. A new character that reuses an old name is kept once you have played it.",
+		"Storage characters you choose on the dashboard reach the game the same way, so an old mail plan no longer sends mail to a character you deleted. The mail plan you paste is now only the list of mails to send.",
+		"Dashboard: the Characters... window shows each character's faction and what it stores.",
+	} },
 	{ "0.7.1", {
 		"This update is for the dashboard: /gah dashboard shows the download link. In the game, nothing else has changed since 0.7.0.",
 		"Dashboard (WoW: Forever): the Camping page now explains the rare you pick: what it can drop, whether to sell each item on the auction house or to a vendor and for how much, what to expect per kill on average, and what to do step by step.",
@@ -2284,6 +2290,14 @@ OnEvent = function(_, event, arg1)
 		-- WHY:  The addon itself shows no tables; a new player might not know the dashboard is a separate program.
 		local db = InitDB()
 		savedAtLoad = db.characters[GetCharacterKey()] ~= nil
+		-- WHAT: Take over the dashboard's character list (MailTasks.lua). WHY: Characters forgotten there must be gone
+		--       before anything shows a list of alts. pcall: a damaged list must not stop the rest of the login.
+		if ns.ApplyCharacterList then
+			local okList, forgot = pcall(ns.ApplyCharacterList, db, GetCharacterKey())
+			if okList and forgot > 0 then
+				Print(string.format("Removed the saved data of %d character%s forgotten on the dashboard.", forgot, forgot == 1 and "" or "s"))
+			end
+		end
 		-- WHAT: The "what's new" / "restart needed" window, a moment after login so it opens over a settled UI.
 		--       Checked before the welcome below, which marks a fresh install as welcomed.
 		local fresh = not db.config.welcomed and not db.config.lastVersion

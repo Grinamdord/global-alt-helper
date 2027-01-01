@@ -250,7 +250,70 @@ local function ClassOf(id)
 end
 
 local function Plan() return GlobalAltHelper and GlobalAltHelper.mailPlan end
-local function NameOf(plan, key) return (plan.names and plan.names[key]) or key end
+-- WHAT: A character's name: from the plan, else from what the game saved about it, else its key.
+-- WHY:  Storage roles can come from the dashboard's character list, which a plan pasted earlier has no names for.
+local function NameOf(plan, key)
+	local db = GlobalAltHelper or {}
+	local ch, inv, ign = db.characters and db.characters[key], db.inventory and db.inventory[key], db.ignored and db.ignored[key]
+	return (plan.names and plan.names[key]) or (ch and ch.name) or (inv and inv.name) or (type(ign) == "string" and ign) or key
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- The dashboard's character list (CharacterList.lua, written by web/serve.py)
+-- ---------------------------------------------------------------------------------------------
+-- WHAT: ns.CharacterList = { forgotten = { [key] = when }, rolesAt = when, roles = { [faction] = { [role] = key } } }.
+-- WHY:  User request: who can be mailed is separate from the mails to send. Both used to reach the game only inside a
+--       pasted mail plan, so deleted characters stayed in the Alts list until the next import.
+
+-- WHAT: Deletes a forgotten character's saved data, unless it was played after it was forgotten (`at`). True if deleted.
+-- WHY:  A new character can get a deleted one's name; its data is newer than the Forget click and must stay.
+local function ForgetIfOlder(db, key, at)
+	local ch, inv = db.characters and db.characters[key], db.inventory and db.inventory[key]
+	local seen = math.max((ch and ch.lastUpdated) or 0, (inv and inv.bagsAt) or 0)
+	if at and seen > at then return false end
+	return (ns.ForgetCharacter and ns.ForgetCharacter(key, true)) or false
+end
+
+-- WHAT: The storage roles in use: the plan's (ApplyCharacterList keeps them current), else the character list's.
+-- WHY:  The Alts list shows storage characters first even when no mail plan was ever imported.
+function ns.StorageRoles(db)
+	return (db.mailPlan and db.mailPlan.roles) or (ns.CharacterList and ns.CharacterList.roles) or {}
+end
+
+-- WHAT: Takes over the character list: deletes forgotten characters and brings the saved plan in line. Returns how many
+--       characters were deleted. `me` = the character logged in, which is never deleted.
+function ns.ApplyCharacterList(db, me)
+	local list = ns.CharacterList
+	if type(list) ~= "table" then return 0 end
+	local count, gone = 0, {}
+	for key, at in pairs(list.forgotten or {}) do
+		if key ~= me then
+			if ForgetIfOlder(db, key, at) then count = count + 1 end
+			-- WHAT: Nothing saved about it any more. WHY: One that came back under the same name still gets mail.
+			if not (db.characters and db.characters[key]) and not (db.inventory and db.inventory[key]) then gone[key] = true end
+		end
+	end
+	local plan = db.mailPlan
+	if plan then
+		-- WHAT: The newer of the two sets of storage roles counts. WHY: An old plan must not send to an old storage
+		--       character, and a plan pasted this session can be newer than the list read at login.
+		if (list.rolesAt or 0) > (plan.at or 0) then
+			plan.roles = {}
+			for faction, roles in pairs(list.roles or {}) do
+				plan.roles[faction] = {}
+				for role, key in pairs(roles) do plan.roles[faction][role] = key end
+			end
+		end
+		-- WHAT: Drop roles and crafting mails of characters that are gone. WHY: That mail could never arrive.
+		for _, roles in pairs(plan.roles or {}) do
+			for role, key in pairs(roles) do if gone[key] then roles[role] = nil end end
+		end
+		for i = #(plan.crafts or {}), 1, -1 do
+			if gone[plan.crafts[i].from] or gone[plan.crafts[i].to] then table.remove(plan.crafts, i) end
+		end
+	end
+	return count
+end
 
 -- WHAT: Current tasks and bank note for this character, or nil without a plan.
 local function CurrentTasks()
@@ -546,8 +609,10 @@ function ns.ShowMailImport()
 			local forgot, skipped = 0, nil
 			for _, key in ipairs(plan.forget or {}) do
 				if key == ns.GetCharacterKey() then skipped = key
-				elseif ns.ForgetCharacter and ns.ForgetCharacter(key, true) then forgot = forgot + 1 end
+				elseif ForgetIfOlder(ns.InitDB(), key, plan.at) then forgot = forgot + 1 end
 			end
+			-- WHAT: The character list again. WHY: The pasted plan may be an old one, naming deleted characters.
+			forgot = forgot + ns.ApplyCharacterList(ns.InitDB(), ns.GetCharacterKey())
 			if forgot > 0 then ns.Print(string.format("Removed the saved data of %d character%s forgotten on the dashboard.", forgot, forgot == 1 and "" or "s")) end
 			if skipped then ns.Print("Not removing " .. skipped .. ": that's the character you're logged in on.") end
 			-- WHAT: Say what this character has to mail right now: crafting and storage mails, and bank items.
@@ -628,7 +693,7 @@ local function Recipients(db, me, faction, realm)
 	local plan = db.mailPlan
 	-- WHAT: Storage roles of this faction (key -> role), and every key the plan places in some faction.
 	local roleOf, planFaction = {}, {}
-	for f, roles in pairs((plan and plan.roles) or {}) do
+	for f, roles in pairs(ns.StorageRoles(db)) do
 		for role, key in pairs(roles) do
 			planFaction[key] = f
 			if f == faction then roleOf[key] = roleOf[key] or role end

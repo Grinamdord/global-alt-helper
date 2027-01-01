@@ -157,7 +157,7 @@
 	//   keep|<key>|<itemID>|<n>           crafting: what a crafter uses
 	//   craft|<from>|<to>|<itemID>|<n>|<step>   crafting mail
 	//   buy|<key>|<itemID>|<n>            a vendor material a crafter buys itself (older addons ignore the line)
-	//   forget|<key>                      a character forgotten on the dashboard: the game deletes its saved data
+	//   forget|<key>                      a forgotten character, when CharacterList.lua can't reach the game: it deletes its data
 	// WHY:  The game can't read the dashboard's files, but text can be pasted into it. The game works out the
 	//       organizing mail itself from its live bags with these rules; the crafting mail comes as made here.
 	function exportText(c, s, craft, nameOf, now, forgotten) {
