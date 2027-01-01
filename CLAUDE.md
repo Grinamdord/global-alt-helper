@@ -56,3 +56,10 @@ Each rule came from incident reports in `docs/incidents/archive/` (numbers in br
    skill such as `/quick-issue`, `/to-issues` or `/close-issue`: read the GitHub notes in `.claude/memory/decisions.md`,
    ask the user to approve that use of the Grinamdord login, and check that `gh api user` answers `Grinamdord` for the
    token in use. If it doesn't, post nothing. Never use plain `gh` for writing here; reading is fine. [040]
+9. **A page must answer the player's question, not only show the data.** Before calling a new or changed page, dialog
+   or message done, go through it in a browser (or have the user do so in game) as a player who hasn't read the PRD,
+   including its first-use state (nothing chosen, prices or lookups not loaded yet). At each point where the player
+   picks something, the text on screen must say what it is, why it matters and what to do next, naming the actual
+   item, place and amount instead of "the item below". When the user reported the gap, answer each part of their
+   question using only the text on screen; any part that can't be answered isn't done. A test that the text appears
+   doesn't check this. Changes that don't alter what the player sees don't need it. [045, 046]
