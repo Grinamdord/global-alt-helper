@@ -39,7 +39,7 @@ Ideas picked for upcoming releases (2026-12-05). Each one: what it is, and what 
 - [ ] Check in game (not checked before the release: user, 2027-01-01): forget a throwaway character on the dashboard,
       `/reload`, and see the "Removed the saved data of 1 character" chat line and the name gone from Alts; also the
       "what's new" window.
-- [ ] GitHub release `v0.8.0` (both zips).
+- [x] GitHub release `v0.8.0` (both zips).
 - [ ] Upload the 0.8.0 addon zip to CurseForge and paste the updated description.
 
 ## 0.7.1
