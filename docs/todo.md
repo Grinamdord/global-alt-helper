@@ -33,6 +33,13 @@ Ideas picked for upcoming releases (2026-12-05). Each one: what it is, and what 
 - [x] Check in game: the options window's Dashboard section and `/gah dashboard` window (link box selects and copies)
       (user, 2026-12-29).
 
+## 0.7.1
+- [x] Camping page: explain a picked rare, what to sell, where and for how much; update banner says "restart" when only that is missing.
+- [x] Version and in-game change notes.
+- [ ] Check in game: the "what's new" window after the update (not checked before the release: user, 2026-12-31).
+- [ ] GitHub release `v0.7.1` (both zips).
+- [ ] Upload the 0.7.1 addon zip to CurseForge (version and change notes only; the changelog says to update the dashboard).
+
 ## 0.7.0
 - [x] Version, in-game change notes and CurseForge description (the README already covered Camping).
 - [x] History: one line per character with an ATT setting picker, instead of "older saves" and "all expansions" lines.

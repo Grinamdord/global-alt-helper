@@ -2023,7 +2023,7 @@ end
 -- WHAT: This code's version. Keep equal to the .toc's "## Version" (tools/build-release.ps1 checks).
 -- WHY:  WoW reads .toc files only at client start: after an update and a /reload, the game's metadata still reports
 --       the old version while the new code runs, so the code carries its own.
-local ADDON_VERSION = "0.7.0"
+local ADDON_VERSION = "0.7.1"
 
 -- WHAT: Every Lua file the .toc lists; each marks itself in ns.loadedFiles.
 -- WHY:  A file added by an update loads only after a full client restart, not /reload. A file on this list that
@@ -2035,6 +2035,11 @@ ns.loadedFiles["GlobalAltHelper.lua"] = true
 
 -- WHAT: Change notes per version, newest first: { version, { line, ... } }.
 local CHANGES = {
+	{ "0.7.1", {
+		"This update is for the dashboard: /gah dashboard shows the download link. In the game, nothing else has changed since 0.7.0.",
+		"Dashboard (WoW: Forever): the Camping page now explains the rare you pick: what it can drop, whether to sell each item on the auction house or to a vendor and for how much, what to expect per kill on average, and what to do step by step.",
+		"Dashboard: if you update its files while it is running, its update message now says to restart it instead of asking you to download it again. This works from the next update on.",
+	} },
 	{ "0.7.0", {
 		"Needs a full game restart (new file), and the new dashboard: /gah dashboard shows the download link. On WoW: Forever, then log in and out once per character, so the Camping page knows which zones each one has visited.",
 		"Dashboard (WoW: Forever): a Camping page for parking alts at rares that drop something worth selling. Add a character and it recommends up to five rares it can kill easily in zones it has visited, ordered by average gold per kill, or pick any rare yourself. Each card shows the rare's drops, spawn map and a /way line.",
