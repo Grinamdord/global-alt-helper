@@ -79,6 +79,7 @@ const has = (h, ...parts) => parts.map(p => h.includes(p));
 	click('pick', 'Bob-R');
 	click('look', 'n:hammerspine');
 	eq('a rare looked at is explained: what it is, how to get prices, the steps from Assign on; names escaped', has(page(), '<b>Hammerspine</b> is a rare enemy in Dun Morogh', 'press <b>Load prices</b>', 'Press <b>Assign</b> to give &lt;Bob&gt;', 'near one of the dots', 'Log out there.', '<Bob>'), [true, true, true, true, true, false]);
+	eq('the drop is named in the summary, before prices are known', [...has(page(), 'Old Helm</b>: its vendor price isn\'t looked up yet</li>', 'The auction house may pay more', 'On average')], [true, true, false]);
 	eq('taken: warned', has(page(), 'Ann already camps this rare.', 'Assign anyway to &lt;Bob&gt;'), [true, true]);
 	click('assign', 'n:hammerspine');
 	h = page();
@@ -98,7 +99,7 @@ const has = (h, ...parts) => parts.map(p => h.includes(p));
 	click('pick', 'Bob-R'); click('fold', 'Bob-R');
 	eq('folding a card closes its picker', has(page(), 'id="cp-find"'), [false]);
 	click('all', 'unfold');
-	eq('expand all: every card with its drops and map, no button for them', [...has(page(), 'cp-card folded', 'Drops and map', 'Hide drops'), page().split('Old Helm').length - 1], [false, false, false, 2]);
+	eq('expand all: every card with its drops and map, no button for them', [...has(page(), 'cp-card folded', 'Drops and map', 'Hide drops'), page().split('Old Helm</span>').length - 1], [false, false, false, 2]);
 
 	await V.init(() => {}, true);
 	eq('reload: still there', has(page(), '2 camping, 1 parked'), [true]);
@@ -240,6 +241,8 @@ const has = (h, ...parts) => parts.map(p => h.includes(p));
 	click('pick', 'Bob-R'); click('look', 'n:snowpaw');
 	h = draw();
 	eq('each drop: price, sales, source; below the limits; not listed', [redraws, ...has(h, 'Auction house: 20g, 5.7 sold a day (7-day average, AzerothAuctions)', 'Counts at 0 (no vendor price known): listed at 3g, 0.5 sold a day, below your limits', 'Not on the auction house: vendor price 2s 50c (Wowhead)')], [1, true, true, true]);
+	eq('what to sell, where and for how much, dearest first; what to expect on average', [...has(h, ': sell it on the auction house for about <b class="cp-gold">20g</b>', ': no vendor price is known; on the auction house it is listed at 3g, with about 0.5 sold a day',
+		': sell it to a vendor for <b class="cp-gold">2s 50c</b>; no auction house price is known', 'On average, expect <b class="cp-gold">2g per kill</b>.', 'may pay more'), h.indexOf('for about') < h.indexOf('sell it to a vendor')], [true, true, true, true, false, true]);
 	// WHAT: 10% x 20g + own kills 4% x 0 + own kills 0% x 2s 50c.
 	eq('the average, the credit, the date, asking prices', has(h, 'Average: 2g per kill', 'href="https://azerothauctions.com"', 'Asking prices of ' + new Date('2026-12-30T21:16:11Z').toLocaleDateString(), 'auction house\'s cut'), [true, true, true, true]);
 	// WHAT: Issue #30's other sources: the median, a price from an earlier day, and the player's own scan of 4 days ago.

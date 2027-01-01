@@ -264,16 +264,35 @@
 			`</div><div>${HV().mapHtml({ npc: rare.npc, mob: C.rareName(rare) }, busy > 0) || '<p class="hp-hint">No spawn map: this rare\'s NPC number isn\'t known.</p>'}</div></div>`;
 	}
 
+	// WHAT: Where to sell one drop and for how much, as one sentence part. `priced` = there are auction prices for the character.
+	// WHY:  User report (2026-12-31): the summary must name what to sell and what to expect for it. An item that misses the
+	//       limits goes to a vendor, but its auction price stays visible so the player can decide otherwise.
+	function sellText(value, priced) {
+		const l = value.listed;
+		if (value.from === 'auction') return `sell it on the auction house for about <b class="cp-gold">${esc(C.moneyText(l.price))}</b>`;
+		const vendor = value.from ? `sell it to a vendor for <b class="cp-gold">${esc(C.moneyText(value.copper))}</b>`
+			: value.pending ? 'its vendor price isn\'t looked up yet' : 'no vendor price is known';
+		if (l) return `${vendor}; on the auction house it is listed at ${esc(C.moneyText(l.price))}, ${l.sales == null ? 'but how often it sells there isn\'t known' : `with about ${esc(l.sales >= 10 ? Math.round(l.sales) : Number(l.sales.toFixed(1)))} sold a day`}`;
+		return vendor + (priced ? '; no auction house price is known' : '');
+	}
+
 	// WHAT: In plain words: what the rare is, why to wait for it, and what to do next. `state` = camping.js status() of an
 	//       assigned rare, null while it is only being looked at.
 	// WHY:  User report (2026-12-31): the drops, map and /way line alone didn't say what camping is or what to do with them.
 	function guideHtml(ch, rare, state) {
-		const name = esc(C.rareName(rare)), zone = esc(C.rareZone(rare, last.zones)), who = esc(ch.name), n = rare.drops.length;
+		const name = esc(C.rareName(rare)), zone = esc(C.rareZone(rare, last.zones)), who = esc(ch.name);
 		const map = rare.npc && HV().npcInfo(rare.npc);
 		// WHAT: Whether mapHtml shows dots and a /way line. WHY: The steps must not point at something that isn't there.
 		const dots = !!(map && map.zone && map.coords && map.coords.length);
-		const worth = C.hasPrices(last, ch) ? ` On average: <b class="cp-gold">${esc(worthText(ch, rare))}</b>.`
-			: served && !data.market ? ' To see what that is worth, press <b>Load prices</b> at the top of the page.' : '';
+		const priced = C.hasPrices(last, ch), worth = C.spotValue(last, ch, rare, HV().itemSource);
+		// WHAT: The most valuable drop first. WHY: It is the reason to wait here.
+		const sell = worth.drops.slice().sort((a, b) => b.value.copper - a.value.copper).map(({ drop: d, value }) =>
+			`<li><b style="color:${HV().qColor(d.q)}">${esc(d.n || 'Item ' + d.id)}</b>: ${sellText(value, priced)}</li>`).join('');
+		// WHAT: The average counts how rarely things drop; left out when it would be 0 or unknown. WHY: A price alone reads as
+		//       what every kill brings.
+		const average = worth.copper ? `<p>Not every kill drops something to sell. On average, expect <b class="cp-gold">${esc(perKill(worth))}</b>${priced ? '' : ' at vendor prices'}.</p>` : '';
+		const load = priced || !served ? '' : data.market ? '<p>Auction house prices aren\'t loaded yet.</p>'
+			: '<p>The auction house may pay more: press <b>Load prices</b> at the top of the page to see.</p>';
 		const steps = [];
 		if (!state) steps.push(`Press <b>Assign</b> to give ${who} this rare.`);
 		if (state !== 'parked') {
@@ -283,10 +302,10 @@
 			// WHY: "Parked" only means the zone, and a city counts as the zone around it: Ironforge is parked for Dun Morogh.
 			steps.push(`If ${who} isn't near the dots on the map yet, go there first. The <b>/way</b> line sets a waypoint there (needs the TomTom addon).`);
 		}
-		steps.push(`Whenever you like, log in and look for ${name}${dots ? ' around the dots' : ''}. If it is there, kill it, loot it and sell what drops. If not, try again another time.`);
+		steps.push(`Whenever you like, log in and look for ${name}${dots ? ' around the dots' : ''}. If it is there, kill it, loot it and sell what it dropped as listed above. If not, try again another time.`);
 		steps.push(`Log ${who} out in the same place again.`);
-		return `<div class="cp-guide"><p><b>${name}</b> is a rare enemy in ${zone}: it isn't always there, so ${who} waits near it. ` +
-			`It can drop ${n === 1 ? 'the item' : `the ${n} items`} below, to sell.${worth}</p>` +
+		return `<div class="cp-guide"><p><b>${name}</b> is a rare enemy in ${zone}: it isn't always there, so ${who} waits near it.</p>` +
+			`<b>What it can drop, and where to sell it</b><ul>${sell}</ul>${average}${load}` +
 			`<b>${state === 'parked' ? `${who} is parked in the zone. What to do now` : 'What to do'}</b><ol>${steps.map(s => `<li>${s}</li>`).join('')}</ol></div>`;
 	}
 
