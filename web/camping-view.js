@@ -264,6 +264,32 @@
 			`</div><div>${HV().mapHtml({ npc: rare.npc, mob: C.rareName(rare) }, busy > 0) || '<p class="hp-hint">No spawn map: this rare\'s NPC number isn\'t known.</p>'}</div></div>`;
 	}
 
+	// WHAT: In plain words: what the rare is, why to wait for it, and what to do next. `state` = camping.js status() of an
+	//       assigned rare, null while it is only being looked at.
+	// WHY:  User report (2026-12-31): the drops, map and /way line alone didn't say what camping is or what to do with them.
+	function guideHtml(ch, rare, state) {
+		const name = esc(C.rareName(rare)), zone = esc(C.rareZone(rare, last.zones)), who = esc(ch.name), n = rare.drops.length;
+		const map = rare.npc && HV().npcInfo(rare.npc);
+		// WHAT: Whether mapHtml shows dots and a /way line. WHY: The steps must not point at something that isn't there.
+		const dots = !!(map && map.zone && map.coords && map.coords.length);
+		const worth = C.hasPrices(last, ch) ? ` On average: <b class="cp-gold">${esc(worthText(ch, rare))}</b>.`
+			: served && !data.market ? ' To see what that is worth, press <b>Load prices</b> at the top of the page.' : '';
+		const steps = [];
+		if (!state) steps.push(`Press <b>Assign</b> to give ${who} this rare.`);
+		if (state !== 'parked') {
+			steps.push(`Take ${who} to ${zone}${dots ? ' and stop near one of the dots on the map: the rare can appear at any of them. The <b>/way</b> line sets a waypoint there (needs the TomTom addon)' : ''}.`);
+			steps.push(`Log out there. This page then shows ${who} as <b>parked</b>.`);
+		} else if (dots) {
+			// WHY: "Parked" only means the zone, and a city counts as the zone around it: Ironforge is parked for Dun Morogh.
+			steps.push(`If ${who} isn't near the dots on the map yet, go there first. The <b>/way</b> line sets a waypoint there (needs the TomTom addon).`);
+		}
+		steps.push(`Whenever you like, log in and look for ${name}${dots ? ' around the dots' : ''}. If it is there, kill it, loot it and sell what drops. If not, try again another time.`);
+		steps.push(`Log ${who} out in the same place again.`);
+		return `<div class="cp-guide"><p><b>${name}</b> is a rare enemy in ${zone}: it isn't always there, so ${who} waits near it. ` +
+			`It can drop ${n === 1 ? 'the item' : `the ${n} items`} below, to sell.${worth}</p>` +
+			`<b>${state === 'parked' ? `${who} is parked in the zone. What to do now` : 'What to do'}</b><ol>${steps.map(s => `<li>${s}</li>`).join('')}</ol></div>`;
+	}
+
 	const RESULTS_MAX = 50;
 	// WHAT: The search results: up to 50 rares, each a button that shows the rare before it is assigned.
 	function resultsHtml() {
@@ -297,7 +323,7 @@
 		if (rare) {
 			const warn = C.warnings(last, ch, { npc: rare.npc, name: rare.name }, infoOf(rare.npc));
 			side = `<div class="cp-line"><b>${esc(C.rareName(rare))}</b> <span class="cp-dim">${esc(levelText(rare.npc))} · ${esc(C.rareZone(rare, last.zones))}</span>` +
-				`<button class="cp-go" data-cp-assign="${esc(rare.key)}">${warn.length ? 'Assign anyway' : 'Assign'} to ${esc(ch.name)}</button></div>` + warningsHtml(warn) + rareHtml(rare, ch);
+				`<button class="cp-go" data-cp-assign="${esc(rare.key)}">${warn.length ? 'Assign anyway' : 'Assign'} to ${esc(ch.name)}</button></div>` + warningsHtml(warn) + guideHtml(ch, rare, null) + rareHtml(rare, ch);
 		}
 		const key = esc(ch.key);
 		return `<div class="cp-pick"><div><div class="cp-line cp-modes"><button class="${ui.recommend ? 'on' : ''}" data-cp-recommend="${key}">Recommended</button>` +
@@ -342,7 +368,7 @@
 			`<div class="cp-line">${line}<span class="cp-acts">` +
 			(last.rares.length && !picking ? `<button class="cp-rec" data-cp-recommend="${key}">Recommend</button><button data-cp-pick="${key}">${spot ? 'Change' : 'Choose a rare'}</button>` : '') +
 			(spot ? `<button data-cp-clear="${key}">Clear</button>` : '') + `</span></div>` +
-			warn + (picking ? pickerHtml(ch) : rare ? rareHtml(rare, ch) : '') + `</section>`;
+			warn + (picking ? pickerHtml(ch) : rare ? guideHtml(ch, rare, state) + rareHtml(rare, ch) : '') + `</section>`;
 	}
 
 	// WHAT: What camping.js works on, from a model: { data, chars, rares, zones }, the kills, and rares without a name yet.

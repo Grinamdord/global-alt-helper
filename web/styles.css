@@ -846,6 +846,10 @@ body.v3-open #content { margin-right: 380px; }
 .cp-gold { color: #f1c96b; font-weight: 600; }
 .cp-hit .cp-gold { display: inline; }
 .cp-worth { margin: 8px 0; }
+/* WHAT: What the rare is and the steps to take, above its drops. WHY: Kept to a readable line length. */
+.cp-guide { max-width: 720px; margin: 10px 0 12px; line-height: 1.5; }
+.cp-guide p { margin: 0 0 6px; }
+.cp-guide ol { margin: 2px 0 0; padding-left: 22px; }
 .cp a { color: var(--accent); }
 .cp-margins select { padding: 2px 4px; }
 .cp-margins .cp-warn { margin: 0; }
