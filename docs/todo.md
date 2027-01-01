@@ -36,7 +36,7 @@ Ideas picked for upcoming releases (2026-12-05). Each one: what it is, and what 
 ## 0.7.1
 - [x] Camping page: explain a picked rare, what to sell, where and for how much; update banner says "restart" when only that is missing.
 - [x] Version and in-game change notes.
-- [ ] Check in game: the "what's new" window after the update (not checked before the release: user, 2026-12-31).
+- [x] Check in game: the "what's new" window after the update (user, 2026-12-31, after the release).
 - [x] GitHub release `v0.7.1` (both zips).
 - [ ] Upload the 0.7.1 addon zip to CurseForge (version and change notes only; the changelog says to update the dashboard).
 
