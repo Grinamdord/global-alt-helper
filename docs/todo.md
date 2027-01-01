@@ -38,7 +38,7 @@ Ideas picked for upcoming releases (2026-12-05). Each one: what it is, and what 
 - [x] Version and in-game change notes.
 - [x] Check in game: the "what's new" window after the update (user, 2026-12-31, after the release).
 - [x] GitHub release `v0.7.1` (both zips).
-- [ ] Upload the 0.7.1 addon zip to CurseForge (version and change notes only; the changelog says to update the dashboard).
+- [x] Upload the 0.7.1 addon zip to CurseForge (version and change notes only; the changelog says to update the dashboard).
 
 ## 0.7.0
 - [x] Version, in-game change notes and CurseForge description (the README already covered Camping).
